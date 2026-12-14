@@ -13,7 +13,9 @@ desktop product built around four surfaces:
 4. **Metasploit** — the installed `msfconsole` as a standard tool, with curated
    presets, module browser, `msfvenom`, sessions, and explicit user modules.
 
-Status: **Sprint 01 / M0 in progress**. See [`plan/sprint-01.md`](plan/sprint-01.md),
+Status: **Sprint 04 / M2B complete**. The shell, terminal, Nmap, local network,
+Nuclei, Arsenal and CVE pack are implemented; the Home Network Audit (M2.5) is
+next. See [`plan/sprint-04.md`](plan/sprint-04.md),
 [`plan/CONTEXT.md`](plan/CONTEXT.md) and [`plan/roadmap.md`](plan/roadmap.md).
 
 ## Stack
@@ -21,7 +23,7 @@ Status: **Sprint 01 / M0 in progress**. See [`plan/sprint-01.md`](plan/sprint-01
 - Tauri 2
 - React 19 + TypeScript + Vite
 - Rust backend
-- xterm.js, Leaflet, Tailwind CSS
+- xterm.js
 - Native Linux tools (`nmap`, `aircrack-ng`, `hashcat`, `metasploit`, ...)
 
 ## Layout

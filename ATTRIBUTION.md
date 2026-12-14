@@ -10,6 +10,6 @@ Crucible is an independent GPL-3.0 derivative of StrykerOSS.
 The upstream name and links appear in this file, `THIRD-PARTY-NOTICES.md`, and
 historical research notes only. Crucible is not endorsed by the upstream author.
 
-Portions of the design, command knowledge, Python tooling, and content were
-derived from the upstream project. Third-party components keep their own licenses;
+Portions of the design, command knowledge and content were derived from the
+upstream project. Third-party components keep their own licenses;
 see `THIRD-PARTY-NOTICES.md`.

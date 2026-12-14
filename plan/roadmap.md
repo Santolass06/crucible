@@ -53,7 +53,9 @@ Deliverables:
 - SearchSploit query and import into Arsenal.
 - CVE pack schema with safe/destructive variants, loader, UI, local fixtures,
   first curated entries. Destructive variants are inert when the global mode is
-  off.
+  off. Status: Sprint 04 shipped the embedded loader, five safe behavioral
+  entries, mode filtering, the Rust gate and local history; signed updates and
+  intrusive/destructive content remain.
 
 Proof:
 

@@ -3,14 +3,16 @@
 ## Where we are
 
 Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
-detailed plan is closed (Topics 0–12). M0, M1 and M2A are implemented and
-CI-green: shell, settings, Safety Mode, tool registry, Doctor, adapters, runner,
+detailed plan is closed (Topics 0–12). M0, M1, M2A and M2B are implemented and
+gate-green: shell, settings, Safety Mode, tool registry, Doctor, adapters, runner,
 helper self-check, PTY terminal, Nmap jobs/export, SQLite projects/jobs/search,
-LAN discovery, Nuclei parser and SearchSploit/Arsenal. A hardening pass made
-Doctor 77-89x faster cold and about 800x warm; the fast test loop is 1.3-1.8 s.
-M2B is the CVE pack loader and first curated entries; the Home Network Audit is
-M2.5 and designed in `plan/home-audit.md`. Mutation tooling remains a follow-up:
-Tauri scratch builds make mutants unviable.
+LAN discovery, Nuclei parser, SearchSploit/Arsenal, and the embedded CVE pack
+with five behavioral HTTP checks, mode filtering, a backend Safety Mode gate,
+redacted evidence and local history. The gate is 164 Rust and 129 frontend tests;
+the pack digest and screenshot are in `plan/sprint-04.md`. The Home Network Audit
+is M2.5 and designed in `plan/home-audit.md`. Mutation tooling remains a
+follow-up: Tauri scratch builds make mutants unviable. Downloaded CVE packs, signature/update verification
+and HTTPS/SMB/RDP/ONVIF probes are not implemented.
 
 ## What this is
 
@@ -111,5 +113,8 @@ manager and diagnostics, and no VNC.
 - Whether to publish the package in `omacom/omarchy-pkgs` later.
 - Which destructive variants ship in the first pack (BlueKeep active scan,
   CVE-2022-27255 crash probe, SMBGhost crash probe), and their exact warnings.
-- M0 implementation: helper, runner, toolchain, Doctor, first UI slice.
-- No Rust unit test, CI workflow, Lean models or mutation script exists yet.
+- M0 implementation is complete; helper installation and polkit wiring are
+  still open.
+- M2B content is safe-only. Intrusive/destructive entries need reviewed fixtures
+  before shipping; the engine and UI already support the modes.
+- The next product milestone is M2.5 Home Network Audit.

@@ -85,3 +85,14 @@
 | Nuclei target carries URL userinfo or hand-built flags | `plan_rejects_userinfo_and_enforces_job_argv`; `run_job` calls `validate_job_args` |
 | LAN XML expands internal entities or accepts off-subnet hosts | `xml_entities_and_out_of_scope_hosts_are_rejected`; DTD entities rejected and `filter_hosts` applied |
 | Arsenal timestamp overflows the UI date formatter | `store_rejects_out_of_range_imported_at`; frontend invalid-date guard and page ErrorBoundary |
+| A CVE variant runs above the current Safety Mode | `the_mode_gate_refuses_before_opening_a_socket`; `filtered` hides the variant and `cve_run` re-reads the mode |
+| A destructive CVE variant ships without a warning | `destructive_without_a_warning_is_rejected`; `scripts/build_cve_pack.py --check` and the Rust loader both reject it |
+| A timeout, WAF, malformed response or catch-all page is reported as safe | `a_timeout_is_unknown_never_safe`, `a_malformed_http_response_is_unknown`, `every_curated_entry_classifies_vulnerable_patched_and_ambiguous_fixtures` |
+| A baseline that already exposes the vulnerable content is credited to the bypass | `a_baseline_that_already_matches_the_vulnerable_probe_is_unknown` |
+| A CVE check follows a redirect off the target | `redirects_are_not_followed`; the engine sends at most two requests and never follows `Location` |
+| A CVE response body is stored or leaks into evidence | `every_curated_entry_classifies_vulnerable_patched_and_ambiguous_fixtures` serialises evidence and asserts no body marker |
+| A content path or header injects CRLF, a shell endpoint or an engine-owned header | `request_methods_paths_and_headers_are_restricted`; loader rejects `%0d`, `%0a`, `Host`, state-changing endpoints |
+| An oversized CVE response grows memory | `an_oversized_response_is_unknown`; response capped at 256 KiB |
+| The CVE pack index is stale after editing an entry | `guards.py --self-test` copies the real pack, edits one entry and requires a stale-index error |
+| CVE history grows without bound | `cve_runs_are_retained_to_five_hundred_rows`; insert transaction prunes to 500 |
+| A CVE run stores a malformed body hash or unknown project | `cve_runs_reject_invalid_fields_and_unknown_projects`; storage validates before insert |

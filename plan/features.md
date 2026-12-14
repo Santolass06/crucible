@@ -61,13 +61,15 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
-| CVE pack loader | Drawer → CVE Pack | Pack version, SHA-256 and Ed25519 signature verified; bad/old pack rejected | planned |
-| CVE list filter | Drawer → CVE Pack | Entries with no variant for the current mode are absent; tested for safe/lab/destructive | planned |
-| CVE runner | CVE Pack → entry | Visible variants run per mode; local fixtures give different results | planned |
+| CVE pack loader | Toolbox → CVE pack | Embedded `index.json`; builder `--check`; Rust validation; digest; five curated entries | done |
+| CVE pack signed update | Settings → CVE pack update | Signature/digest/old-app rejection and explicit install; no silent update | planned |
+| CVE list filter | Toolbox → CVE pack | `filtered` hides entries/variants by Safe/Intrusive/Destructive; mode gate blocks before a socket | done |
+| CVE runner | Toolbox → CVE pack → entry | Five entries × vulnerable/patched/ambiguous fixtures; real HTTP engine; no redirects | done |
 | Dry-run plan | Any active action | Shows target, argv, side effects and required mode; no fake success | planned |
 | Radio lock | WiFi/BLE | One owner per adapter; concurrent requests serialize; cancel releases | planned |
 | Teaching result card | CVE/Lab result | Expected vs observed, confidence, evidence hash, remediation, replay | planned |
-| CVE evidence | CVE Pack → result | Levels: minimal, standard (default), full, custom; global default + per-run override; full is local 0600 with warning | planned |
+| CVE evidence | CVE pack → result | Standard redacted evidence: statuses, content type, body SHA-256, labels; no body. Levels full/custom M4 | building |
+| CVE run history | CVE pack → Recent checks | `cve_runs` 500-row retention; mode/target/status/confidence; storage tests | done |
 | Nuclei templates | CVE Pack / Nuclei | Vendored/pinned templates; single user-downloaded template with digest, banned-string check and uncurated badge | planned |
 | Arsenal | Toolbox → Arsenal | JSON store 0600; dedupe/import validation; no execution | done |
 | Wordlists | Drawer → Wordlists | Download fixture, import, normalize, generate, preview | planned |

@@ -34,8 +34,8 @@ Each CVE has variants, each with its own mode:
 {
   "id": "CVE-2019-0708",
   "variants": [
-    {"id": "posture", "mode": "safe", "entrypoint": "posture.py"},
-    {"id": "active-scan", "mode": "destructive", "entrypoint": "active_scan.py",
+    {"id": "posture", "mode": "safe", "kind": "rdp-negotiate"},
+    {"id": "active-scan", "mode": "destructive", "kind": "msf-check",
      "warning": "May BSOD the host. Owned lab machine only."}
   ]
 }
