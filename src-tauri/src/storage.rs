@@ -63,7 +63,6 @@ CREATE TABLE IF NOT EXISTS cve_runs (
 );
 CREATE INDEX IF NOT EXISTS jobs_started_idx ON jobs(started_at DESC);
 CREATE INDEX IF NOT EXISTS jobs_project_started_idx ON jobs(project_id, started_at DESC);
-CREATE INDEX IF NOT EXISTS jobs_audit_idx ON jobs(audit_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS projects_created_idx ON projects(created_at ASC);
 CREATE INDEX IF NOT EXISTS cve_runs_started_idx ON cve_runs(started_at DESC);
 CREATE TABLE IF NOT EXISTS audits (
@@ -2161,6 +2160,9 @@ fn migrate(connection: &Connection) -> Result<(), AppError> {
     ensure_column(connection, "jobs", "audit_id", "TEXT")?;
     ensure_column(connection, "jobs", "audit_stage", "TEXT")?;
     ensure_column(connection, "audits", "retest_of", "TEXT")?;
+    connection.execute_batch(
+        "CREATE INDEX IF NOT EXISTS jobs_audit_idx ON jobs(audit_id, started_at DESC);",
+    )?;
     connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     seed_scratch(connection)?;
     Ok(())
@@ -2868,6 +2870,90 @@ mod tests {
         let reopened = Store::open(&path).expect("reopen store");
         assert_eq!(reopened.list_projects().expect("projects").len(), 1);
         assert_eq!(reopened.count_indexed().expect("indexed"), 1);
+    }
+
+    #[test]
+    fn schema_v3_database_migrates_to_v4_without_losing_rows() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open v3");
+            connection
+                .execute_batch(
+                    "CREATE TABLE jobs (
+                        id TEXT PRIMARY KEY,
+                        project_id TEXT NOT NULL,
+                        tool TEXT NOT NULL,
+                        args_json TEXT NOT NULL,
+                        cwd TEXT,
+                        status TEXT NOT NULL,
+                        exit_code INTEGER,
+                        started_at INTEGER NOT NULL,
+                        finished_at INTEGER,
+                        output_path TEXT
+                    );
+                    CREATE TABLE audits (
+                        id TEXT PRIMARY KEY,
+                        project_id TEXT NOT NULL,
+                        interface TEXT NOT NULL,
+                        subnet TEXT NOT NULL,
+                        gateway TEXT,
+                        level TEXT NOT NULL,
+                        global_mode_start TEXT NOT NULL,
+                        global_mode_end TEXT,
+                        status TEXT NOT NULL,
+                        abort_reason TEXT,
+                        attestation_at INTEGER NOT NULL,
+                        pack_version TEXT NOT NULL,
+                        app_version TEXT NOT NULL,
+                        started_at INTEGER NOT NULL,
+                        finished_at INTEGER
+                    );
+                    INSERT INTO jobs (id, project_id, tool, args_json, cwd, status, exit_code, started_at, finished_at, output_path)
+                    VALUES ('job-old', 'scratch', 'nmap', '[\"-sn\"]', NULL, 'exited', 0, 10, 20, NULL);
+                    INSERT INTO audits (id, project_id, interface, subnet, gateway, level, global_mode_start, status, attestation_at, pack_version, app_version, started_at)
+                    VALUES ('audit-old', 'scratch', 'test0', '192.168.1.0/24', '192.168.1.1', 'safe', 'safe', 'review', 10, '2026.12.1', '0.1.0', 10);
+                    PRAGMA user_version = 3;",
+                )
+                .expect("seed v3 schema");
+        }
+        let store = Store::open(&path).expect("migrate v3 to v4");
+        let jobs = store.list_jobs(Some("scratch"), 20).expect("jobs");
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, "job-old");
+        assert_eq!(jobs[0].audit_id, None);
+        assert_eq!(jobs[0].audit_stage, None);
+        let old_audit = store
+            .get_audit("audit-old")
+            .expect("load migrated audit")
+            .expect("old audit preserved");
+        assert_eq!(old_audit.retest_of, None);
+        store
+            .with_connection(|connection| {
+                let version: i64 =
+                    connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+                assert_eq!(version, 4);
+                let index_count: i64 = connection.query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'jobs_audit_idx'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(index_count, 1);
+                Ok(())
+            })
+            .expect("migration checks");
+        let mut new_job = JobRecord::with_id(
+            "job-new",
+            "scratch",
+            "crucible-audit",
+            vec!["scan".to_string()],
+            None,
+        )
+        .in_audit("audit-old", "scan");
+        new_job.status = JobStatus::Exited;
+        new_job.exit_code = Some(0);
+        new_job.finished_at = Some(new_job.started_at + 1);
+        store.insert_job(&new_job).expect("insert migrated job");
     }
 
     #[test]
