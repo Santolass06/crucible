@@ -43,6 +43,7 @@
 | Missing proof for a feature | `scripts/guards.py` checks every feature row names a test; a feature without a test fails |
 | A Lean model drifts from the implementation | Differential test feeds the same random inputs to the compiled model and the real function; mismatch fails |
 | Mutation survivors are ignored | Sprint gate reports survivors per changed module; each is killed or accepted with a reason |
+| `cargo-mutants` cannot build the Tauri crate in its scratch directory | Mutation script uses `--in-place` or a separate non-Tauri crate; unviable mutants are recorded as a tooling blocker, never as a pass |
 | A lab target outside the lab network | Lab runner test rejects public IPs, host interfaces and the default route; exploit target guard test |
 | A lab container reaching the host or LAN | Integration test asserts the `--internal` network has no route; no published port except loopback |
 | A lab container with a host mount, Docker socket, host network or privileged flag | Lab runner test rejects each flag; `lab.yaml` schema denies them |
