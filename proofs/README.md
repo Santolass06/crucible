@@ -53,9 +53,17 @@ state/variant gate:
 terminal `completed` is absorbing under `nextStatus`; the open-state corollary
 `complete_only_from_running_open` gives `s = .running` when `terminal s = false`.
 
+## Differential test
+
+`src-tauri/tests/audit_model.rs` runs `lean --run proofs/AuditModel.lean` when a
+Lean 4 toolchain is available (PATH, `$HOME/.elan/bin/lean`, or `LEAN_BIN`) and
+compares all 780 lines with `scope_policy_allows`, `usable_host`,
+`advance_status` and `variant_permitted`. `scripts/models.sh` typechecks both
+Lean files. CI still does not install Lean and keeps the explicit skip; install
+Lean 4.36 or newer to run the differential in the gate.
+
 ## Follow-ups
 
-- CI does not install Lean yet. Add a Lean 4 job once the toolchain is pinned,
-  then turn the skip in `scripts/models.sh` into a failure.
-- Add the differential test that feeds the compiled Lean model and the
-  TypeScript functions the same modes and fails on any mismatch.
+- CI does not install Lean yet. Add a pinned Lean 4 job, then turn the skip in
+  `scripts/models.sh` and the differential test into a failure.
+- Add a TypeScript differential for the Safety Mode matrix as well.

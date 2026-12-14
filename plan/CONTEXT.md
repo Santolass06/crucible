@@ -15,7 +15,7 @@ intrusive Anpviz variant, mDNS/TLS/ONVIF/RTSP/SMB fingerprints, link-loss
 cancellation, retest lineage with resolved/open findings, audit/device/finding
 search indexing, `jobs.audit_id`/`audit_stage`, private redacted Markdown/JSON
 reports and a Lean audit model with a 780-vector differential test. The gate is
-239 Rust and 136 frontend tests (375 total); proof is in `plan/sprint-06.md`
+240 Rust and 136 frontend tests (376 total); proof is in `plan/sprint-06.md`
 with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,
@@ -26,6 +26,10 @@ with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `plan/sprint-05.md`. The current 100x/zero-bug impossibility proof for product,
 Doctor and tests is at the end of `plan/limits.md` (after the M2.5 thin slice;
 not rerun for this sprint).
+Mutation testing was attempted with `cargo mutants --in-place` on the diff;
+the Tauri rebuild cost (tens to hundreds of seconds per mutant) prevented a
+complete run, and two partial link-monitor survivors were killed with new unit
+tests. No full mutation report is claimed.
 Downloaded CVE packs and signature/update verification are not implemented.
 Destructive home-audit content, default-credential attempts, HTTPS/SMB/RDP
 probes outside the home audit's fingerprint scope, a full IEEE OUI database and

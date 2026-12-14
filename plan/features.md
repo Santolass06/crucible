@@ -29,7 +29,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Performance budgets | `scripts/bench.sh` | Doctor 11.5-13.4 ms cold / 1.3 ms warm, tool detection 10.8-11.9 ms cold / 0.07 ms warm, fast loop 1.3-1.8 s, gate 4.2 s, startup 347-629 ms; floor documented in `plan/limits.md` | done |
 | Security invariants | Gate | No generic root runner, strict CSP, no opener, scrubbed env, bounded argv/output/jobs, private settings, no `unsafe` | done |
 | Lean models | `scripts/models.sh` | Safety visibility model; `AuditModel.lean` scope/state/variant theorems + 780-line Rust differential `the_lean_audit_model_agrees_with_the_rust_policy` | done |
-| Mutation gate | Sprint gate | Script exists; Tauri scratch build makes mutants unviable; follow-up | building |
+| Mutation gate | Sprint gate | `scripts/mutation.sh` uses `--in-place`; partial run killed two link-monitor survivors with new tests; full diff (795 mutants, 39-176 s rebuild each) not yet completed | building |
 | Safety Mode | Settings | Safe/Intrusive/Destructive; persistent badge; backend persistence; no per-action consent | done |
 
 ## Network

@@ -84,7 +84,36 @@ mod tests {
         };
         let cancelled = Arc::new(AtomicBool::new(false));
         let monitor = LinkMonitor::start("test0", before.gateway, before, Arc::clone(&cancelled));
+        if crate::tools::locate_binary("ip").is_some() {
+            assert!(monitor.is_some());
+        }
         drop(monitor);
         assert!(!cancelled.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn dropping_the_monitor_kills_and_reaps_the_ip_process() {
+        let Some(ip) = crate::tools::locate_binary("ip") else {
+            return;
+        };
+        assert!(ip.is_file());
+        let before = LinkState {
+            interface: "test0".to_string(),
+            operstate: "up".to_string(),
+            carrier: Some(true),
+            gateway: Some(Ipv4Addr::new(192, 168, 1, 1)),
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let monitor = LinkMonitor::start("test0", before.gateway, before, Arc::clone(&cancelled))
+            .expect("monitor starts when trusted ip exists");
+        let pid = Pid::from_raw(monitor.pid);
+        drop(monitor);
+        assert!(
+            matches!(
+                nix::sys::signal::kill(pid, None),
+                Err(nix::errno::Errno::ESRCH)
+            ),
+            "monitor child {pid} survived drop"
+        );
     }
 }

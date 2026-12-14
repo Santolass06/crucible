@@ -109,7 +109,7 @@ audit_report(auditId, "markdown" | "json", redacted): Promise<AuditReport>
 
 - Gate: `scripts/test.sh` green: guards self-test, ESLint `--max-warnings 0`,
   Vitest, Vite build, Rust fmt, clippy `-D warnings`, Rust tests, Lean models.
-  **239 Rust + 136 frontend = 375 tests**.
+  **240 Rust + 136 frontend = 376 tests**.
 - Lean: `proofs/AuditModel.lean` typechecks; `scripts/models.sh` reports
   `models: ok via lean`; `lean --run proofs/AuditModel.lean` prints 780 lines
   matching the Rust policy functions.
@@ -209,3 +209,12 @@ audit_report(auditId, "markdown" | "json", redacted): Promise<AuditReport>
   ONVIF and TLS observations.
 - A device that disappears after discovery is not re-added; an unresponsive
   gateway remains listed with zero checks when it does not respond.
+- Mutation testing: `cargo mutants 27.1.0 --in-place --in-diff` was attempted on
+  the 795-mutant diff. Each mutant recompiles the Tauri crate (39-176 s in the
+  observed sample), so even a targeted 27-mutant subset did not finish in 15
+  minutes and was interrupted. The partial log recorded two link-monitor
+  survivors (`LinkMonitor::start -> None` and `Drop -> ()`) and one policy
+  timeout; both link survivors are now killed by
+  `a_monitor_handles_a_missing_binary_without_panicking` (when trusted `ip`
+  exists) and `dropping_the_monitor_kills_and_reaps_the_ip_process`. No complete
+  per-module mutation report was produced; mutation coverage is not claimed.
