@@ -56,7 +56,8 @@ The XSS family has eight concepts in the backlog; three ship at launch
 (reflected, stored, DOM).
 
 Also maintain 10 targets and 14 recipes as separate content types, plus a
-**120-concept backlog**. A target or recipe becomes a lab only after the gates.
+**120-concept backlog**. These are post-1.0; v1.0 ships the 28 launch labs only.
+A target or recipe becomes a lab only after the gates.
 
 ## First pilots
 

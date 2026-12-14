@@ -1,6 +1,6 @@
 # Sprint NN — title
 
-Dates:
+Dates: optional (gate-driven)
 Owner:
 
 ## Goal

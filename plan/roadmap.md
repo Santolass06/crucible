@@ -185,6 +185,20 @@ Proof:
 - `scripts/test.sh` green from a clean checkout.
 - `LICENSE`, `THIRD-PARTY-NOTICES.md`, and upstream provenance present.
 
+## v1.0 scope
+
+v1.0 is the concrete plan: M0–M6, the 28 launch labs, the CVE pack, WiFi,
+BLE/WhisperPair, Metasploit, projects/search, review/replay and packaging.
+Everything else — additional tracks, 120-concept backlog, cloud/AI labs, VM/radio
+tier, marketplace, multi-tenant classroom — is post-1.0 extra, not a release
+promise.
+
+## Maintenance after 1.0
+
+Best-effort, no SLA: security fixes first, quarterly CVE/lab review, compatible
+schema migrations, documented breaking changes. The 120-concept backlog and the
+VM/radio tier are post-1.0 extras.
+
 ## Estimates
 
 | Scope | Milestones | Focused effort |
