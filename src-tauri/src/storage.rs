@@ -16,7 +16,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     exit_code INTEGER,
     started_at INTEGER NOT NULL,
     finished_at INTEGER,
-    output_path TEXT
+    output_path TEXT,
+    audit_id TEXT,
+    audit_stage TEXT
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
     kind,
@@ -61,6 +63,7 @@ CREATE TABLE IF NOT EXISTS cve_runs (
 );
 CREATE INDEX IF NOT EXISTS jobs_started_idx ON jobs(started_at DESC);
 CREATE INDEX IF NOT EXISTS jobs_project_started_idx ON jobs(project_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS jobs_audit_idx ON jobs(audit_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS projects_created_idx ON projects(created_at ASC);
 CREATE INDEX IF NOT EXISTS cve_runs_started_idx ON cve_runs(started_at DESC);
 CREATE TABLE IF NOT EXISTS audits (
@@ -78,7 +81,8 @@ CREATE TABLE IF NOT EXISTS audits (
     pack_version TEXT NOT NULL,
     app_version TEXT NOT NULL,
     started_at INTEGER NOT NULL,
-    finished_at INTEGER
+    finished_at INTEGER,
+    retest_of TEXT
 );
 CREATE TABLE IF NOT EXISTS audit_devices (
     id TEXT PRIMARY KEY,
@@ -167,7 +171,13 @@ CREATE INDEX IF NOT EXISTS audit_events_audit_idx ON audit_events(audit_id, at);
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
     snippet(search_fts, 4, '[', ']', ' ... ', 12), \
-    highlight(search_fts, 3, '[', ']') \
+    highlight(search_fts, 3, '[', ']'), \
+    CASE search_fts.kind \
+      WHEN 'audit' THEN search_fts.ref_id \
+      WHEN 'device' THEN (SELECT audit_id FROM audit_devices WHERE id = search_fts.ref_id) \
+      WHEN 'finding' THEN (SELECT audit_id FROM audit_findings WHERE id = search_fts.ref_id) \
+      ELSE NULL \
+    END AS audit_id \
     FROM search_fts \
     WHERE search_fts MATCH ?1 AND (?2 IS NULL OR project_id = ?2) \
     ORDER BY bm25(search_fts) LIMIT ?3";
@@ -237,6 +247,9 @@ pub enum SearchKind {
     Project,
     Tool,
     Job,
+    Audit,
+    Device,
+    Finding,
 }
 
 impl SearchKind {
@@ -245,6 +258,9 @@ impl SearchKind {
             SearchKind::Project => "project",
             SearchKind::Tool => "tool",
             SearchKind::Job => "job",
+            SearchKind::Audit => "audit",
+            SearchKind::Device => "device",
+            SearchKind::Finding => "finding",
         }
     }
 
@@ -253,6 +269,9 @@ impl SearchKind {
             "project" => Some(SearchKind::Project),
             "tool" => Some(SearchKind::Tool),
             "job" => Some(SearchKind::Job),
+            "audit" => Some(SearchKind::Audit),
+            "device" => Some(SearchKind::Device),
+            "finding" => Some(SearchKind::Finding),
             _ => None,
         }
     }
@@ -288,6 +307,10 @@ pub struct JobRecord {
     pub started_at: i64,
     pub finished_at: Option<i64>,
     pub output_path: Option<String>,
+    #[serde(default)]
+    pub audit_id: Option<String>,
+    #[serde(default)]
+    pub audit_stage: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,6 +321,8 @@ pub struct SearchHit {
     pub title: String,
     pub snippet: String,
     pub project_id: Option<String>,
+    #[serde(default)]
+    pub audit_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -519,6 +544,8 @@ pub struct AuditRecord {
     pub started_at: i64,
     pub finished_at: Option<i64>,
     #[serde(default)]
+    pub retest_of: Option<String>,
+    #[serde(default)]
     pub devices: Vec<AuditDevice>,
     #[serde(default)]
     pub observations: Vec<AuditObservation>,
@@ -544,6 +571,8 @@ pub struct AuditSummary {
     pub finished_at: Option<i64>,
     pub device_count: usize,
     pub finding_count: usize,
+    #[serde(default)]
+    pub retest_of: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -839,8 +868,8 @@ impl Store {
             let transaction = connection.unchecked_transaction()?;
             transaction.execute(
                 "INSERT INTO jobs (id, project_id, tool, args_json, cwd, status, exit_code, \
-                 started_at, finished_at, output_path) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                 started_at, finished_at, output_path, audit_id, audit_stage) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     record.id,
                     record.project_id,
@@ -851,7 +880,9 @@ impl Store {
                     record.exit_code,
                     record.started_at,
                     record.finished_at,
-                    record.output_path
+                    record.output_path,
+                    record.audit_id,
+                    record.audit_stage
                 ],
             )?;
             write_job_document(&transaction, record, &project)?;
@@ -915,7 +946,7 @@ impl Store {
             }
             let mut statement = connection.prepare(
                 "SELECT id, project_id, tool, args_json, cwd, status, exit_code, started_at, \
-                 finished_at, output_path FROM jobs \
+                 finished_at, output_path, audit_id, audit_stage FROM jobs \
                  WHERE (?1 IS NULL OR project_id = ?1) \
                  ORDER BY started_at DESC, rowid DESC LIMIT ?2",
             )?;
@@ -1018,12 +1049,24 @@ impl Store {
         }
         self.with_connection(|connection| {
             ensure_project(connection, &record.project_id)?;
+            if let Some(previous_id) = &record.retest_of {
+                if previous_id == &record.id {
+                    return Err(AppError::invalid("an audit cannot retest itself"));
+                }
+                let previous = audit_by_id(connection, previous_id)?
+                    .ok_or_else(|| AppError::invalid("unknown retest source audit"))?;
+                if previous.project_id != record.project_id {
+                    return Err(AppError::invalid(
+                        "a retest must stay in the same project as its source audit",
+                    ));
+                }
+            }
             let transaction = connection.unchecked_transaction()?;
             transaction.execute(
                 "INSERT INTO audits (id, project_id, interface, subnet, gateway, level, \
                  global_mode_start, global_mode_end, status, abort_reason, attestation_at, \
-                 pack_version, app_version, started_at, finished_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                 pack_version, app_version, started_at, finished_at, retest_of) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     record.id,
                     record.project_id,
@@ -1039,11 +1082,16 @@ impl Store {
                     record.pack_version,
                     record.app_version,
                     record.started_at,
-                    record.finished_at
+                    record.finished_at,
+                    record.retest_of
                 ],
             )?;
             for device in devices {
                 insert_audit_device(&transaction, device)?;
+            }
+            write_audit_document(&transaction, record)?;
+            for device in devices {
+                write_device_document(&transaction, device)?;
             }
             transaction.commit()?;
             Ok(())
@@ -1168,7 +1216,7 @@ impl Store {
                 "SELECT a.id, a.project_id, a.interface, a.subnet, a.gateway, a.level, a.status, \
                  a.started_at, a.finished_at, \
                  (SELECT COUNT(*) FROM audit_devices d WHERE d.audit_id = a.id), \
-                 (SELECT COUNT(*) FROM audit_findings f WHERE f.audit_id = a.id) \
+                 (SELECT COUNT(*) FROM audit_findings f WHERE f.audit_id = a.id), a.retest_of \
                  FROM audits a WHERE (?1 IS NULL OR a.project_id = ?1) \
                  ORDER BY a.started_at DESC, a.rowid DESC LIMIT ?2",
             )?;
@@ -1185,6 +1233,7 @@ impl Store {
                     finished_at: row.get(8)?,
                     device_count: row.get::<_, i64>(9)?.max(0) as usize,
                     finding_count: row.get::<_, i64>(10)?.max(0) as usize,
+                    retest_of: row.get(11)?,
                 })
             })?;
             let mut audits = Vec::new();
@@ -1220,6 +1269,9 @@ impl Store {
                     finished_at
                 ],
             )?;
+            if let Some(audit) = audit_by_id(connection, audit_id)? {
+                write_audit_document(connection, &audit)?;
+            }
             Ok(())
         })
     }
@@ -1260,6 +1312,7 @@ impl Store {
                     device.id
                 )));
             }
+            write_device_document(connection, device)?;
             Ok(())
         })
     }
@@ -1362,6 +1415,9 @@ impl Store {
                     finding.retest_of
                 ],
             )?;
+            if inserted > 0 {
+                write_finding_document(connection, finding)?;
+            }
             Ok(inserted > 0)
         })
     }
@@ -1391,8 +1447,60 @@ impl Store {
 
     pub fn delete_audit(&self, audit_id: &str) -> Result<(), AppError> {
         self.with_connection(|connection| {
-            connection.execute("DELETE FROM audits WHERE id = ?1", [audit_id])?;
+            let transaction = connection.unchecked_transaction()?;
+            let device_ids: Vec<String> = {
+                let mut statement =
+                    transaction.prepare("SELECT id FROM audit_devices WHERE audit_id = ?1")?;
+                let rows = statement.query_map([audit_id], |row| row.get(0))?;
+                let mut ids = Vec::new();
+                for id in rows {
+                    ids.push(id?);
+                }
+                ids
+            };
+            let finding_ids: Vec<String> = {
+                let mut statement =
+                    transaction.prepare("SELECT id FROM audit_findings WHERE audit_id = ?1")?;
+                let rows = statement.query_map([audit_id], |row| row.get(0))?;
+                let mut ids = Vec::new();
+                for id in rows {
+                    ids.push(id?);
+                }
+                ids
+            };
+            delete_document(&transaction, SearchKind::Audit, audit_id)?;
+            for id in &device_ids {
+                delete_document(&transaction, SearchKind::Device, id)?;
+            }
+            for id in &finding_ids {
+                delete_document(&transaction, SearchKind::Finding, id)?;
+            }
+            transaction.execute("DELETE FROM audits WHERE id = ?1", [audit_id])?;
+            transaction.commit()?;
             Ok(())
+        })
+    }
+
+    pub fn update_audit_finding_status(
+        &self,
+        finding_id: &str,
+        status: &str,
+    ) -> Result<Option<AuditFinding>, AppError> {
+        if !matches!(status, "open" | "resolved") {
+            return Err(AppError::invalid("finding status must be open or resolved"));
+        }
+        self.with_connection(|connection| {
+            let Some(finding) = audit_finding_by_id(connection, finding_id)? else {
+                return Ok(None);
+            };
+            connection.execute(
+                "UPDATE audit_findings SET status = ?2 WHERE id = ?1",
+                params![finding_id, status],
+            )?;
+            let mut updated = finding;
+            updated.status = status.to_string();
+            write_finding_document(connection, &updated)?;
+            Ok(Some(updated))
         })
     }
 
@@ -1471,6 +1579,7 @@ impl Store {
                     let title: String = row.get(3)?;
                     let body_snippet: String = row.get(4)?;
                     let title_highlight: String = row.get(5)?;
+                    let audit_id: Option<String> = row.get(6)?;
                     let snippet = if body_snippet.contains('[') {
                         body_snippet
                     } else if title_highlight.contains('[') {
@@ -1484,6 +1593,7 @@ impl Store {
                         title,
                         snippet,
                         project_id,
+                        audit_id,
                     })
                 })?;
             let mut hits = Vec::new();
@@ -1557,7 +1667,7 @@ fn audit_by_id(connection: &Connection, audit_id: &str) -> rusqlite::Result<Opti
         .query_row(
             "SELECT id, project_id, interface, subnet, gateway, level, global_mode_start, \
              global_mode_end, status, abort_reason, attestation_at, pack_version, app_version, \
-             started_at, finished_at FROM audits WHERE id = ?1",
+             started_at, finished_at, retest_of FROM audits WHERE id = ?1",
             [audit_id],
             |row| {
                 let level: AuditLevel = row.get(5)?;
@@ -1591,6 +1701,7 @@ fn audit_by_id(connection: &Connection, audit_id: &str) -> rusqlite::Result<Opti
                     app_version: row.get(12)?,
                     started_at: row.get(13)?,
                     finished_at: row.get(14)?,
+                    retest_of: row.get(15)?,
                     devices: Vec::new(),
                     observations: Vec::new(),
                     checks: Vec::new(),
@@ -1688,6 +1799,22 @@ fn audit_finding_from_row(row: &Row<'_>) -> rusqlite::Result<AuditFinding> {
     })
 }
 
+fn audit_finding_by_id(
+    connection: &Connection,
+    finding_id: &str,
+) -> Result<Option<AuditFinding>, AppError> {
+    let finding = connection
+        .query_row(
+            "SELECT id, audit_id, device_id, source_key, entry_id, cve, category, severity, \
+             confidence, status, title, evidence, remediation, exposure, kev, first_seen, \
+             last_seen, retest_of FROM audit_findings WHERE id = ?1",
+            [finding_id],
+            audit_finding_from_row,
+        )
+        .optional()?;
+    Ok(finding)
+}
+
 fn audit_event_from_row(row: &Row<'_>) -> rusqlite::Result<AuditEvent> {
     Ok(AuditEvent {
         id: row.get(0)?,
@@ -1774,6 +1901,9 @@ fn validate_audit(record: &AuditRecord) -> Result<(), AppError> {
     }
     if let Some(reason) = &record.abort_reason {
         validate_audit_text("abort reason", reason, 1, MAX_AUDIT_REASON_CHARS)?;
+    }
+    if let Some(retest_of) = &record.retest_of {
+        validate_audit_id("audit retest reference", retest_of)?;
     }
     validate_audit_version("pack version", &record.pack_version)?;
     validate_audit_version("app version", &record.app_version)?;
@@ -2028,8 +2158,30 @@ fn migrate(connection: &Connection) -> Result<(), AppError> {
         ));
     }
     connection.execute_batch(SCHEMA)?;
+    ensure_column(connection, "jobs", "audit_id", "TEXT")?;
+    ensure_column(connection, "jobs", "audit_stage", "TEXT")?;
+    ensure_column(connection, "audits", "retest_of", "TEXT")?;
     connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     seed_scratch(connection)?;
+    Ok(())
+}
+
+fn ensure_column(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> Result<(), AppError> {
+    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
+    let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+    for name in rows {
+        if name? == column {
+            return Ok(());
+        }
+    }
+    connection.execute_batch(&format!(
+        "ALTER TABLE {table} ADD COLUMN {column} {definition}"
+    ))?;
     Ok(())
 }
 
@@ -2119,6 +2271,106 @@ fn write_job_document(
     )
 }
 
+fn write_audit_document(connection: &Connection, record: &AuditRecord) -> rusqlite::Result<()> {
+    let title = format!("Home audit {}", record.subnet);
+    let body = format!(
+        "audit {} project {} interface {} subnet {} gateway {} level {} status {} retest {}",
+        record.id,
+        record.project_id,
+        record.interface,
+        record.subnet,
+        record.gateway.as_deref().unwrap_or("none"),
+        record.level.as_str(),
+        record.status.as_str(),
+        record.retest_of.as_deref().unwrap_or("none")
+    );
+    write_document(
+        connection,
+        SearchKind::Audit,
+        &record.id,
+        Some(&record.project_id),
+        &title,
+        &body,
+    )
+}
+
+fn audit_project_id(connection: &Connection, audit_id: &str) -> rusqlite::Result<Option<String>> {
+    connection
+        .query_row(
+            "SELECT project_id FROM audits WHERE id = ?1",
+            [audit_id],
+            |row| row.get(0),
+        )
+        .optional()
+}
+
+fn write_device_document(connection: &Connection, device: &AuditDevice) -> rusqlite::Result<()> {
+    let project_id = audit_project_id(connection, &device.audit_id)?;
+    let title = match &device.hostname {
+        Some(hostname) => format!("Device {} {}", device.ip, hostname),
+        None => format!("Device {}", device.ip),
+    };
+    let body = format!(
+        "device {} class {} vendor {} model {} identity {} gateway {} critical {} spare {} intrusive {} fragile {} included {}",
+        device.ip,
+        device.device_class,
+        device.vendor.as_deref().unwrap_or("unknown"),
+        device.model.as_deref().unwrap_or("unknown"),
+        device.identity_confidence.as_str(),
+        device.is_gateway,
+        device.critical,
+        device.spare,
+        device.intrusive,
+        device.fragile,
+        device.included
+    );
+    write_document(
+        connection,
+        SearchKind::Device,
+        &device.id,
+        project_id.as_deref(),
+        &title,
+        &body,
+    )
+}
+
+fn write_finding_document(connection: &Connection, finding: &AuditFinding) -> rusqlite::Result<()> {
+    let project_id = audit_project_id(connection, &finding.audit_id)?;
+    let title = format!("{} {}", finding.severity, finding.title);
+    let body = format!(
+        "finding {} {} category {} confidence {} status {} exposure {} kev {} remediation {} evidence {}",
+        finding.cve.as_deref().unwrap_or("configuration"),
+        finding.entry_id.as_deref().unwrap_or("hygiene"),
+        finding.category,
+        finding.confidence.as_str(),
+        finding.status,
+        finding.exposure,
+        finding.kev,
+        finding.remediation,
+        finding.evidence
+    );
+    write_document(
+        connection,
+        SearchKind::Finding,
+        &finding.id,
+        project_id.as_deref(),
+        &title,
+        &body,
+    )
+}
+
+fn delete_document(
+    connection: &Connection,
+    kind: SearchKind,
+    ref_id: &str,
+) -> rusqlite::Result<()> {
+    connection.execute(
+        "DELETE FROM search_fts WHERE kind = ?1 AND ref_id = ?2",
+        params![kind.as_str(), ref_id],
+    )?;
+    Ok(())
+}
+
 fn write_document(
     connection: &Connection,
     kind: SearchKind,
@@ -2171,6 +2423,8 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<JobRecord> {
         started_at: row.get(7)?,
         finished_at: row.get(8)?,
         output_path: row.get(9)?,
+        audit_id: row.get(10)?,
+        audit_stage: row.get(11)?,
     })
 }
 
@@ -2257,7 +2511,7 @@ fn job_by_id(connection: &Connection, job_id: &str) -> rusqlite::Result<Option<J
     connection
         .query_row(
             "SELECT id, project_id, tool, args_json, cwd, status, exit_code, started_at, \
-             finished_at, output_path FROM jobs WHERE id = ?1",
+             finished_at, output_path, audit_id, audit_stage FROM jobs WHERE id = ?1",
             [job_id],
             job_from_row,
         )
@@ -2569,6 +2823,8 @@ mod tests {
             started_at: 1,
             finished_at: None,
             output_path: None,
+            audit_id: None,
+            audit_stage: None,
         };
         let value = serde_json::to_value(&job).expect("job json");
         for key in [
@@ -2587,6 +2843,7 @@ mod tests {
             title: "nmap".to_string(),
             snippet: "[nmap]".to_string(),
             project_id: Some("scratch".to_string()),
+            audit_id: None,
         };
         let value = serde_json::to_value(&hit).expect("hit json");
         assert_eq!(
@@ -2611,6 +2868,32 @@ mod tests {
         let reopened = Store::open(&path).expect("reopen store");
         assert_eq!(reopened.list_projects().expect("projects").len(), 1);
         assert_eq!(reopened.count_indexed().expect("indexed"), 1);
+    }
+
+    #[test]
+    fn schema_v4_adds_retest_and_audit_job_columns() {
+        let store = Store::open_in_memory().expect("store");
+        store
+            .with_connection(|connection| {
+                let version: i64 =
+                    connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+                assert_eq!(version, 4);
+                let columns = |table: &str| -> Result<Vec<String>, AppError> {
+                    let mut statement =
+                        connection.prepare(&format!("PRAGMA table_info({table})"))?;
+                    let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+                    let mut names = Vec::new();
+                    for name in rows {
+                        names.push(name?);
+                    }
+                    Ok(names)
+                };
+                assert!(columns("jobs")?.contains(&"audit_id".to_string()));
+                assert!(columns("jobs")?.contains(&"audit_stage".to_string()));
+                assert!(columns("audits")?.contains(&"retest_of".to_string()));
+                Ok(())
+            })
+            .expect("schema columns");
     }
 
     #[test]

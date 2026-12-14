@@ -95,6 +95,8 @@ fn build_json(audit: &AuditRecord, redacted: bool) -> Result<String, AppError> {
                 "kev": finding.kev,
                 "firstSeen": finding.first_seen,
                 "lastSeen": finding.last_seen,
+                "status": finding.status,
+                "retestOf": finding.retest_of,
             })
         })
         .collect();
@@ -137,6 +139,7 @@ fn build_json(audit: &AuditRecord, redacted: bool) -> Result<String, AppError> {
         "appVersion": audit.app_version,
         "startedAt": audit.started_at,
         "finishedAt": audit.finished_at,
+        "retestOf": audit.retest_of,
         "redacted": redacted,
         "devices": devices,
         "findings": findings,
@@ -177,6 +180,9 @@ fn build_markdown(audit: &AuditRecord, redacted: bool) -> String {
     if let Some(reason) = &audit.abort_reason {
         output.push_str(&format!("- Abort reason: {reason}\n"));
     }
+    if let Some(retest_of) = &audit.retest_of {
+        output.push_str(&format!("- Retest of: `{retest_of}`\n"));
+    }
     output.push_str(&format!(
         "- Ownership attestation recorded at {} (the attestation text is not repeated here)\n\n",
         audit.attestation_at
@@ -192,8 +198,14 @@ fn build_markdown(audit: &AuditRecord, redacted: bool) -> String {
         .iter()
         .filter(|device| device.included)
         .count();
+    let open = audit
+        .findings
+        .iter()
+        .filter(|finding| finding.status != "resolved")
+        .count();
+    let resolved = audit.findings.len().saturating_sub(open);
     output.push_str(&format!(
-        "- Devices: {} discovered, {} included in checks\n- Findings: {} critical, {} high, {} medium, {} low, {} info\n- Checks: {} completed\n\n",
+        "- Devices: {} discovered, {} included in checks\n- Findings: {} critical, {} high, {} medium, {} low, {} info ({} open, {} resolved)\n- Checks: {} completed\n\n",
         audit.devices.len(),
         included,
         critical,
@@ -201,6 +213,8 @@ fn build_markdown(audit: &AuditRecord, redacted: bool) -> String {
         medium,
         low,
         info,
+        open,
+        resolved,
         audit.checks.len()
     ));
     if audit.findings.is_empty() {
@@ -217,13 +231,15 @@ fn build_markdown(audit: &AuditRecord, redacted: bool) -> String {
                 markdown_text(&finding.title)
             ));
             output.push_str(&format!(
-                "- Device: {} ({})\n- Confidence: {}\n- Exposure: {}\n- CVE: {}\n- KEV: {}\n- Evidence: {}\n- Remediation: {}\n\n",
+                "- Device: {} ({})\n- Confidence: {}\n- Exposure: {}\n- CVE: {}\n- KEV: {}\n- Status: {}\n- Retest of earlier finding: {}\n- Evidence: {}\n- Remediation: {}\n\n",
                 device_label(audit, &finding.device_id, redacted),
                 device_class(&audit.devices, &finding.device_id),
                 finding.confidence.as_str(),
                 finding.exposure,
                 finding.cve.as_deref().unwrap_or("configuration / hygiene"),
                 if finding.kev { "yes" } else { "no" },
+                finding.status,
+                finding.retest_of.as_deref().unwrap_or("not a retest"),
                 markdown_text(&finding.evidence),
                 markdown_text(&finding.remediation)
             ));
@@ -318,7 +334,18 @@ fn observations_for_device(
 fn is_identifying_field(field: &str) -> bool {
     matches!(
         field.to_ascii_lowercase().as_str(),
-        "friendlyname" | "hostname" | "serial" | "serialnumber" | "devicename" | "ssid" | "note"
+        "friendlyname"
+            | "hostname"
+            | "serial"
+            | "serialnumber"
+            | "devicename"
+            | "ssid"
+            | "note"
+            | "subject"
+            | "issuer"
+            | "scope"
+            | "computername"
+            | "workgroup"
     )
 }
 
@@ -371,11 +398,11 @@ fn markdown_text(value: &str) -> String {
 
 fn coverage() -> Vec<String> {
     vec![
-        "Discovery: Nmap host discovery without DNS (`nmap -sn -n`), the ARP/neighbour table and one SSDP M-SEARCH window.".to_string(),
-        "Fingerprint: bounded HTTP GET (title, Server, content-type), RTSP OPTIONS (Server and authentication challenge), UPnP description (friendly name, manufacturer, model, WAN service), and TCP connect checks for 23 and 445.".to_string(),
-        "Checks: only safe, curated GET checks whose device class and fingerprint match the device. No POST, login, credential, configuration change, shell, upload, stream or redirect is sent.".to_string(),
-        "Unknown devices are inventoried but stay passive until selected and fingerprinted; the audit host is inventoried but never checked.".to_string(),
-        "No TLS certificate inspection, mDNS, ONVIF GetDeviceInformation, SMB OS discovery or port sweep is performed in this build.".to_string(),
+        "Discovery: Nmap host discovery without DNS (`nmap -sn -n`), the ARP/neighbour table, the gateway and audit host, one bounded mDNS PTR query and one SSDP M-SEARCH window.".to_string(),
+        "Fingerprint: bounded HTTP GET (title, Server, content-type), TLS certificate subject/issuer on 443/8443 when reachable, RTSP OPTIONS (Server and authentication challenge), UPnP description (friendly name, manufacturer, model, WAN service), ONVIF WS-Discovery plus one GetDeviceInformation, SMB2/SMB1 negotiate, optional Nmap smb-os-discovery, and TCP connect checks for 23, 443, 445, 554, 8000, 8080, 8443 and 8554.".to_string(),
+        "Checks: curated GET checks whose device class and fingerprint match the device and whose variant is permitted by the audit level, the global Safety Mode and per-device intrusive opt-in. Intrusive variants retrieve the documented configuration export on explicitly opted-in devices and are hashed and discarded. No POST, login, credential, configuration change, shell, upload, media stream or redirect is sent.".to_string(),
+        "Unknown devices are inventoried but stay passive until selected and fingerprinted; the audit host is inventoried but never checked. A retest is a new audit linked to the earlier one and updates finding status in both records.".to_string(),
+        "No port sweep, default-credential attempt, destructive availability proof, configuration write, firmware upload or cloud lookup is performed in this build.".to_string(),
     ]
 }
 
@@ -385,7 +412,7 @@ fn limits() -> Vec<String> {
         "A missing finding is not evidence of security; it means no curated check matched the observed fingerprint and class.".to_string(),
         "Device identity can be wrong: OUI names a radio or chip vendor, hostnames are user-controlled and MAC randomization removes the MAC signal.".to_string(),
         "No numerical risk score is shown. Severity, confidence, exposure and KEV are inputs, not a guarantee of exploitability.".to_string(),
-        "The report can contain addresses and device names; the share export omits MAC, hostname and UPnP friendly names.".to_string(),
+        "The report can contain addresses and device names; the share export omits MAC, OUI, hostname, UPnP friendly names, ONVIF serial numbers and other identifying observation fields.".to_string(),
     ]
 }
 
@@ -415,6 +442,7 @@ mod tests {
             app_version: "0.1.0".to_string(),
             started_at: 1,
             finished_at: Some(2),
+            retest_of: None,
             devices: vec![AuditDevice {
                 id: "dev-1".to_string(),
                 audit_id: "audit-1".to_string(),
@@ -438,16 +466,48 @@ mod tests {
                 first_seen: 1,
                 last_seen: 2,
             }],
-            observations: vec![AuditObservation {
-                id: "obs-1".to_string(),
-                audit_id: "audit-1".to_string(),
-                device_id: "dev-1".to_string(),
-                protocol: "upnp".to_string(),
-                field: "friendlyName".to_string(),
-                value: "Private Camera Name".to_string(),
-                source: "description".to_string(),
-                observed_at: 1,
-            }],
+            observations: vec![
+                AuditObservation {
+                    id: "obs-1".to_string(),
+                    audit_id: "audit-1".to_string(),
+                    device_id: "dev-1".to_string(),
+                    protocol: "upnp".to_string(),
+                    field: "friendlyName".to_string(),
+                    value: "Private Camera Name".to_string(),
+                    source: "description".to_string(),
+                    observed_at: 1,
+                },
+                AuditObservation {
+                    id: "obs-2".to_string(),
+                    audit_id: "audit-1".to_string(),
+                    device_id: "dev-1".to_string(),
+                    protocol: "onvif".to_string(),
+                    field: "serialNumber".to_string(),
+                    value: "PRIVATE-SERIAL-0001".to_string(),
+                    source: "GetDeviceInformation".to_string(),
+                    observed_at: 1,
+                },
+                AuditObservation {
+                    id: "obs-3".to_string(),
+                    audit_id: "audit-1".to_string(),
+                    device_id: "dev-1".to_string(),
+                    protocol: "tls".to_string(),
+                    field: "subject".to_string(),
+                    value: "CN = private-camera.lan".to_string(),
+                    source: "s_client :443".to_string(),
+                    observed_at: 1,
+                },
+                AuditObservation {
+                    id: "obs-4".to_string(),
+                    audit_id: "audit-1".to_string(),
+                    device_id: "dev-1".to_string(),
+                    protocol: "smb".to_string(),
+                    field: "computerName".to_string(),
+                    value: "PRIVATE-PC".to_string(),
+                    source: "smb-os-discovery".to_string(),
+                    observed_at: 1,
+                },
+            ],
             checks: vec![AuditCheck {
                 id: "check-1".to_string(),
                 audit_id: "audit-1".to_string(),
@@ -493,11 +553,15 @@ mod tests {
         assert!(!share.content.contains("00:11:22:33:44:55"));
         assert!(!share.content.contains("private-camera.lan"));
         assert!(!share.content.contains("Private Camera Name"));
+        assert!(!share.content.contains("PRIVATE-SERIAL-0001"));
+        assert!(!share.content.contains("PRIVATE-PC"));
+        assert!(!share.content.contains("CN = private-camera.lan"));
         assert!(share.content.contains("192.168.1.42"));
         let local = build(&audit, "markdown", false).expect("local");
         assert!(local.content.contains("00:11:22:33:44:55"));
         assert!(local.content.contains("private-camera.lan"));
         assert!(local.content.contains("Private Camera Name"));
+        assert!(local.content.contains("PRIVATE-SERIAL-0001"));
     }
 
     #[test]
@@ -511,6 +575,8 @@ mod tests {
         assert!(!share.content.contains("00:11:22:33:44:55"));
         assert!(!share.content.contains("private-camera.lan"));
         assert!(!share.content.contains("Private Camera Name"));
+        assert!(!share.content.contains("PRIVATE-SERIAL-0001"));
+        assert!(!share.content.contains("PRIVATE-PC"));
     }
 
     #[test]

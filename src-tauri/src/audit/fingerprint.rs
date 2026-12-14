@@ -17,6 +17,7 @@ const MAX_RTSP_BYTES: usize = 8 * 1024;
 const MAX_SSDP_RESPONSES: usize = 64;
 const MAX_UPNP_DOCUMENTS: usize = 32;
 const HTTP_PORTS: &[u16] = &[80, 8080, 8000];
+const HTTPS_PORTS: &[u16] = &[443, 8443];
 const RTSP_PORTS: &[u16] = &[554, 8554];
 const EXTRA_PORTS: &[u16] = &[23, 445];
 const UPNP_MULTICAST: (Ipv4Addr, u16) = (Ipv4Addr::new(239, 255, 255, 250), 1900);
@@ -35,15 +36,32 @@ pub struct FingerprintResult {
     pub device_class: String,
     pub vendor: Option<String>,
     pub model: Option<String>,
+    pub firmware: Option<String>,
     pub identity_confidence: CveConfidence,
     pub fragile: bool,
     pub http_port: Option<u16>,
     pub http_status: Option<u16>,
+    pub https_port: Option<u16>,
+    pub tls_self_signed: bool,
+    pub tls_subject: Option<String>,
+    pub tls_issuer: Option<String>,
     pub rtsp_present: bool,
+    pub rtsp_anonymous: bool,
+    pub rtsp_port: Option<u16>,
     pub telnet_open: bool,
     pub smb_open: bool,
+    pub smb1: bool,
+    pub onvif_present: bool,
+    pub onvif_exposed: bool,
     pub upnp_wan: bool,
     pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TlsInfo {
+    pub subject: String,
+    pub issuer: String,
+    pub self_signed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -770,6 +788,51 @@ pub fn tcp_open(address: SocketAddrV4, timeout: Duration) -> bool {
     TcpStream::connect_timeout(&std::net::SocketAddr::V4(address), timeout).is_ok()
 }
 
+pub fn parse_tls_client_output(output: &str) -> Option<TlsInfo> {
+    let mut subject = None;
+    let mut issuer = None;
+    for line in output.lines().take(4000) {
+        let trimmed = line.trim();
+        if subject.is_none()
+            && let Some(value) = trimmed.strip_prefix("subject=")
+        {
+            subject = sanitize_text(value, 200);
+        }
+        if issuer.is_none()
+            && let Some(value) = trimmed.strip_prefix("issuer=")
+        {
+            issuer = sanitize_text(value, 200);
+        }
+        if subject.is_some() && issuer.is_some() {
+            break;
+        }
+    }
+    let subject = subject?;
+    let issuer = issuer.unwrap_or_else(|| subject.clone());
+    let self_signed = subject == issuer;
+    Some(TlsInfo {
+        subject,
+        issuer,
+        self_signed,
+    })
+}
+
+pub fn tls_inspect(ip: Ipv4Addr, port: u16, timeout: Duration) -> Option<TlsInfo> {
+    let binary = crate::tools::locate_binary("openssl")?;
+    let target = format!("{ip}:{port}");
+    let captured = crate::command::capture_argv_blocking(
+        &binary,
+        &["s_client", "-connect", target.as_str(), "-showcerts"],
+        timeout,
+        64 * 1024,
+    )
+    .ok()?;
+    let mut text = String::from_utf8_lossy(&captured.stdout).into_owned();
+    text.push('\n');
+    text.push_str(&String::from_utf8_lossy(&captured.stderr));
+    parse_tls_client_output(&text)
+}
+
 pub fn classify(
     device: &AuditDevice,
     http_status: Option<u16>,
@@ -883,6 +946,9 @@ pub fn collect(
     scope: &AuditScope,
     device: &AuditDevice,
     upnp: &[UpnpSummary],
+    mdns: &[super::mdns::MdnsDevice],
+    onvif_discovered: &[(Ipv4Addr, Vec<String>)],
+    cancelled: &std::sync::atomic::AtomicBool,
 ) -> FingerprintResult {
     let ip: Ipv4Addr = match device.ip.parse() {
         Ok(ip) => ip,
@@ -900,10 +966,14 @@ pub fn collect(
         fragile: device.fragile,
         ..FingerprintResult::default()
     };
+    let stopped = || cancelled.load(std::sync::atomic::Ordering::Acquire);
 
     let mut title_hint = None;
     let mut server_hint = None;
     for &port in HTTP_PORTS {
+        if stopped() {
+            return result;
+        }
         match http_get(
             SocketAddrV4::new(ip, port),
             "/",
@@ -957,9 +1027,60 @@ pub fn collect(
         }
     }
 
+    for &port in HTTPS_PORTS {
+        if stopped() {
+            return result;
+        }
+        let address = SocketAddrV4::new(ip, port);
+        if !tcp_open(address, Duration::from_millis(400)) {
+            continue;
+        }
+        result
+            .observations
+            .push(observation("tcp", "open", &port.to_string(), "connect"));
+        result.https_port = Some(port);
+        if let Some(tls) = tls_inspect(ip, port, Duration::from_millis(1500)) {
+            result.observations.push(observation(
+                "tls",
+                "subject",
+                &tls.subject,
+                &format!("s_client :{port}"),
+            ));
+            result.observations.push(observation(
+                "tls",
+                "issuer",
+                &tls.issuer,
+                &format!("s_client :{port}"),
+            ));
+            if tls.self_signed {
+                result.observations.push(observation(
+                    "tls",
+                    "selfSigned",
+                    "true",
+                    &format!("s_client :{port}"),
+                ));
+            }
+            result.tls_self_signed = tls.self_signed;
+            result.tls_subject = Some(tls.subject);
+            result.tls_issuer = Some(tls.issuer);
+        } else {
+            result.notes.push(format!(
+                "HTTPS on port {port} accepted a connection but the TLS certificate could not be read"
+            ));
+        }
+        break;
+    }
+
     for &port in RTSP_PORTS {
+        if stopped() {
+            return result;
+        }
         if let Ok(response) = rtsp_options(SocketAddrV4::new(ip, port), timeout) {
             result.rtsp_present = true;
+            result.rtsp_port = Some(port);
+            if !(400..500).contains(&response.status) || response.authenticate.is_none() {
+                result.rtsp_anonymous = response.authenticate.is_none();
+            }
             result.observations.push(observation(
                 "rtsp",
                 "status",
@@ -988,6 +1109,9 @@ pub fn collect(
     }
 
     for &port in EXTRA_PORTS {
+        if stopped() {
+            return result;
+        }
         let open = tcp_open(SocketAddrV4::new(ip, port), Duration::from_millis(400));
         if !open {
             continue;
@@ -1065,6 +1189,157 @@ pub fn collect(
         }
     }
 
+    for summary in mdns.iter().filter(|summary| summary.source == ip) {
+        if let Some(hostname) = &summary.hostname {
+            result
+                .observations
+                .push(observation("mdns", "hostname", hostname, "PTR/SRV"));
+        }
+        for service in summary.services.iter().take(8) {
+            result
+                .observations
+                .push(observation("mdns", "service", service, "PTR"));
+        }
+    }
+
+    if !stopped() {
+        let xaddrs: Vec<String> = onvif_discovered
+            .iter()
+            .filter(|(source, _)| *source == ip)
+            .flat_map(|(_, xaddrs)| xaddrs.iter().cloned())
+            .collect();
+        let onvif = super::onvif::probe(scope, ip, &xaddrs, Duration::from_millis(700));
+        result.onvif_present = onvif.discovered;
+        result.onvif_exposed = onvif.info_exposed;
+        if onvif.discovered {
+            result.observations.push(observation(
+                "onvif",
+                "wsDiscovery",
+                "responded",
+                "SOAP Probe",
+            ));
+            if let Some(xaddr) = &onvif.xaddr {
+                result
+                    .observations
+                    .push(observation("onvif", "xaddr", xaddr, "WS-Discovery"));
+            }
+            for scope_value in onvif.scopes.iter().take(4) {
+                result.observations.push(observation(
+                    "onvif",
+                    "scope",
+                    scope_value,
+                    "WS-Discovery",
+                ));
+            }
+            if onvif.auth_required {
+                result.observations.push(observation(
+                    "onvif",
+                    "auth",
+                    "required",
+                    "GetDeviceInformation",
+                ));
+            }
+            if onvif.info_exposed {
+                result.observations.push(observation(
+                    "onvif",
+                    "info",
+                    "exposed",
+                    "GetDeviceInformation",
+                ));
+            }
+            if let Some(value) = &onvif.manufacturer {
+                result.observations.push(observation(
+                    "onvif",
+                    "manufacturer",
+                    value,
+                    "GetDeviceInformation",
+                ));
+                result.vendor = Some(value.clone());
+            }
+            if let Some(value) = &onvif.model {
+                result.observations.push(observation(
+                    "onvif",
+                    "model",
+                    value,
+                    "GetDeviceInformation",
+                ));
+                result.model = Some(value.clone());
+            }
+            if let Some(value) = &onvif.firmware {
+                result.observations.push(observation(
+                    "onvif",
+                    "firmware",
+                    value,
+                    "GetDeviceInformation",
+                ));
+                result.firmware = Some(value.clone());
+            }
+            if let Some(value) = &onvif.serial {
+                result.observations.push(observation(
+                    "onvif",
+                    "serialNumber",
+                    value,
+                    "GetDeviceInformation",
+                ));
+            }
+            if let Some(value) = &onvif.hardware_id {
+                result.observations.push(observation(
+                    "onvif",
+                    "hardwareId",
+                    value,
+                    "GetDeviceInformation",
+                ));
+            }
+        }
+        if let Some(note) = &onvif.note
+            && note != "auth_required"
+        {
+            result.notes.push(format!("ONVIF: {note}"));
+        }
+    }
+
+    if result.smb_open && !stopped() {
+        let smb = super::smb::probe(scope, ip, Duration::from_millis(900));
+        result.smb1 = smb.smb1;
+        if smb.smb_open {
+            result.observations.push(observation(
+                "smb",
+                "smb1",
+                if smb.smb1 { "enabled" } else { "not_offered" },
+                "SMB negotiate",
+            ));
+            for dialect in smb.dialects.iter().take(6) {
+                result
+                    .observations
+                    .push(observation("smb", "dialect", dialect, "SMB negotiate"));
+            }
+            if let Some(value) = &smb.os {
+                result
+                    .observations
+                    .push(observation("smb", "os", value, "smb-os-discovery"));
+            }
+            if let Some(value) = &smb.computer_name {
+                result.observations.push(observation(
+                    "smb",
+                    "computerName",
+                    value,
+                    "smb-os-discovery",
+                ));
+            }
+            if let Some(value) = &smb.workgroup {
+                result.observations.push(observation(
+                    "smb",
+                    "workgroup",
+                    value,
+                    "smb-os-discovery",
+                ));
+            }
+            if let Some(note) = &smb.note {
+                result.notes.push(format!("SMB: {note}"));
+            }
+        }
+    }
+
     result.device_class = classify_with_hints(
         device,
         title_hint.as_deref(),
@@ -1074,6 +1349,12 @@ pub fn collect(
         result.smb_open,
         &matching_upnp,
     );
+    if result.onvif_present
+        && !device.is_gateway
+        && matches!(result.device_class.as_str(), "unknown" | "computer")
+    {
+        result.device_class = "camera".to_string();
+    }
     result.fragile = matches!(
         result.device_class.as_str(),
         "camera" | "printer" | "nas" | "speaker" | "unknown"
@@ -1118,6 +1399,20 @@ fn observation(protocol: &str, field: &str, value: &str, source: &str) -> Observ
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_self_signed_and_ca_signed_tls_output() {
+        let self_signed = "depth=0 CN = Router\nsubject=CN = Router\nissuer=CN = Router\n";
+        let parsed = parse_tls_client_output(self_signed).expect("tls");
+        assert_eq!(parsed.subject, "CN = Router");
+        assert_eq!(parsed.issuer, "CN = Router");
+        assert!(parsed.self_signed);
+        let ca_signed = "subject=CN = camera.local\nissuer=C = US, O = Example CA\n";
+        let parsed = parse_tls_client_output(ca_signed).expect("tls ca");
+        assert_eq!(parsed.subject, "CN = camera.local");
+        assert!(!parsed.self_signed);
+        assert!(parse_tls_client_output("no certificate").is_none());
+    }
 
     #[test]
     fn extracts_and_sanitizes_html_titles() {

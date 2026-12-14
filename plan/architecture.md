@@ -388,38 +388,57 @@ a second content format.
 
 The Home Network Audit is a project-scoped preset, not a fourth Safety Mode. The
 audit level is `safe`, `intrusive` or `destructive` and is capped by the global
-Safety Mode; the current thin slice accepts `safe` only. The attestation is one
-per audit and unlocks nothing.
+Safety Mode. Safe and Intrusive are shipped; Destructive is refused until
+reviewed spare-device content exists. The attestation is one per audit (a retest
+is a new audit with its own attestation) and unlocks nothing.
 
 One Rust module owns scope. `audit_scope` reports up interfaces with an RFC1918
-`/24`–`/32` IPv4 address and the default gateway; `audit_start` and `audit_scan`
-re-resolve the subnet from the live host. The API never accepts a user-supplied
-interface, host list or gateway. Loopback, public, CGNAT, link-local, multicast,
-tunnel/VPN and virtual interfaces are rejected, the gateway must be a usable host
-inside the subnet, and a wider subnet is refused. Every target is checked against
-the resolved `AuditScope` before a socket opens.
+`/24`–`/32` IPv4 address and the default gateway; `audit_start`, `audit_scan` and
+`audit_retest` re-resolve the subnet from the live host. The API never accepts a
+user-supplied interface, host list or gateway. Loopback, public, CGNAT,
+link-local, multicast, tunnel/VPN and virtual interfaces are rejected, the
+gateway must be a usable host inside the subnet, and a wider subnet is refused.
+Every target is checked against the resolved `AuditScope` before a socket opens.
+`proofs/AuditModel.lean` models the scope and state policy and
+`src-tauri/tests/audit_model.rs` compares 780 truth-table lines against the Rust
+functions.
 
-The pipeline is explicit: discovery (`nmap -sn -n`, ARP/neighbour, gateway and
-self), dedupe by non-randomized MAC then IP, a review step where unknown devices
-stay passive, bounded fingerprints (HTTP GET `/`, RTSP `OPTIONS`, one SSDP
-`M-SEARCH` plus in-scope UPnP description, TCP 23/445), and safe curated checks
-whose device class and `audit.fingerprintAny` match the observation. The existing
-CVE engine supplies baseline + probe, no redirects, no body storage and the live
-Safety Mode recheck. Findings are created only for confirmed vulnerable
-behaviour or a direct config observation (Telnet, UPnP WAN mapping, plaintext
-HTTP). A timeout or ambiguous banner is a check result, never a finding.
+The pipeline is explicit: discovery (`nmap -sn -n`, ARP/neighbour, gateway, self
+and one bounded mDNS query), dedupe by non-randomized MAC then IP, a review step
+where unknown devices stay passive, bounded fingerprints (HTTP GET `/`, TLS
+certificate subject/issuer through `openssl s_client` on 443/8443 when reachable,
+RTSP `OPTIONS`, one SSDP `M-SEARCH` plus in-scope UPnP description, ONVIF
+WS-Discovery plus one `GetDeviceInformation`, SMB2/SMB1 negotiate, optional Nmap
+`smb-os-discovery`, TCP 23/443/445/554/8000/8080/8443/8554), and curated checks
+whose device class and `audit.fingerprintAny` match the observation. The variant
+policy requires audit level, live global Safety Mode and per-device intrusive
+opt-in before an intrusive variant is selected; checks run one host at a time at
+Intrusive. The existing CVE engine supplies baseline + probe, no redirects, no
+body storage, the live Safety Mode recheck and a cancellation hook. Findings are
+created only for confirmed vulnerable behaviour or a direct config observation
+(Telnet, UPnP WAN mapping, plaintext HTTP, self-signed TLS, anonymous RTSP
+metadata, anonymous ONVIF information, SMBv1). A timeout or ambiguous banner is
+a check result, never a finding.
 
-Schema v3 adds `audits`, `audit_devices`, `audit_observations`, `audit_checks`,
-`audit_findings` and `audit_events` with cascading delete and a unique finding
-source key. Reports are Markdown or JSON, generated under the private reports
-directory with `create_new` and `0600`. The share export omits MAC, hostname and
-UPnP friendly names at build time; the local report keeps them. No audit data is
-uploaded.
+Scan stages run under `ip monitor link route`; a carrier or default-route change
+sets the shared cancellation flag, stops new requests, keeps completed batches
+and marks the audit `aborted-link-lost`, never resuming automatically. Each
+stage is also recorded as a `crucible-audit` job with `audit_id` and
+`audit_stage` and private output files.
 
-The thin slice omits mDNS, TLS certificate inspection, ONVIF, SMB, retest,
-audit search indexing, `jobs.audit_id`/`audit_stage` and the Lean state model.
-The full M2.5 adds those plus intrusive variants, 8–12 entries and the complete
-fixture/link-loss matrix.
+Schema v4 adds `audits.retest_of`, `jobs.audit_id`/`audit_stage` and
+`audits`, `audit_devices`, `audit_observations`, `audit_checks`,
+`audit_findings`, `audit_events` with cascading delete and a unique finding source
+key. A retest creates a linked audit in Review with the earlier selection copied
+by stable identity; after a completed scan, reproduced findings stay open in the
+earlier audit and missing findings become `resolved`, while new findings carry
+`retest_of`. Search indexes `audit`, `device` and `finding` documents (display
+name, vendor, model, class, CVE, title, remediation; never MAC, OUI or serial)
+and deleting an audit removes its documents. Reports are Markdown or JSON,
+generated under the private reports directory with `create_new` and `0600`. The
+share export omits MAC, OUI, hostname, UPnP friendly names, ONVIF serials,
+certificate subjects/issuers, ONVIF scopes and SMB computer/workgroup names at
+build time; the local report keeps them. No audit data is uploaded.
 
 ## Arsenal
 

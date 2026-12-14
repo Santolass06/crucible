@@ -17,7 +17,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Dashboard | Home | Scratch, Safety badge, tools/adapters/helper/disk, Doctor, recent jobs, quick actions | done |
 | Projects | Projects | Scratch + create/list/select; targets/evidence M2 | building |
 | Quick run / Scratch | Any tool, no setup | Scratch job history and search; promote items to a project later | building |
-| Global search | Ctrl+Shift+P | FTS5 over projects/tools/jobs; palette results | done |
+| Global search | Ctrl+Shift+P | FTS5 over projects/tools/jobs/audit/device/finding; palette opens the selected audit; `audit_search_indexes_audit_device_and_finding_without_identifiers`; no MAC/OUI/serial indexed | done |
 | Teaching review bundle | Project → Export → Review | Read-only HTML + JSON, no executable lab content, redaction by default, teacher/mentor view | planned |
 | Command palette | Ctrl+Shift+P | Navigation, Scratch, Safety Mode, Terminal/Nmap, FTS search results | done |
 | Terminal | Toolbox → Terminal | 10 PTY tests incl. background tree kill; real screenshot; safe paste | done |
@@ -28,7 +28,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Quality gate | `scripts/test.sh` | Guards, ESLint, Vitest, build, Rust fmt/clippy/test, Lean | done |
 | Performance budgets | `scripts/bench.sh` | Doctor 11.5-13.4 ms cold / 1.3 ms warm, tool detection 10.8-11.9 ms cold / 0.07 ms warm, fast loop 1.3-1.8 s, gate 4.2 s, startup 347-629 ms; floor documented in `plan/limits.md` | done |
 | Security invariants | Gate | No generic root runner, strict CSP, no opener, scrubbed env, bounded argv/output/jobs, private settings, no `unsafe` | done |
-| Lean models | `scripts/models.sh` | Safety visibility model + theorems; differential follow-up | done |
+| Lean models | `scripts/models.sh` | Safety visibility model; `AuditModel.lean` scope/state/variant theorems + 780-line Rust differential `the_lean_audit_model_agrees_with_the_rust_policy` | done |
 | Mutation gate | Sprint gate | Script exists; Tauri scratch build makes mutants unviable; follow-up | building |
 | Safety Mode | Settings | Safe/Intrusive/Destructive; persistent badge; backend persistence; no per-action consent | done |
 
@@ -36,10 +36,10 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
-| Home Network Audit | Toolbox → Home audit | Scope guard, attestation, discovery/dedupe, HTTP/RTSP/UPnP fingerprints, safe curated checks, findings and report; synthetic /24 real-app run in `plan/sprint-05.md` | done (thin slice) |
-| Home audit inventory | Home audit → Review | Gateway/self/unknown flags; randomized MAC is not identity; unknown devices passive until selected; `selected_device_clones_are_marked_included` | done (thin slice) |
-| Home audit report | Home audit → Report | Markdown/JSON; coverage and limits; share export redacts MAC/hostname/friendly name; `report_files_are_written_private` | done (thin slice) |
-| Home audit full matrix | Home audit | ONVIF/RTSP/SMB fingerprints, 8–12 entries, intrusive per-device variants, retest, link-loss integration, Lean model | planned |
+| Home Network Audit | Toolbox → Home audit | Scope guard, attestation, discovery/dedupe, HTTP/TLS/RTSP/UPnP/ONVIF/SMB fingerprints, Safe/Intrusive curated checks, findings and report; synthetic /24 real-app runs in `plan/sprint-05.md` and `plan/sprint-06.md` | done |
+| Home audit inventory | Home audit → Review | Gateway/self/unknown flags; randomized MAC is not identity; unknown devices passive until selected; per-device Intrusive opt-in; `selected_device_clones_are_marked_included`, `intrusive_variants_require_an_intrusive_audit_and_per_device_opt_in` | done |
+| Home audit report | Home audit → Report | Markdown/JSON; retest lineage, status, coverage and limits; share export redacts MAC/OUI/hostname/friendly name/serial/TLS subject/ONVIF scope/SMB computer; `report_files_are_written_private`, redaction tests | done |
+| Home audit full matrix | Home audit | mDNS/TLS/ONVIF/RTSP/SMB fingerprint modules and tests; twelve-entry pack; Anpviz intrusive variant; retest reconciliation; search indexing; audit stage jobs; link-loss cancellation; Lean scope/state/variant model with differential; `plan/sprint-06.md` | done |
 | Attack adapter selection | Settings → Interfaces | USB adapter detected; internal `wlo1` cannot be selected for injection | planned |
 | Isolated monitor mode | WiFi → Monitor | External wiphy move; target-only rfkill; `wlo1` default route unchanged; kill -9 recovery | planned |
 | Shared adapter mode | WiFi → Shared adapter | Static + monitor + injection probe; action matrix; label “may disconnect”; restore primary link | planned |
@@ -64,10 +64,10 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
-| CVE pack loader | Toolbox → CVE pack | Embedded `index.json`; builder `--check`; Rust validation; digest; eight curated entries | done |
+| CVE pack loader | Toolbox → CVE pack | Embedded `index.json`; builder `--check`; Rust validation; digest; twelve curated entries (eight home: 4 cameras, 4 routers) | done |
 | CVE pack signed update | Settings → CVE pack update | Signature/digest/old-app rejection and explicit install; no silent update | planned |
 | CVE list filter | Toolbox → CVE pack | `filtered` hides entries/variants by Safe/Intrusive/Destructive; mode gate blocks before a socket | done |
-| CVE runner | Toolbox → CVE pack → entry | Eight entries × vulnerable/patched/ambiguous fixtures; real HTTP engine; no redirects | done |
+| CVE runner | Toolbox → CVE pack → entry | Twelve entries (thirteen variants incl. Anpviz Intrusive) × vulnerable/patched/ambiguous fixtures; real HTTP engine; no redirects; live Safety Mode + cancellation hooks | done |
 | Dry-run plan | Any active action | Shows target, argv, side effects and required mode; no fake success | planned |
 | Radio lock | WiFi/BLE | One owner per adapter; concurrent requests serialize; cancel releases | planned |
 | Teaching result card | CVE/Lab result | Expected vs observed, confidence, evidence hash, remediation, replay | planned |

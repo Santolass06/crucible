@@ -4,6 +4,7 @@ import {
   auditGet,
   auditList,
   auditReport,
+  auditRetest,
   auditScan,
   auditScope,
   auditStart,
@@ -19,6 +20,18 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function includedDevices(audit: AuditRecord): Set<string> {
+  return new Set(audit.devices.filter((device) => device.included).map((device) => device.id));
+}
+
+function intrusiveDevicesFrom(audit: AuditRecord): Set<string> {
+  return new Set(
+    audit.devices
+      .filter((device) => device.included && device.intrusive)
+      .map((device) => device.id),
+  );
+}
+
 export type HomeAuditController = {
   scopeView: AuditScopeView | null;
   scopeLoading: boolean;
@@ -28,8 +41,10 @@ export type HomeAuditController = {
   level: AuditLevel;
   attestation: boolean;
   selectedDevices: Set<string>;
+  intrusiveDevices: Set<string>;
   starting: boolean;
   scanning: boolean;
+  retesting: boolean;
   reporting: boolean;
   error: string;
   notice: string;
@@ -39,10 +54,12 @@ export type HomeAuditController = {
   selectLevel: (level: AuditLevel) => void;
   setAttestation: (value: boolean) => void;
   toggleDevice: (deviceId: string) => void;
+  toggleIntrusive: (deviceId: string) => void;
   selectAllDevices: () => void;
   selectKnownDevices: () => void;
   start: (projectId?: string) => Promise<void>;
   scan: () => Promise<void>;
+  retest: (auditId: string, attestation: boolean) => Promise<void>;
   selectAudit: (auditId: string) => Promise<void>;
   deleteAudit: (auditId: string) => Promise<void>;
   generateReport: (format: "markdown" | "json", redacted: boolean) => Promise<void>;
@@ -59,8 +76,10 @@ export function useHomeAudit(): HomeAuditController {
   const [level, setLevel] = useState<AuditLevel>("safe");
   const [attestation, setAttestation] = useState(false);
   const [selectedDevices, setSelectedDevices] = useState<Set<string>>(new Set());
+  const [intrusiveDevices, setIntrusiveDevices] = useState<Set<string>>(new Set());
   const [starting, setStarting] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [retesting, setRetesting] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -107,7 +126,31 @@ export function useHomeAudit(): HomeAuditController {
   }
 
   function toggleDevice(deviceId: string) {
+    const removing = selectedDevices.has(deviceId);
     setSelectedDevices((current) => {
+      const next = new Set(current);
+      if (next.has(deviceId)) {
+        next.delete(deviceId);
+      } else {
+        next.add(deviceId);
+      }
+      return next;
+    });
+    if (removing) {
+      setIntrusiveDevices((current) => {
+        if (!current.has(deviceId)) return current;
+        const next = new Set(current);
+        next.delete(deviceId);
+        return next;
+      });
+    }
+  }
+
+  function toggleIntrusive(deviceId: string) {
+    if (!activeAudit || activeAudit.level !== "intrusive") return;
+    if (!selectedDevices.has(deviceId)) return;
+    if (activeAudit.devices.some((device) => device.id === deviceId && device.isSelf)) return;
+    setIntrusiveDevices((current) => {
       const next = new Set(current);
       if (next.has(deviceId)) {
         next.delete(deviceId);
@@ -120,14 +163,18 @@ export function useHomeAudit(): HomeAuditController {
 
   function selectAllDevices() {
     if (!activeAudit) return;
-    setSelectedDevices(
-      new Set(activeAudit.devices.filter((device) => !device.isSelf).map((device) => device.id)),
+    const next = new Set(
+      activeAudit.devices.filter((device) => !device.isSelf).map((device) => device.id),
     );
+    setSelectedDevices(next);
+    setIntrusiveDevices((current) => new Set([...current].filter((id) => next.has(id))));
   }
 
   function selectKnownDevices() {
     if (!activeAudit) return;
-    setSelectedDevices(defaultSelectedDevices(activeAudit.devices));
+    const next = defaultSelectedDevices(activeAudit.devices);
+    setSelectedDevices(next);
+    setIntrusiveDevices((current) => new Set([...current].filter((id) => next.has(id))));
   }
 
   async function refreshAudits(projectId?: string) {
@@ -155,6 +202,7 @@ export function useHomeAudit(): HomeAuditController {
       const audit = await auditStart(projectId ?? null, selectedSubnet, level, attestation);
       setActiveAudit(audit);
       setSelectedDevices(defaultSelectedDevices(audit.devices));
+      setIntrusiveDevices(intrusiveDevicesFrom(audit));
       setNotice(
         audit.status === "aborted-link-lost"
           ? "Discovery stopped because the link or gateway changed; partial evidence was kept."
@@ -179,9 +227,14 @@ export function useHomeAudit(): HomeAuditController {
     setNotice("");
     setReport(null);
     try {
-      const audit = await auditScan(activeAudit.id, [...selectedDevices]);
+      const intrusiveIds =
+        activeAudit.level === "intrusive"
+          ? [...intrusiveDevices].filter((id) => selectedDevices.has(id))
+          : [];
+      const audit = await auditScan(activeAudit.id, [...selectedDevices], intrusiveIds);
       setActiveAudit(audit);
-      setSelectedDevices(new Set(audit.devices.filter((device) => device.included).map((device) => device.id)));
+      setSelectedDevices(includedDevices(audit));
+      setIntrusiveDevices(intrusiveDevicesFrom(audit));
       setNotice(
         audit.status === "aborted-link-lost"
           ? "The link or gateway changed during the scan. Probing stopped and partial evidence was kept."
@@ -191,12 +244,34 @@ export function useHomeAudit(): HomeAuditController {
     } catch (caught) {
       setError(`The scan did not finish. ${describeError(caught)}`);
       try {
-        setActiveAudit(await auditGet(activeAudit.id));
+        const reloaded = await auditGet(activeAudit.id);
+        setActiveAudit(reloaded);
+        setSelectedDevices(includedDevices(reloaded));
+        setIntrusiveDevices(intrusiveDevicesFrom(reloaded));
       } catch {
         setNotice("The scan stopped before the audit record could be reloaded.");
       }
     } finally {
       setScanning(false);
+    }
+  }
+
+  async function retest(auditId: string, attestation: boolean) {
+    setRetesting(true);
+    setError("");
+    setNotice("");
+    setReport(null);
+    try {
+      const audit = await auditRetest(auditId, attestation);
+      setActiveAudit(audit);
+      setSelectedDevices(includedDevices(audit));
+      setIntrusiveDevices(intrusiveDevicesFrom(audit));
+      setNotice("Retest created as a new audit. Review the inventory and run checks.");
+      await refreshAudits(activeAudit?.projectId ?? audit.projectId);
+    } catch (caught) {
+      setError(`The retest was not created. ${describeError(caught)}`);
+    } finally {
+      setRetesting(false);
     }
   }
 
@@ -207,7 +282,8 @@ export function useHomeAudit(): HomeAuditController {
     try {
       const audit = await auditGet(auditId);
       setActiveAudit(audit);
-      setSelectedDevices(new Set(audit.devices.filter((device) => device.included).map((device) => device.id)));
+      setSelectedDevices(includedDevices(audit));
+      setIntrusiveDevices(intrusiveDevicesFrom(audit));
     } catch (caught) {
       setError(`The audit could not be opened. ${describeError(caught)}`);
     }
@@ -220,6 +296,7 @@ export function useHomeAudit(): HomeAuditController {
       if (activeAudit?.id === auditId) {
         setActiveAudit(null);
         setSelectedDevices(new Set());
+        setIntrusiveDevices(new Set());
         setReport(null);
       }
       setNotice("Audit deleted.");
@@ -251,6 +328,7 @@ export function useHomeAudit(): HomeAuditController {
   function reset() {
     setActiveAudit(null);
     setSelectedDevices(new Set());
+    setIntrusiveDevices(new Set());
     setAttestation(false);
     setReport(null);
     setError("");
@@ -267,8 +345,10 @@ export function useHomeAudit(): HomeAuditController {
     level,
     attestation,
     selectedDevices,
+    intrusiveDevices,
     starting,
     scanning,
+    retesting,
     reporting,
     error,
     notice,
@@ -278,10 +358,12 @@ export function useHomeAudit(): HomeAuditController {
     selectLevel,
     setAttestation,
     toggleDevice,
+    toggleIntrusive,
     selectAllDevices,
     selectKnownDevices,
     start,
     scan,
+    retest,
     selectAudit,
     deleteAudit: removeAudit,
     generateReport,

@@ -95,11 +95,13 @@ See `plan/home-audit.md`. The thin slice (Safe, 3 fingerprint families, 4
 entries) ships first; intrusive default-credential attempts remain advisory
 until the owner answers Q3.
 
-Status: the Safe thin slice is done in `plan/sprint-05.md` — scope guard,
-attestation, discovery/dedupe, HTTP/RTSP/UPnP fingerprints, four home entries
-(two cameras, two routers), findings and redacted reports. The full M2.5 still
-needs ONVIF/RTSP/SMB fingerprints, the 8–12 entry wave, intrusive variants,
-retest, the Lean guard model and the link-loss integration test.
+Status: the full M2.5 is done in `plan/sprint-06.md` (thin slice in
+`plan/sprint-05.md`): scope guard, attestation, discovery/dedupe with mDNS and
+SSDP, HTTP/TLS/RTSP/UPnP/ONVIF/SMB fingerprints, eight home entries in a
+twelve-entry pack, reviewed intrusive variants with per-device opt-in, retest
+lineage, audit search indexing, audit stage jobs, the Lean audit model and
+differential test, link-loss cancellation and redacted reports. Destructive
+content and default-credential attempts remain deferred.
 
 ## M3 — WiFi attack path and isolation (7–10 days)
 

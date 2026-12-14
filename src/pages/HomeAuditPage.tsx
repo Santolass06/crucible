@@ -10,11 +10,13 @@ import {
   AUDIT_LEVEL_DESCRIPTIONS,
   AUDIT_LEVEL_LABELS,
   auditLevelAllowed,
+  auditLevelShipped,
   auditStatusLabel,
   auditStatusTone,
   exposureLabel,
   findingCounts,
   findingTone,
+  intrusiveCount,
 } from "../features/audit/model";
 import type { HomeAuditController } from "../features/audit/useHomeAudit";
 import { confidenceLabel, formatTimestamp } from "../features/cve/model";
@@ -40,16 +42,46 @@ function findingForDevice(finding: AuditFinding, audit: AuditRecord): AuditDevic
   return audit.devices.find((device) => device.id === finding.deviceId);
 }
 
+function AuditScopeStrip({ audit }: { audit: AuditRecord }) {
+  return (
+    <div className="audit-scope-strip">
+      <span>
+        <strong>Scope</strong> <code>{audit.subnet}</code>
+      </span>
+      <span>
+        <strong>Interface</strong> <code>{audit.interface}</code>
+      </span>
+      <span>
+        <strong>Gateway</strong> <code>{audit.gateway ?? "none"}</code>
+      </span>
+      <Badge tone={auditStatusTone(audit.status)}>{auditStatusLabel(audit.status)}</Badge>
+      <Badge tone="neutral">{AUDIT_LEVEL_LABELS[audit.level]}</Badge>
+      {audit.retestOf ? (
+        <span className="audit-lineage">
+          <strong>Retest of</strong>{" "}
+          <code>{audit.retestOf}</code>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function FindingCard({ finding, audit }: { finding: AuditFinding; audit: AuditRecord }) {
   const device = findingForDevice(finding, audit);
   return (
-    <article className={`audit-finding audit-finding-${finding.severity}`}>
+    <article
+      className={`audit-finding audit-finding-${finding.severity}${
+        finding.status === "resolved" ? " is-resolved" : ""
+      }`}
+    >
       <header className="audit-finding-head">
         <div className="audit-finding-badges">
           <Badge tone={findingTone(finding.severity)}>{finding.severity}</Badge>
           <Badge tone="neutral">{confidenceLabel(finding.confidence)}</Badge>
           {finding.kev ? <Badge tone="danger">KEV</Badge> : null}
           <Badge tone="info">{exposureLabel(finding.exposure)}</Badge>
+          {finding.status === "resolved" ? <Badge tone="safe">resolved</Badge> : null}
+          {finding.retestOf ? <Badge tone="info">retest</Badge> : null}
         </div>
         <span className="audit-finding-device mono">
           {device ? deviceLabel(device) : UNKNOWN} · {device?.deviceClass ?? "unknown"}
@@ -76,11 +108,17 @@ function DeviceRow({
   selected,
   onToggle,
   findings,
+  showIntrusive = false,
+  intrusiveSelected = false,
+  onToggleIntrusive,
 }: {
   device: AuditDevice;
   selected: boolean;
   onToggle: () => void;
   findings: number;
+  showIntrusive?: boolean;
+  intrusiveSelected?: boolean;
+  onToggleIntrusive?: () => void;
 }) {
   return (
     <tr>
@@ -93,6 +131,18 @@ function DeviceRow({
           onChange={onToggle}
         />
       </td>
+      {showIntrusive ? (
+        <td className="audit-intrusive-cell">
+          <input
+            type="checkbox"
+            aria-label={`Allow intrusive checks for ${device.ip}`}
+            title={`Allow intrusive checks for ${device.ip}`}
+            checked={intrusiveSelected}
+            disabled={device.isSelf}
+            onChange={onToggleIntrusive}
+          />
+        </td>
+      ) : null}
       <td className="mono">{device.ip}</td>
       <td>
         <Badge tone={device.isGateway ? "accent" : device.deviceClass === "unknown" ? "neutral" : "info"}>
@@ -117,6 +167,41 @@ function DeviceRow({
   );
 }
 
+function RetestPanel({ audit, controller }: { audit: AuditRecord; controller: HomeAuditController }) {
+  const [attestation, setAttestation] = useState(false);
+  return (
+    <Section
+      title="Retest"
+      description="Creates a new linked audit in Review; re-run checks to compare, resolved findings are marked in the earlier audit."
+      className="audit-retest-panel"
+    >
+      <label className="audit-attestation audit-retest-attestation">
+        <input
+          type="checkbox"
+          checked={attestation}
+          onChange={(event) => setAttestation(event.target.checked)}
+        />
+        <span>
+          <strong>I own or administer this network and the devices I select.</strong>
+        </span>
+      </label>
+      <div className="audit-retest-bar">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!attestation || controller.retesting}
+          onClick={() => {
+            void controller.retest(audit.id, attestation);
+          }}
+        >
+          <Icon name="refresh" size={14} />
+          {controller.retesting ? "Creating…" : "Create retest"}
+        </button>
+      </div>
+    </Section>
+  );
+}
+
 function ResultView({
   audit,
   controller,
@@ -131,6 +216,7 @@ function ResultView({
 
   return (
     <>
+      <AuditScopeStrip audit={audit} />
       {audit.status === "aborted-link-lost" || audit.status === "aborted-scope" ? (
         <div className="audit-abort" role="status">
           <Icon name="triangle-alert" size={16} />
@@ -157,7 +243,7 @@ function ResultView({
         <div className="audit-stat">
           <span>Checks</span>
           <strong>{audit.checks.length}</strong>
-          <small>Safe curated checks</small>
+          <small>Curated checks</small>
         </div>
         <div className="audit-stat">
           <span>Scope</span>
@@ -187,6 +273,12 @@ function ResultView({
           </div>
         )}
       </Section>
+
+      {audit.status !== "review" &&
+      audit.status !== "running" &&
+      auditLevelShipped(audit.level) ? (
+        <RetestPanel key={audit.id} audit={audit} controller={controller} />
+      ) : null}
 
       <Section
         title="Inventory and evidence"
@@ -291,7 +383,7 @@ function ResultView({
 
       <Section
         title="Report"
-        description="Markdown or JSON. The share export omits MAC addresses, hostnames and UPnP friendly names by default."
+        description="Markdown or JSON. The share export omits MAC addresses, hostnames, serial numbers and UPnP friendly names by default."
         actions={<Badge tone={redacted ? "safe" : "warn"}>{redacted ? "Share-safe" : "Local identifiers"}</Badge>}
       >
         <div className="audit-report-controls">
@@ -311,7 +403,7 @@ function ResultView({
               checked={redacted}
               onChange={(event) => setRedacted(event.target.checked)}
             />
-            Redact MAC, hostname and friendly names
+            Redact MAC, hostname, serial and friendly names
           </label>
           <button
             type="button"
@@ -345,20 +437,13 @@ function ReviewView({
   audit: AuditRecord;
   controller: HomeAuditController;
 }) {
+  const intrusive = audit.level === "intrusive";
+  const intrusiveSelected = intrusive
+    ? intrusiveCount(controller.intrusiveDevices, controller.selectedDevices)
+    : 0;
   return (
     <>
-      <div className="audit-scope-strip">
-        <span>
-          <strong>Scope</strong> <code>{audit.subnet}</code>
-        </span>
-        <span>
-          <strong>Interface</strong> <code>{audit.interface}</code>
-        </span>
-        <span>
-          <strong>Gateway</strong> <code>{audit.gateway ?? "none"}</code>
-        </span>
-        <Badge tone={auditStatusTone(audit.status)}>{auditStatusLabel(audit.status)}</Badge>
-      </div>
+      <AuditScopeStrip audit={audit} />
       <Section
         title="Review the inventory"
         description="Unknown devices stay passive until selected. The audit host is inventoried but never checked. Gateway and known devices are selected by default."
@@ -373,11 +458,30 @@ function ReviewView({
           </div>
         }
       >
+        {intrusive ? (
+          <div className="audit-intrusive-note" role="note">
+            <Icon name="triangle-alert" size={16} />
+            <div>
+              <strong>Intrusive checks are opt-in per device</strong>
+              <p>
+                {intrusiveSelected} of {controller.selectedDevices.size} selected{" "}
+                {controller.selectedDevices.size === 1 ? "device is" : "devices are"} marked Intrusive.
+                Intrusive variants run only on devices marked Intrusive, one at a time. Responses are
+                hashed and discarded; no credential attempt or configuration change is sent.
+              </p>
+            </div>
+          </div>
+        ) : null}
         <div className="table-wrap">
           <table className="data-table audit-device-table">
             <thead>
               <tr>
                 <th scope="col">Include</th>
+                {intrusive ? (
+                  <th scope="col" className="audit-intrusive-cell">
+                    Intrusive
+                  </th>
+                ) : null}
                 <th scope="col">IP</th>
                 <th scope="col">Class</th>
                 <th scope="col">MAC</th>
@@ -394,6 +498,9 @@ function ReviewView({
                   selected={controller.selectedDevices.has(device.id)}
                   onToggle={() => controller.toggleDevice(device.id)}
                   findings={0}
+                  showIntrusive={intrusive}
+                  intrusiveSelected={intrusive ? controller.intrusiveDevices.has(device.id) : false}
+                  onToggleIntrusive={intrusive ? () => controller.toggleIntrusive(device.id) : undefined}
                 />
               ))}
             </tbody>
@@ -401,8 +508,9 @@ function ReviewView({
         </div>
         <div className="audit-run-bar">
           <p className="muted-note">
-            One safe check per matching entry, at most two hosts at a time, one stream per host. No
-            POST, credential, configuration change or redirect is sent.
+            {intrusive
+              ? "One check per matching entry, at most two hosts at a time, one stream per host. Intrusive variants run only on marked devices, one at a time; responses are hashed and discarded. No credential attempt, POST, configuration change or redirect is sent."
+              : "One safe check per matching entry, at most two hosts at a time, one stream per host. No POST, credential, configuration change or redirect is sent."}
           </p>
           <button
             type="button"
@@ -412,8 +520,8 @@ function ReviewView({
               void controller.scan();
             }}
           >
-            <Icon name="shield" size={14} />
-            {controller.scanning ? "Checking…" : `Run safe checks (${controller.selectedDevices.size})`}
+            <Icon name={intrusive ? "triangle-alert" : "shield"} size={14} />
+            {controller.scanning ? "Checking…" : intrusive ? "Run intrusive checks" : "Run safe checks"}
           </button>
         </div>
       </Section>
@@ -513,7 +621,7 @@ function ScopeView({
         <div className="audit-level-grid" role="radiogroup" aria-label="Audit level">
           {AUDIT_LEVELS.map((level) => {
             const allowed = auditLevelAllowed(level, safetyMode);
-            const shipped = level === "safe";
+            const shipped = auditLevelShipped(level);
             const disabled = !allowed || !shipped;
             return (
               <label
@@ -534,12 +642,12 @@ function ScopeView({
                   <div className="audit-level-head">
                     <strong>{AUDIT_LEVEL_LABELS[level]}</strong>
                     {!allowed ? <Badge tone="warn">Above Safety Mode</Badge> : null}
-                    {allowed && !shipped ? <Badge tone="neutral">Not shipped</Badge> : null}
+                    {!shipped ? <Badge tone="neutral">Not shipped</Badge> : null}
                   </div>
                   <p>{AUDIT_LEVEL_DESCRIPTIONS[level]}</p>
                   {!allowed ? (
                     <p className="muted-note">
-                      Raise the global Safety Mode in Settings to unlock this level in a later build.
+                      Raise the global Safety Mode in Settings to unlock this level.
                     </p>
                   ) : null}
                 </div>
@@ -565,8 +673,9 @@ function ScopeView({
               <code>{selected?.subnet ?? "choose a subnet"}</code>
             </p>
             <p className="muted-note">
-              Only safe, read-only checks run in this build. Unknown devices stay passive until you
-              select them in the review step.
+              {controller.level === "intrusive"
+                ? "Safe checks run on selected devices. Reviewed intrusive variants run only on devices you mark in the review step. No destructive content is shipped."
+                : "Safe, read-only fingerprints, checks and configuration findings run on selected devices. Unknown devices stay passive until you select them in the review step."}
             </p>
           </div>
           <button
@@ -598,6 +707,7 @@ function ScopeView({
                     <code>{audit.subnet}</code>
                     <Badge tone={auditStatusTone(audit.status)}>{auditStatusLabel(audit.status)}</Badge>
                     <Badge tone="neutral">{AUDIT_LEVEL_LABELS[audit.level]}</Badge>
+                    {audit.retestOf ? <Badge tone="info">Retest</Badge> : null}
                   </div>
                   <p className="muted-note">
                     {audit.deviceCount} devices · {audit.findingCount} findings ·{" "}
@@ -646,7 +756,7 @@ export function HomeAuditPage({
       <PageHeader
         eyebrow="Project-scoped preset"
         title="Home audit"
-        description="A guided, evidence-first inventory of the private network you administer. Safe discovery and curated checks; no attack-all and no configuration changes."
+        description="A guided, evidence-first inventory of the private network you administer. Safe discovery and curated checks, with intrusive variants only on devices you explicitly mark; no attack-all and no configuration changes."
         actions={
           <>
             <button type="button" className="btn" onClick={onBack}>
@@ -687,9 +797,9 @@ export function HomeAuditPage({
       ) : null}
       {activeAudit ? (
         activeAudit.status === "review" || activeAudit.status === "running" ? (
-          <ReviewView audit={activeAudit} controller={controller} />
+          <ReviewView key={activeAudit.id} audit={activeAudit} controller={controller} />
         ) : (
-          <ResultView audit={activeAudit} controller={controller} />
+          <ResultView key={activeAudit.id} audit={activeAudit} controller={controller} />
         )
       ) : (
         <ScopeView

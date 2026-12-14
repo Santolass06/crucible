@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::io::Write;
+use std::net::Ipv4Addr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,16 +14,33 @@ use crate::error::AppError;
 use crate::settings::{SafetyMode, SettingsStore};
 use crate::storage::{
     self, AuditCheck, AuditDevice, AuditEvent, AuditFinding, AuditLevel, AuditObservation,
-    AuditRecord, AuditStatus, AuditSummary, CveConfidence, CveStatus, SCRATCH_PROJECT_ID, Store,
+    AuditRecord, AuditStatus, AuditSummary, CveConfidence, CveStatus, JobRecord, JobStatus,
+    SCRATCH_PROJECT_ID, Store,
 };
 
 pub mod fingerprint;
+pub mod link;
+pub mod mdns;
+pub mod onvif;
+pub mod policy;
 pub mod report;
 pub mod scope;
+pub mod smb;
 
 const MAX_SELECTED_DEVICES: usize = 256;
 const FINGERPRINT_CONCURRENCY: usize = 2;
+const INTRUSIVE_CONCURRENCY: usize = 1;
 const UPNP_PATIENCE: Duration = Duration::from_millis(1500);
+const MDNS_PATIENCE: Duration = Duration::from_millis(1500);
+const ONVIF_PATIENCE: Duration = Duration::from_millis(1500);
+
+fn link_aborted(cancelled: &AtomicBool, before: &scope::LinkState) -> bool {
+    cancelled.load(Ordering::Acquire)
+        || scope::link_changed(
+            before,
+            &scope::read_link_state(&before.interface, before.gateway),
+        )
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,9 +152,9 @@ pub async fn audit_start(
             mode.as_str()
         )));
     }
-    if level != AuditLevel::Safe {
+    if level == AuditLevel::Destructive {
         return Err(AppError::invalid(
-            "this build runs Safe home audits only; intrusive and destructive content is not shipped yet",
+            "no reviewed destructive home-audit checks are shipped; use Safe or Intrusive",
         ));
     }
     let audit_scope = scope::resolve(&subnet).await?;
@@ -170,6 +189,7 @@ pub async fn audit_start(
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         started_at,
         finished_at: link_lost.then_some(storage::now_millis()),
+        retest_of: None,
         devices: Vec::new(),
         observations: Vec::new(),
         checks: Vec::new(),
@@ -200,16 +220,41 @@ pub async fn audit_start(
             at: storage::now_millis(),
         })?;
     }
+    let finished_at = storage::now_millis();
+    let summary = format!(
+        "audit discovery finished\nsubnet: {}\ninterface: {}\ndevices: {}\nnotes: {}\n",
+        audit_scope.cidr(),
+        audit_scope.interface,
+        devices.len(),
+        notes.join("; ")
+    );
+    let _ = record_audit_job(
+        store.inner(),
+        &record.project_id,
+        &audit_id,
+        "discovery",
+        vec!["discover".to_string(), audit_scope.cidr()],
+        if link_lost {
+            JobStatus::Cancelled
+        } else {
+            JobStatus::Exited
+        },
+        &summary,
+        started_at,
+        finished_at,
+    );
     load_audit(store.inner(), &audit_id)
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn audit_scan(
     store: State<'_, Store>,
     settings: State<'_, SettingsStore>,
     gate: State<'_, AuditGate>,
     audit_id: String,
     device_ids: Vec<String>,
+    intrusive_device_ids: Option<Vec<String>>,
 ) -> Result<AuditRecord, AppError> {
     let _guard = gate
         .try_start()
@@ -232,9 +277,9 @@ pub async fn audit_scan(
             "the global Safety Mode is below the audit level",
         ));
     }
-    if audit.level != AuditLevel::Safe {
+    if audit.level == AuditLevel::Destructive {
         return Err(AppError::invalid(
-            "this build runs Safe home audits only; intrusive checks are not shipped yet",
+            "no reviewed destructive home-audit checks are shipped; use Safe or Intrusive",
         ));
     }
     let audit_scope = scope::resolve(&audit.subnet).await?;
@@ -265,19 +310,17 @@ pub async fn audit_scan(
     if selected.is_empty() {
         return Err(AppError::invalid("select at least one device to check"));
     }
-    for device in &audit.devices {
-        if selected.contains(device.id.as_str())
-            && !audit_scope.contains(
-                device
-                    .ip
-                    .parse()
-                    .map_err(|_| AppError::invalid("audit device address is invalid"))?,
-            )
-        {
-            return Err(AppError::invalid(
-                "a selected device is outside the audit subnet",
-            ));
-        }
+    let intrusive_list = intrusive_device_ids.unwrap_or_default();
+    if audit.level != AuditLevel::Intrusive && !intrusive_list.is_empty() {
+        return Err(AppError::invalid(
+            "intrusive checks require an intrusive audit level and global Safety Mode",
+        ));
+    }
+    let intrusive: HashSet<&str> = intrusive_list.iter().map(String::as_str).collect();
+    if intrusive.len() > MAX_SELECTED_DEVICES || intrusive.iter().any(|id| !selected.contains(id)) {
+        return Err(AppError::invalid(
+            "intrusive opt-in devices must be a subset of the selected devices",
+        ));
     }
     let known: HashSet<&str> = audit
         .devices
@@ -289,35 +332,77 @@ pub async fn audit_scan(
             "a selected device does not belong to this audit",
         ));
     }
+    let mut updated_devices = Vec::with_capacity(audit.devices.len());
     for device in &audit.devices {
+        let ip: Ipv4Addr = device
+            .ip
+            .parse()
+            .map_err(|_| AppError::invalid("audit device address is invalid"))?;
+        if selected.contains(device.id.as_str()) && !audit_scope.contains(ip) {
+            return Err(AppError::invalid(
+                "a selected device is outside the audit subnet",
+            ));
+        }
+        if intrusive.contains(device.id.as_str()) && device.is_self {
+            return Err(AppError::invalid(
+                "the audit host cannot receive intrusive checks",
+            ));
+        }
         let mut updated = device.clone();
         updated.included = selected.contains(device.id.as_str());
+        updated.intrusive = audit.level == AuditLevel::Intrusive
+            && updated.included
+            && intrusive.contains(device.id.as_str());
         store.update_audit_device(&updated)?;
+        updated_devices.push(updated);
     }
-    let selected_devices = selected_device_clones(&audit.devices, &selected);
+    let selected_devices = selected_device_clones(&updated_devices, &selected);
+    let intrusive_count = selected_devices
+        .iter()
+        .filter(|device| device.intrusive)
+        .count();
     store.update_audit_status(&audit_id, AuditStatus::Running, None, Some(mode), None)?;
     insert_event(
         store.inner(),
         &audit_id,
         "scan_started",
-        serde_json::json!({ "selected": selected_devices.len(), "level": audit.level.as_str() }),
+        serde_json::json!({
+            "selected": selected_devices.len(),
+            "intrusive": intrusive_count,
+            "level": audit.level.as_str(),
+        }),
     )?;
 
+    let previous_for_retest = audit
+        .retest_of
+        .as_deref()
+        .map(|previous_id| load_audit(store.inner(), previous_id))
+        .transpose()?;
     let link_before = scope::read_link_state(&audit_scope.interface, audit_scope.gateway);
-    let upnp = fingerprint::upnp_discover(&audit_scope, UPNP_PATIENCE);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let _monitor = link::LinkMonitor::start(
+        &audit_scope.interface,
+        audit_scope.gateway,
+        link_before.clone(),
+        Arc::clone(&cancelled),
+    );
+    let (upnp, mdns_devices, onvif_discovered) = tokio::join!(
+        spawn_upnp(&audit_scope),
+        spawn_mdns(&audit_scope),
+        spawn_onvif(&audit_scope)
+    );
     let pack = cve::embedded_pack()?.clone();
     let settings_store = settings.inner().clone();
-    let mut link_lost = scope::link_changed(
-        &link_before,
-        &scope::read_link_state(&audit_scope.interface, audit_scope.gateway),
-    );
+    let mut link_lost = link_aborted(&cancelled, &link_before);
     let mut notes: Vec<String> = Vec::new();
+    let concurrency = if audit.level == AuditLevel::Intrusive {
+        INTRUSIVE_CONCURRENCY
+    } else {
+        FINGERPRINT_CONCURRENCY
+    };
 
-    'batches: for batch in selected_devices.chunks(FINGERPRINT_CONCURRENCY) {
-        if scope::link_changed(
-            &link_before,
-            &scope::read_link_state(&audit_scope.interface, audit_scope.gateway),
-        ) {
+    'batches: for batch in selected_devices.chunks(concurrency) {
+        if link_aborted(&cancelled, &link_before) {
             link_lost = true;
             break;
         }
@@ -326,42 +411,47 @@ pub async fn audit_scan(
             let scope = audit_scope.clone();
             let device = device.clone();
             let upnp = upnp.clone();
+            let mdns_devices = mdns_devices.clone();
+            let onvif_discovered = onvif_discovered.clone();
             let pack = pack.clone();
             let settings = settings_store.clone();
             let audit_id = audit_id.clone();
+            let cancelled = Arc::clone(&cancelled);
             tasks.spawn_blocking(move || {
                 scan_device(
                     &scope,
                     device,
                     &upnp,
+                    &mdns_devices,
+                    &onvif_discovered,
                     &pack,
                     audit.level,
                     &settings,
                     &audit_id,
+                    &cancelled,
                 )
             });
         }
+        let mut scans = Vec::new();
         while let Some(result) = tasks.join_next().await {
             match result {
-                Ok(Ok(scan)) => {
-                    persist_scan(store.inner(), &audit_id, scan)?;
-                }
-                Ok(Err(error)) => {
-                    notes.push(error.message);
-                }
-                Err(error) => {
-                    notes.push(format!("a device task failed: {error}"));
-                }
+                Ok(Ok(scan)) => scans.push(scan),
+                Ok(Err(error)) => notes.push(error.message),
+                Err(error) => notes.push(format!("a device task failed: {error}")),
             }
         }
-        if scope::link_changed(
-            &link_before,
-            &scope::read_link_state(&audit_scope.interface, audit_scope.gateway),
-        ) {
+        if link_aborted(&cancelled, &link_before) {
             link_lost = true;
             break 'batches;
         }
+        for mut scan in scans {
+            if let Some(previous) = &previous_for_retest {
+                attach_retest_references(previous, &mut scan);
+            }
+            persist_scan(store.inner(), &audit_id, scan)?;
+        }
     }
+    drop(_monitor);
 
     let finished_at = storage::now_millis();
     let live_mode = settings_store
@@ -391,6 +481,9 @@ pub async fn audit_scan(
             Some(live_mode),
             Some(finished_at),
         )?;
+        if let Some(previous) = &previous_for_retest {
+            reconcile_retest(store.inner(), &audit_id, previous)?;
+        }
         insert_event(
             store.inner(),
             &audit_id,
@@ -398,10 +491,202 @@ pub async fn audit_scan(
             serde_json::json!({
                 "notes": notes,
                 "devices": selected_devices.len(),
+                "intrusive": intrusive_count,
                 "upnp": upnp.len(),
+                "mdns": mdns_devices.len(),
+                "onvif": onvif_discovered.len(),
             }),
         )?;
     }
+    let final_audit = load_audit(store.inner(), &audit_id)?;
+    let summary = format!(
+        "audit scan {}\nsubnet: {}\nlevel: {}\nselected: {}\nintrusive: {}\nstatus: {}\nchecks: {}\nfindings: {}\nnotes: {}\n",
+        audit_id,
+        audit.subnet,
+        audit.level.as_str(),
+        selected_devices.len(),
+        intrusive_count,
+        final_audit.status.as_str(),
+        final_audit.checks.len(),
+        final_audit.findings.len(),
+        notes.join("; ")
+    );
+    let _ = record_audit_job(
+        store.inner(),
+        &audit.project_id,
+        &audit_id,
+        "scan",
+        vec![
+            "scan".to_string(),
+            audit.subnet.clone(),
+            format!("devices={}", selected_devices.len()),
+        ],
+        if link_lost {
+            JobStatus::Cancelled
+        } else {
+            JobStatus::Exited
+        },
+        &summary,
+        final_audit
+            .events
+            .iter()
+            .find(|event| event.kind == "scan_started")
+            .map(|event| event.at)
+            .unwrap_or(final_audit.started_at),
+        finished_at,
+    );
+    Ok(final_audit)
+}
+
+#[tauri::command]
+pub async fn audit_retest(
+    store: State<'_, Store>,
+    settings: State<'_, SettingsStore>,
+    gate: State<'_, AuditGate>,
+    audit_id: String,
+    attestation: bool,
+) -> Result<AuditRecord, AppError> {
+    let _guard = gate
+        .try_start()
+        .ok_or_else(|| AppError::invalid("an audit is already running"))?;
+    if !attestation {
+        return Err(AppError::invalid(
+            "the ownership attestation is required before a retest starts",
+        ));
+    }
+    let mode = settings.get()?.safety_mode;
+    let previous = load_audit(store.inner(), &audit_id)?;
+    if previous.level == AuditLevel::Destructive {
+        return Err(AppError::invalid(
+            "no reviewed destructive home-audit checks are shipped",
+        ));
+    }
+    if previous.level.rank() > mode.rank() {
+        return Err(AppError::invalid(format!(
+            "the retest level {} is above the current {} Safety Mode",
+            previous.level.as_str(),
+            mode.as_str()
+        )));
+    }
+    let audit_scope = scope::resolve(&previous.subnet).await?;
+    let observed_gateway = audit_scope.gateway.map(|gateway| gateway.to_string());
+    if audit_scope.interface != previous.interface || observed_gateway != previous.gateway {
+        return Err(AppError::invalid(
+            "the interface or default gateway changed since the earlier audit",
+        ));
+    }
+    let started_at = storage::now_millis();
+    let audit_id = next_id("audit", started_at);
+    let link_before = scope::read_link_state(&audit_scope.interface, audit_scope.gateway);
+    let (mut devices, notes) = discover_devices(&audit_scope, &audit_id, started_at).await?;
+    let link_after = scope::read_link_state(&audit_scope.interface, audit_scope.gateway);
+    let link_lost = scope::link_changed(&link_before, &link_after);
+    for device in &mut devices {
+        if let Some(prior) = previous
+            .devices
+            .iter()
+            .find(|prior| identity_matches(device, prior))
+        {
+            device.critical = prior.critical;
+            device.spare = prior.spare;
+            if !device.is_self {
+                device.included = prior.included;
+                device.intrusive = prior.intrusive;
+            }
+        } else if !device.is_gateway && !device.is_self {
+            device.included = false;
+            device.intrusive = false;
+        }
+    }
+    let pack = cve::embedded_pack()?;
+    let status = if link_lost {
+        AuditStatus::AbortedLinkLost
+    } else {
+        AuditStatus::Review
+    };
+    let abort_reason = link_lost
+        .then(|| "the audit interface or default gateway changed during discovery".to_string());
+    let record = AuditRecord {
+        id: audit_id.clone(),
+        project_id: previous.project_id.clone(),
+        interface: audit_scope.interface.clone(),
+        subnet: audit_scope.cidr(),
+        gateway: audit_scope.gateway.map(|gateway| gateway.to_string()),
+        level: previous.level,
+        global_mode_start: mode,
+        global_mode_end: link_lost.then_some(mode),
+        status,
+        abort_reason: abort_reason.clone(),
+        attestation_at: started_at,
+        pack_version: pack.pack_version.clone(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        started_at,
+        finished_at: link_lost.then_some(storage::now_millis()),
+        retest_of: Some(previous.id.clone()),
+        devices: Vec::new(),
+        observations: Vec::new(),
+        checks: Vec::new(),
+        findings: Vec::new(),
+        events: Vec::new(),
+    };
+    store.create_audit(&record, &devices)?;
+    store.insert_audit_event(&AuditEvent {
+        id: next_id("event", started_at),
+        audit_id: audit_id.clone(),
+        kind: "created".to_string(),
+        payload: serde_json::json!({
+            "devices": devices.len(),
+            "notes": notes,
+            "attestation": true,
+            "level": previous.level.as_str(),
+            "mode": mode.as_str(),
+            "retestOf": previous.id,
+        })
+        .to_string(),
+        at: started_at,
+    })?;
+    insert_event(
+        store.inner(),
+        &audit_id,
+        "retest_started",
+        serde_json::json!({ "previous": previous.id }),
+    )?;
+    if link_lost {
+        insert_event(
+            store.inner(),
+            &audit_id,
+            "link_lost",
+            serde_json::json!({ "stage": "discovery" }),
+        )?;
+    }
+    let finished_at = storage::now_millis();
+    let summary = format!(
+        "audit retest discovery finished\nsubnet: {}\ninterface: {}\nprevious: {}\ndevices: {}\nnotes: {}\n",
+        audit_scope.cidr(),
+        audit_scope.interface,
+        previous.id,
+        devices.len(),
+        notes.join("; ")
+    );
+    let _ = record_audit_job(
+        store.inner(),
+        &record.project_id,
+        &audit_id,
+        "discovery",
+        vec![
+            "retest".to_string(),
+            previous.id.clone(),
+            audit_scope.cidr(),
+        ],
+        if link_lost {
+            JobStatus::Cancelled
+        } else {
+            JobStatus::Exited
+        },
+        &summary,
+        started_at,
+        finished_at,
+    );
     load_audit(store.inner(), &audit_id)
 }
 
@@ -520,12 +805,84 @@ fn insert_event(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn record_audit_job(
+    store: &Store,
+    project_id: &str,
+    audit_id: &str,
+    stage: &str,
+    args: Vec<String>,
+    status: JobStatus,
+    stdout: &str,
+    started_at: i64,
+    finished_at: i64,
+) -> Result<(), AppError> {
+    let job_id = next_id("job", started_at);
+    let mut job = JobRecord::with_id(job_id.clone(), project_id, "crucible-audit", args, None)
+        .in_audit(audit_id, stage);
+    job.status = status;
+    job.exit_code = (status == JobStatus::Exited).then_some(0);
+    job.started_at = started_at;
+    job.finished_at = Some(finished_at);
+    store.insert_job(&job)?;
+    if let Ok(mut log) = store.open_job_log(&job_id) {
+        let event = serde_json::json!({
+            "jobId": job_id,
+            "seq": 1,
+            "event": "stdout",
+            "stdout": stdout,
+        });
+        let mut line = serde_json::to_vec(&event)?;
+        line.push(b'\n');
+        let _ = log.write_all(&line);
+        let _ = log.flush();
+        let exit = serde_json::json!({
+            "jobId": job_id,
+            "seq": 2,
+            "event": "exit",
+            "exit": job.exit_code,
+        });
+        let mut line = serde_json::to_vec(&exit)?;
+        line.push(b'\n');
+        let _ = log.write_all(&line);
+        let _ = log.flush();
+    }
+    if let Ok(mut raw) = store.open_job_stdout(&job_id) {
+        let _ = raw.write_all(stdout.as_bytes());
+        let _ = raw.flush();
+    }
+    Ok(())
+}
+
+async fn spawn_upnp(audit_scope: &scope::AuditScope) -> Vec<fingerprint::UpnpSummary> {
+    let scope = audit_scope.clone();
+    tokio::task::spawn_blocking(move || fingerprint::upnp_discover(&scope, UPNP_PATIENCE))
+        .await
+        .unwrap_or_default()
+}
+
+async fn spawn_mdns(audit_scope: &scope::AuditScope) -> Vec<mdns::MdnsDevice> {
+    let scope = audit_scope.clone();
+    tokio::task::spawn_blocking(move || mdns::mdns_discover(&scope, MDNS_PATIENCE))
+        .await
+        .unwrap_or_default()
+}
+
+async fn spawn_onvif(audit_scope: &scope::AuditScope) -> Vec<(Ipv4Addr, Vec<String>, Vec<String>)> {
+    let scope = audit_scope.clone();
+    tokio::task::spawn_blocking(move || onvif::ws_discover(&scope, ONVIF_PATIENCE))
+        .await
+        .unwrap_or_default()
+}
+
 async fn discover_devices(
     audit_scope: &scope::AuditScope,
     audit_id: &str,
     now: i64,
 ) -> Result<(Vec<AuditDevice>, Vec<String>), AppError> {
+    let mdns_task = spawn_mdns(audit_scope);
     let report = crate::lan::discover(&audit_scope.cidr()).await?;
+    let mdns_devices = mdns_task.await;
     let mut notes = report.notes;
     let mut records: Vec<DiscoveryRecord> = Vec::new();
     let mut mac_owner: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -572,6 +929,29 @@ async fn discover_devices(
             mac_owner.insert(mac.to_string(), records.len());
         }
         records.push(record);
+    }
+    for device in mdns_devices {
+        if !audit_scope.contains(device.source) {
+            continue;
+        }
+        if let Some(existing) = records.iter_mut().find(|record| record.ip == device.source) {
+            if existing.hostname.is_none() {
+                existing.hostname = device.hostname;
+            }
+            if !existing.sources.contains(&"mdns".to_string()) {
+                existing.sources.push("mdns".to_string());
+            }
+        } else {
+            records.push(DiscoveryRecord {
+                ip: device.source,
+                mac: None,
+                hostname: device.hostname,
+                vendor: None,
+                sources: vec!["mdns".to_string()],
+                is_gateway: audit_scope.gateway == Some(device.source),
+                is_self: audit_scope.host_ip == device.source,
+            });
+        }
     }
     if let Some(gateway) = audit_scope.gateway
         && !records.iter().any(|record| record.ip == gateway)
@@ -686,14 +1066,18 @@ fn device_from_record(audit_id: &str, record: DiscoveryRecord, now: i64) -> Audi
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_device(
     audit_scope: &scope::AuditScope,
     device: AuditDevice,
     upnp: &[fingerprint::UpnpSummary],
+    mdns_devices: &[mdns::MdnsDevice],
+    onvif_discovered: &[(Ipv4Addr, Vec<String>, Vec<String>)],
     pack: &CvePack,
     level: AuditLevel,
     settings: &SettingsStore,
     audit_id: &str,
+    cancelled: &AtomicBool,
 ) -> Result<DeviceScan, AppError> {
     if device.is_self {
         return Ok(DeviceScan {
@@ -704,12 +1088,64 @@ fn scan_device(
             notes: vec!["the audit host is inventoried but not checked".to_string()],
         });
     }
-    let result = fingerprint::collect(audit_scope, &device, upnp);
-    scan_device_with_result(audit_scope, device, result, pack, level, settings, audit_id)
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(DeviceScan {
+            device,
+            observations: Vec::new(),
+            checks: Vec::new(),
+            findings: Vec::new(),
+            notes: vec!["scan cancelled before fingerprinting".to_string()],
+        });
+    }
+    let onvif_xaddrs: Vec<(Ipv4Addr, Vec<String>)> = onvif_discovered
+        .iter()
+        .map(|(source, xaddrs, _)| (*source, xaddrs.clone()))
+        .collect();
+    let result = fingerprint::collect(
+        audit_scope,
+        &device,
+        upnp,
+        mdns_devices,
+        &onvif_xaddrs,
+        cancelled,
+    );
+    scan_device_with_result_cancelled(
+        audit_scope,
+        device,
+        result,
+        pack,
+        level,
+        settings,
+        audit_id,
+        cancelled,
+    )
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+fn scan_device_with_result(
+    audit_scope: &scope::AuditScope,
+    device: AuditDevice,
+    result: fingerprint::FingerprintResult,
+    pack: &CvePack,
+    level: AuditLevel,
+    settings: &SettingsStore,
+    audit_id: &str,
+) -> Result<DeviceScan, AppError> {
+    scan_device_with_result_cancelled(
+        audit_scope,
+        device,
+        result,
+        pack,
+        level,
+        settings,
+        audit_id,
+        &AtomicBool::new(false),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scan_device_with_result(
+fn scan_device_with_result_cancelled(
     audit_scope: &scope::AuditScope,
     mut device: AuditDevice,
     result: fingerprint::FingerprintResult,
@@ -717,9 +1153,10 @@ fn scan_device_with_result(
     level: AuditLevel,
     settings: &SettingsStore,
     audit_id: &str,
+    cancelled: &AtomicBool,
 ) -> Result<DeviceScan, AppError> {
     let now = storage::now_millis();
-    let ip: std::net::Ipv4Addr = device
+    let ip: Ipv4Addr = device
         .ip
         .parse()
         .map_err(|_| AppError::invalid("audit device address is invalid"))?;
@@ -731,6 +1168,7 @@ fn scan_device_with_result(
     device.device_class = result.device_class.clone();
     device.vendor = result.vendor.clone().or(device.vendor);
     device.model = result.model.clone().or(device.model);
+    device.firmware = result.firmware.clone().or(device.firmware);
     device.identity_confidence = result.identity_confidence;
     device.fragile = result.fragile;
     device.last_seen = now;
@@ -754,8 +1192,11 @@ fn scan_device_with_result(
         .get()
         .map(|settings| settings.safety_mode)
         .unwrap_or(SafetyMode::Safe);
-    let entries = matching_entries(pack, &device.device_class, &haystack, level, start_mode);
+    let entries = matching_entries(pack, &device, &haystack, level, start_mode);
     for (entry, variant) in entries {
+        if cancelled.load(Ordering::Acquire) {
+            break;
+        }
         let target = match result.http_port {
             Some(port) if port != 80 => format!("{}:{port}", device.ip),
             _ => device.ip.clone(),
@@ -767,12 +1208,23 @@ fn scan_device_with_result(
                 .map(|settings| settings.safety_mode)
                 .unwrap_or(SafetyMode::Safe)
         };
+        let cancel = || cancelled.load(Ordering::Acquire);
         let started_at = storage::now_millis();
-        let outcome =
-            cve::run_variant_guarded(pack, &entry.id, &variant.id, &target, start_mode, &live);
+        let outcome = cve::run_variant_guarded_cancel(
+            pack,
+            &entry.id,
+            &variant.id,
+            &target,
+            start_mode,
+            &live,
+            &cancel,
+        );
         let finished_at = storage::now_millis();
         match outcome {
             Ok(outcome) => {
+                if outcome.reason == "cancelled" || outcome.reason == "mode_changed" {
+                    break;
+                }
                 checks.push(AuditCheck {
                     id: next_id("check", started_at),
                     audit_id: audit_id.to_string(),
@@ -860,9 +1312,14 @@ fn scan_device_with_result(
         )
         && (200..500).contains(&status)
     {
-        let evidence = format!(
-            "HTTP on port {port} answered with status {status}. TLS was not checked in this build."
-        );
+        let evidence = match result.https_port {
+            Some(https_port) => format!(
+                "HTTP on port {port} answered with status {status}; HTTPS is also reachable on port {https_port}."
+            ),
+            None => format!(
+                "HTTP on port {port} answered with status {status}. No HTTPS management port was observed on 443 or 8443."
+            ),
+        };
         findings.push(config_finding(
             audit_id,
             &device,
@@ -879,6 +1336,82 @@ fn scan_device_with_result(
             now,
         ));
     }
+    if result.tls_self_signed {
+        let port = result.https_port.unwrap_or(443);
+        let evidence = format!(
+            "TLS on port {port} presented a certificate whose subject and issuer are identical (self-signed)."
+        );
+        findings.push(config_finding(
+            audit_id,
+            &device,
+            ConfigFindingSpec {
+                source_key: "config:tls-self-signed",
+                category: "config",
+                severity: "low",
+                title: "Management interface uses a self-signed TLS certificate",
+                evidence: &evidence,
+                remediation: "Install a certificate signed by a trusted local CA on the device, or restrict management access to trusted LAN hosts and verify the certificate before logging in.",
+                exposure: "lan",
+                kev: false,
+            },
+            now,
+        ));
+    }
+    if result.rtsp_present && result.rtsp_anonymous {
+        let port = result.rtsp_port.unwrap_or(554);
+        let evidence = format!(
+            "RTSP OPTIONS on port {port} answered without an authentication challenge. No DESCRIBE, media stream, credential or command was sent."
+        );
+        findings.push(config_finding(
+            audit_id,
+            &device,
+            ConfigFindingSpec {
+                source_key: "config:rtsp-anonymous",
+                category: "config",
+                severity: "low",
+                title: "RTSP metadata is readable without authentication",
+                evidence: &evidence,
+                remediation: "Require authentication for RTSP on the camera or NVR, or restrict access to RTSP ports to trusted LAN hosts.",
+                exposure: "lan",
+                kev: false,
+            },
+            now,
+        ));
+    }
+    if result.onvif_exposed {
+        findings.push(config_finding(
+            audit_id,
+            &device,
+            ConfigFindingSpec {
+                source_key: "config:onvif-anonymous",
+                category: "config",
+                severity: "low",
+                title: "ONVIF device information is readable without authentication",
+                evidence: "The ONVIF GetDeviceInformation request returned device details without an authentication challenge. No credential, configuration change or stream request was sent.",
+                remediation: "Disable anonymous ONVIF access or restrict ONVIF management ports to trusted LAN hosts. Check the device's ONVIF authentication settings.",
+                exposure: "lan",
+                kev: false,
+            },
+            now,
+        ));
+    }
+    if result.smb1 {
+        findings.push(config_finding(
+            audit_id,
+            &device,
+            ConfigFindingSpec {
+                source_key: "config:smb-v1",
+                category: "config",
+                severity: "medium",
+                title: "SMBv1 is enabled",
+                evidence: "The SMB negotiate response accepted the SMB1 dialect NT LM 0.12. No session, share, file or credential was requested.",
+                remediation: "Disable SMBv1 on the NAS or server and use SMB2 or SMB3. Update clients that still depend on SMBv1 before disabling it.",
+                exposure: "lan",
+                kev: false,
+            },
+            now,
+        ));
+    }
     Ok(DeviceScan {
         device,
         observations,
@@ -886,6 +1419,82 @@ fn scan_device_with_result(
         findings,
         notes: result.notes,
     })
+}
+
+fn identity_matches(current: &AuditDevice, previous: &AuditDevice) -> bool {
+    let current_mac = current.mac.as_deref().filter(|_| !current.randomized_mac);
+    let previous_mac = previous.mac.as_deref().filter(|_| !previous.randomized_mac);
+    match (current_mac, previous_mac) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => current.ip == previous.ip,
+    }
+}
+
+fn attach_retest_references(previous: &AuditRecord, scan: &mut DeviceScan) {
+    for finding in &mut scan.findings {
+        let Some(prior_device) = previous
+            .devices
+            .iter()
+            .find(|prior| identity_matches(&scan.device, prior))
+        else {
+            continue;
+        };
+        if let Some(prior_finding) = previous.findings.iter().find(|prior| {
+            prior.device_id == prior_device.id && prior.source_key == finding.source_key
+        }) {
+            finding.retest_of = Some(prior_finding.id.clone());
+        }
+    }
+}
+
+fn reconcile_retest(
+    store: &Store,
+    current_audit_id: &str,
+    previous: &AuditRecord,
+) -> Result<(), AppError> {
+    let current = load_audit(store, current_audit_id)?;
+    let reproduced: HashSet<&str> = current
+        .findings
+        .iter()
+        .filter_map(|finding| finding.retest_of.as_deref())
+        .collect();
+    let mut reproduced_count = 0_usize;
+    let mut resolved_count = 0_usize;
+    for prior in &previous.findings {
+        let is_reproduced = reproduced.contains(prior.id.as_str());
+        let next_status = if is_reproduced { "open" } else { "resolved" };
+        if prior.status != next_status {
+            store.update_audit_finding_status(&prior.id, next_status)?;
+        }
+        if is_reproduced {
+            reproduced_count += 1;
+        } else {
+            resolved_count += 1;
+        }
+    }
+    insert_event(
+        store,
+        current_audit_id,
+        "retest_completed",
+        serde_json::json!({
+            "previous": previous.id,
+            "reproduced": reproduced_count,
+            "resolved": resolved_count,
+        }),
+    )?;
+    if store.get_audit(&previous.id)?.is_some() {
+        insert_event(
+            store,
+            &previous.id,
+            "retest_completed",
+            serde_json::json!({
+                "retest": current_audit_id,
+                "reproduced": reproduced_count,
+                "resolved": resolved_count,
+            }),
+        )?;
+    }
+    Ok(())
 }
 
 fn selected_device_clones(devices: &[AuditDevice], selected: &HashSet<&str>) -> Vec<AuditDevice> {
@@ -942,14 +1551,14 @@ fn fingerprint_haystack(
 
 fn matching_entries(
     pack: &CvePack,
-    device_class: &str,
+    device: &AuditDevice,
     haystack: &str,
     level: AuditLevel,
     mode: SafetyMode,
 ) -> Vec<(CveEntry, CveVariant)> {
     let mut matches = Vec::new();
     for entry in pack.filtered(mode).entries {
-        if cve_device_class(entry.device_class) != device_class {
+        if cve_device_class(entry.device_class) != device.device_class {
             continue;
         }
         if !entry.audit.fingerprint_any.is_empty()
@@ -964,7 +1573,11 @@ fn matching_entries(
         if let Some(variant) = entry
             .variants
             .iter()
-            .filter(|variant| variant.mode.rank() <= level.rank())
+            .filter(|variant| {
+                policy::variant_permitted(variant.mode, level, mode, device.intrusive, device.spare)
+                    && !(variant.mode == SafetyMode::Destructive
+                        && (device.is_gateway || device.is_self))
+            })
             .max_by_key(|variant| variant.mode.rank())
             .cloned()
         {
@@ -1096,6 +1709,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn audit_stage_jobs_keep_private_output_and_link_to_the_audit() {
+        let store = Store::open_in_memory().expect("store");
+        let (audit, device, _) = retest_audit_fixture("audit-job-1", "dev-job-1");
+        store
+            .create_audit(&audit, std::slice::from_ref(&device))
+            .expect("audit");
+        record_audit_job(
+            &store,
+            SCRATCH_PROJECT_ID,
+            &audit.id,
+            "discovery",
+            vec!["discover".to_string(), audit.subnet.clone()],
+            JobStatus::Exited,
+            "audit discovery finished\ndevices: 1\n",
+            10,
+            20,
+        )
+        .expect("record job");
+        let jobs = store.list_jobs(Some(SCRATCH_PROJECT_ID), 20).expect("jobs");
+        let job = jobs
+            .iter()
+            .find(|job| job.audit_id.as_deref() == Some(audit.id.as_str()))
+            .expect("audit job");
+        assert_eq!(job.audit_stage.as_deref(), Some("discovery"));
+        assert_eq!(job.status, JobStatus::Exited);
+        assert_eq!(job.exit_code, Some(0));
+        let stdout = crate::jobs::read_job_stdout(&store, &job.id, 1024).expect("stdout");
+        assert!(stdout.contains("audit discovery finished"));
+        let tail = crate::jobs::read_job_tail(&store, &job.id, Some(10)).expect("tail");
+        assert!(tail.contains("\"event\":\"exit\""));
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(store.job_stdout_path(&job.id))
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn a_raised_cancellation_flag_aborts_the_scan_loop() {
+        let before = scope::LinkState {
+            interface: "definitely-not-an-interface".to_string(),
+            operstate: "up".to_string(),
+            carrier: Some(true),
+            gateway: Some(Ipv4Addr::new(192, 168, 1, 1)),
+        };
+        let cancelled = AtomicBool::new(false);
+        assert!(!cancelled.load(Ordering::Acquire));
+        cancelled.store(true, Ordering::Release);
+        assert!(link_aborted(&cancelled, &before));
+    }
+
+    #[test]
     fn randomized_macs_are_not_identity() {
         assert!(is_randomized_mac("02:00:00:00:00:01"));
         assert!(is_randomized_mac("06:11:22:33:44:55"));
@@ -1103,13 +1770,41 @@ mod tests {
         assert!(!is_randomized_mac("a4:2b:8c:00:00:01"));
     }
 
+    fn matching_device(device_class: &str) -> AuditDevice {
+        AuditDevice {
+            id: "dev-match".to_string(),
+            audit_id: "audit-match".to_string(),
+            ip: "192.168.1.20".to_string(),
+            mac: None,
+            randomized_mac: false,
+            oui: None,
+            hostname: None,
+            device_class: device_class.to_string(),
+            vendor: None,
+            model: None,
+            firmware: None,
+            identity_confidence: CveConfidence::Unknown,
+            is_gateway: false,
+            is_self: false,
+            critical: false,
+            spare: false,
+            intrusive: false,
+            fragile: true,
+            included: true,
+            first_seen: 1,
+            last_seen: 1,
+        }
+    }
+
     #[test]
     fn matching_entries_require_class_and_fingerprint() {
         let pack = cve::embedded_pack().expect("pack");
+        let camera = matching_device("camera");
+        let router = matching_device("router");
         assert!(
             matching_entries(
                 pack,
-                "camera",
+                &camera,
                 "hikvision app-webs ds-2cd",
                 AuditLevel::Safe,
                 SafetyMode::Safe
@@ -1120,7 +1815,7 @@ mod tests {
         assert!(
             matching_entries(
                 pack,
-                "camera",
+                &camera,
                 "generic http server",
                 AuditLevel::Safe,
                 SafetyMode::Safe
@@ -1130,7 +1825,7 @@ mod tests {
         assert!(
             matching_entries(
                 pack,
-                "router",
+                &router,
                 "gpon dasan",
                 AuditLevel::Safe,
                 SafetyMode::Safe
@@ -1143,15 +1838,79 @@ mod tests {
     #[test]
     fn safe_audits_never_select_intrusive_or_destructive_variants() {
         let pack = cve::embedded_pack().expect("pack");
+        let router = matching_device("router");
         for (entry, variant) in matching_entries(
             pack,
-            "router",
+            &router,
             "gpon dasan",
             AuditLevel::Safe,
             SafetyMode::Destructive,
         ) {
             assert_eq!(variant.mode, SafetyMode::Safe, "{}", entry.id);
         }
+    }
+
+    #[test]
+    fn intrusive_variants_require_an_intrusive_audit_and_per_device_opt_in() {
+        let pack = cve::embedded_pack().expect("pack");
+        let camera = matching_device("camera");
+        let haystack = "anpviz ipc-d250 gsoap/2.8";
+        let safe = matching_entries(
+            pack,
+            &camera,
+            haystack,
+            AuditLevel::Intrusive,
+            SafetyMode::Intrusive,
+        );
+        assert!(
+            safe.iter()
+                .any(|(entry, variant)| entry.id == "CVE-2024-35341"
+                    && variant.mode == SafetyMode::Safe),
+            "{safe:?}"
+        );
+        let mut opted_in = camera.clone();
+        opted_in.intrusive = true;
+        let intrusive = matching_entries(
+            pack,
+            &opted_in,
+            haystack,
+            AuditLevel::Intrusive,
+            SafetyMode::Intrusive,
+        );
+        assert!(
+            intrusive
+                .iter()
+                .any(|(entry, variant)| entry.id == "CVE-2024-35341"
+                    && variant.mode == SafetyMode::Intrusive
+                    && variant.id == "config-xml-export"),
+            "{intrusive:?}"
+        );
+        let not_opted_in = matching_entries(
+            pack,
+            &camera,
+            haystack,
+            AuditLevel::Intrusive,
+            SafetyMode::Intrusive,
+        );
+        assert!(
+            not_opted_in
+                .iter()
+                .all(|(_, variant)| variant.mode == SafetyMode::Safe),
+            "{not_opted_in:?}"
+        );
+        let safe_level = matching_entries(
+            pack,
+            &opted_in,
+            haystack,
+            AuditLevel::Safe,
+            SafetyMode::Intrusive,
+        );
+        assert!(
+            safe_level
+                .iter()
+                .all(|(_, variant)| variant.mode == SafetyMode::Safe),
+            "{safe_level:?}"
+        );
     }
 
     #[test]
@@ -1228,6 +1987,198 @@ mod tests {
     #[test]
     fn report_stems_cannot_escape_the_reports_directory() {
         assert_eq!(safe_stem("audit-1/../../etc"), "audit-1_______etc");
+    }
+
+    fn retest_audit_fixture(
+        audit_id: &str,
+        device_id: &str,
+    ) -> (AuditRecord, AuditDevice, Vec<AuditFinding>) {
+        let device = AuditDevice {
+            id: device_id.to_string(),
+            audit_id: audit_id.to_string(),
+            ip: "192.168.1.20".to_string(),
+            mac: Some("00:11:22:33:44:55".to_string()),
+            randomized_mac: false,
+            oui: Some("00:11:22".to_string()),
+            hostname: Some("camera-a".to_string()),
+            device_class: "camera".to_string(),
+            vendor: Some("Hikvision".to_string()),
+            model: Some("DS-2CD".to_string()),
+            firmware: Some("V5.4.0".to_string()),
+            identity_confidence: CveConfidence::Likely,
+            is_gateway: false,
+            is_self: false,
+            critical: false,
+            spare: false,
+            intrusive: false,
+            fragile: true,
+            included: true,
+            first_seen: 10,
+            last_seen: 10,
+        };
+        let audit = AuditRecord {
+            id: audit_id.to_string(),
+            project_id: SCRATCH_PROJECT_ID.to_string(),
+            interface: "test0".to_string(),
+            subnet: "192.168.1.0/24".to_string(),
+            gateway: Some("192.168.1.1".to_string()),
+            level: AuditLevel::Safe,
+            global_mode_start: SafetyMode::Safe,
+            global_mode_end: Some(SafetyMode::Safe),
+            status: AuditStatus::Review,
+            abort_reason: None,
+            attestation_at: 10,
+            pack_version: "2026.12.1".to_string(),
+            app_version: "0.1.0".to_string(),
+            started_at: 10,
+            finished_at: None,
+            retest_of: None,
+            devices: Vec::new(),
+            observations: Vec::new(),
+            checks: Vec::new(),
+            findings: Vec::new(),
+            events: Vec::new(),
+        };
+        let findings = vec![
+            AuditFinding {
+                id: format!("finding-{audit_id}-cve"),
+                audit_id: audit_id.to_string(),
+                device_id: device_id.to_string(),
+                source_key: "cve:CVE-2017-7921".to_string(),
+                entry_id: Some("CVE-2017-7921".to_string()),
+                cve: Some("CVE-2017-7921".to_string()),
+                category: "cve".to_string(),
+                severity: "critical".to_string(),
+                confidence: CveConfidence::Confirmed,
+                status: "open".to_string(),
+                title: "Hikvision camera and NVR authentication bypass".to_string(),
+                evidence: "Probe matched.".to_string(),
+                remediation: "Update the firmware.".to_string(),
+                exposure: "lan".to_string(),
+                kev: true,
+                first_seen: 10,
+                last_seen: 10,
+                retest_of: None,
+            },
+            AuditFinding {
+                id: format!("finding-{audit_id}-telnet"),
+                audit_id: audit_id.to_string(),
+                device_id: device_id.to_string(),
+                source_key: "config:telnet-open".to_string(),
+                entry_id: None,
+                cve: None,
+                category: "config".to_string(),
+                severity: "medium".to_string(),
+                confidence: CveConfidence::Confirmed,
+                status: "open".to_string(),
+                title: "Telnet management is reachable".to_string(),
+                evidence: "TCP port 23 accepted a connection.".to_string(),
+                remediation: "Disable Telnet.".to_string(),
+                exposure: "lan".to_string(),
+                kev: false,
+                first_seen: 10,
+                last_seen: 10,
+                retest_of: None,
+            },
+        ];
+        (audit, device, findings)
+    }
+
+    #[test]
+    fn retest_reconciliation_resolves_missing_and_keeps_reproduced_findings() {
+        let store = Store::open_in_memory().expect("store");
+        let (previous, previous_device, previous_findings) =
+            retest_audit_fixture("audit-prev-1", "dev-prev-1");
+        store
+            .create_audit(&previous, std::slice::from_ref(&previous_device))
+            .expect("previous audit");
+        for finding in &previous_findings {
+            store.insert_audit_finding(finding).expect("prior finding");
+        }
+        store
+            .update_audit_status(
+                &previous.id,
+                AuditStatus::Completed,
+                None,
+                Some(SafetyMode::Safe),
+                Some(20),
+            )
+            .expect("complete previous");
+        let loaded_previous = load_audit(&store, &previous.id).expect("load previous");
+
+        let (mut current, current_device, _) =
+            retest_audit_fixture("audit-retest-1", "dev-retest-1");
+        current.retest_of = Some(previous.id.clone());
+        current.started_at = 30;
+        current.attestation_at = 30;
+        store
+            .create_audit(&current, std::slice::from_ref(&current_device))
+            .expect("retest audit");
+        let mut reproduced = previous_findings[0].clone();
+        reproduced.id = "finding-retest-1-cve".to_string();
+        reproduced.audit_id = current.id.clone();
+        reproduced.device_id = current_device.id.clone();
+        reproduced.retest_of = None;
+        reproduced.first_seen = 30;
+        reproduced.last_seen = 30;
+        let mut scan = DeviceScan {
+            device: current_device.clone(),
+            observations: Vec::new(),
+            checks: Vec::new(),
+            findings: vec![reproduced],
+            notes: Vec::new(),
+        };
+        attach_retest_references(&loaded_previous, &mut scan);
+        assert_eq!(
+            scan.findings[0].retest_of.as_deref(),
+            Some(previous_findings[0].id.as_str())
+        );
+        persist_scan(&store, &current.id, scan).expect("persist retest scan");
+        store
+            .update_audit_status(
+                &current.id,
+                AuditStatus::Completed,
+                None,
+                Some(SafetyMode::Safe),
+                Some(40),
+            )
+            .expect("complete retest");
+        reconcile_retest(&store, &current.id, &loaded_previous).expect("reconcile");
+
+        let refreshed_previous = load_audit(&store, &previous.id).expect("previous");
+        let cve = refreshed_previous
+            .findings
+            .iter()
+            .find(|finding| finding.source_key == "cve:CVE-2017-7921")
+            .expect("cve prior");
+        assert_eq!(cve.status, "open");
+        let telnet = refreshed_previous
+            .findings
+            .iter()
+            .find(|finding| finding.source_key == "config:telnet-open")
+            .expect("telnet prior");
+        assert_eq!(telnet.status, "resolved");
+        let refreshed_current = load_audit(&store, &current.id).expect("current");
+        assert_eq!(
+            refreshed_current.findings[0].retest_of.as_deref(),
+            Some(previous_findings[0].id.as_str())
+        );
+        assert!(
+            refreshed_current
+                .events
+                .iter()
+                .any(|event| event.kind == "retest_completed"),
+            "{:?}",
+            refreshed_current.events
+        );
+        let search = store
+            .search("retest", Some(SCRATCH_PROJECT_ID), 20)
+            .expect("search");
+        assert!(
+            search
+                .iter()
+                .any(|hit| hit.kind == storage::SearchKind::Audit && hit.id == current.id)
+        );
     }
 
     #[test]

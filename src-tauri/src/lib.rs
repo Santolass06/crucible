@@ -227,6 +227,7 @@ pub fn run() {
             audit::audit_list,
             audit::audit_delete,
             audit::audit_report,
+            audit::audit_retest,
             terminal_open,
             terminal_write,
             terminal_resize,

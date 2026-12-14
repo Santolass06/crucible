@@ -75,11 +75,12 @@ export type JobSpec = {
 };
 
 export type SearchHit = {
-  kind: "project" | "tool" | "job";
+  kind: "project" | "tool" | "job" | "audit" | "device" | "finding";
   id: string;
   title: string;
   snippet: string;
   projectId: string | null;
+  auditId: string | null;
 };
 
 export type NmapProfile = {
@@ -339,17 +340,38 @@ export async function search(query: string, projectId?: string, limit = 20): Pro
     const hits: SearchHit[] = [];
     for (const project of demoState.projects) {
       if (`${project.name} ${project.scope}`.toLowerCase().includes(needle)) {
-        hits.push({ kind: "project", id: project.id, title: project.name, snippet: project.scope, projectId: project.id });
+        hits.push({
+          kind: "project",
+          id: project.id,
+          title: project.name,
+          snippet: project.scope,
+          projectId: project.id,
+          auditId: null,
+        });
       }
     }
     for (const tool of DEMO_TOOLS) {
       if (`${tool.id} ${tool.binary} ${tool.version ?? ""}`.toLowerCase().includes(needle)) {
-        hits.push({ kind: "tool", id: tool.id, title: tool.id, snippet: `${tool.binary} ${tool.version ?? ""}`.trim(), projectId: null });
+        hits.push({
+          kind: "tool",
+          id: tool.id,
+          title: tool.id,
+          snippet: `${tool.binary} ${tool.version ?? ""}`.trim(),
+          projectId: null,
+          auditId: null,
+        });
       }
     }
     for (const job of demoState.jobs) {
       if (`${job.tool} ${job.args.join(" ")}`.toLowerCase().includes(needle)) {
-        hits.push({ kind: "job", id: job.id, title: `${job.tool} ${job.args.join(" ")}`, snippet: job.status, projectId: job.projectId });
+        hits.push({
+          kind: "job",
+          id: job.id,
+          title: `${job.tool} ${job.args.join(" ")}`,
+          snippet: job.status,
+          projectId: job.projectId,
+          auditId: null,
+        });
       }
     }
     return hits.slice(0, limit);
@@ -932,6 +954,7 @@ export type AuditRecord = {
   appVersion: string;
   startedAt: number;
   finishedAt: number | null;
+  retestOf: string | null;
   devices: AuditDevice[];
   observations: AuditObservation[];
   checks: AuditCheck[];
@@ -949,6 +972,7 @@ export type AuditSummary = {
   status: AuditStatus;
   startedAt: number;
   finishedAt: number | null;
+  retestOf: string | null;
   deviceCount: number;
   findingCount: number;
 };
@@ -976,7 +1000,21 @@ const DEMO_AUDIT_SCOPE: AuditScopeView = {
   notes: ["Demo backend: no live interface discovery was performed."],
 };
 
-let demoAudit: AuditRecord | null = null;
+const demoAudits: AuditRecord[] = [];
+
+function cloneAudit(audit: AuditRecord): AuditRecord {
+  return {
+    ...audit,
+    devices: audit.devices.map((device) => ({ ...device })),
+    observations: audit.observations.map((observation) => ({ ...observation })),
+    checks: audit.checks.map((check) => ({
+      ...check,
+      evidence: { ...check.evidence, matched: [...check.evidence.matched], failed: [...check.evidence.failed] },
+    })),
+    findings: audit.findings.map((finding) => ({ ...finding })),
+    events: audit.events.map((event) => ({ ...event })),
+  };
+}
 
 function demoAuditDevices(auditId: string, now: number): AuditDevice[] {
   return [
@@ -1075,8 +1113,8 @@ export async function auditStart(
     if (rank[level] > rank[mode]) {
       throw new Error(`the ${level} audit level is above the current ${mode} Safety Mode`);
     }
-    if (level !== "safe") {
-      throw new Error("this build runs Safe home audits only; intrusive content is not shipped yet");
+    if (level === "destructive") {
+      throw new Error("no reviewed destructive home-audit checks are shipped; use Safe or Intrusive");
     }
     const candidate = DEMO_AUDIT_SCOPE.candidates.find((item) => item.subnet === subnet && item.valid);
     if (!candidate) throw new Error("subnet is not configured on an up RFC1918 interface");
@@ -1098,6 +1136,7 @@ export async function auditStart(
       appVersion: "0.1.0",
       startedAt: now,
       finishedAt: null,
+      retestOf: null,
       devices: demoAuditDevices(id, now),
       observations: [],
       checks: [],
@@ -1112,24 +1151,46 @@ export async function auditStart(
         },
       ],
     };
-    demoAudit = audit;
-    return { ...audit, devices: audit.devices.map((device) => ({ ...device })) };
+    demoAudits.unshift(audit);
+    return cloneAudit(audit);
   }
   return invoke<AuditRecord>("audit_start", { projectId, subnet, level, attestation });
 }
 
-export async function auditScan(auditId: string, deviceIds: string[]): Promise<AuditRecord> {
+export async function auditScan(
+  auditId: string,
+  deviceIds: string[],
+  intrusiveDeviceIds: string[] = [],
+): Promise<AuditRecord> {
   if (!isTauri()) {
-    if (!demoAudit || demoAudit.id !== auditId) throw new Error("unknown audit");
+    const index = demoAudits.findIndex((candidate) => candidate.id === auditId);
+    if (index < 0) throw new Error("unknown audit");
+    const current = demoAudits[index];
     if (deviceIds.length === 0) throw new Error("select at least one device to check");
-    const now = Date.now();
     const selected = new Set(deviceIds);
-    const devices = demoAudit.devices.map((device) => {
+    const intrusive = new Set(intrusiveDeviceIds);
+    if (current.level !== "intrusive" && intrusive.size > 0) {
+      throw new Error("intrusive checks require an intrusive audit level and global Safety Mode");
+    }
+    if ([...intrusive].some((id) => !selected.has(id))) {
+      throw new Error("intrusive opt-in devices must be a subset of the selected devices");
+    }
+    const now = Date.now();
+    const devices = current.devices.map((device) => {
       const included = selected.has(device.id);
+      const intrusiveSelected = included && intrusive.has(device.id);
       if (device.id === "dev-demo-camera" && included) {
-        return { ...device, deviceClass: "camera", vendor: "Hikvision", model: "DS-2CD", fragile: true };
+        return {
+          ...device,
+          deviceClass: "camera",
+          vendor: "Hikvision",
+          model: "DS-2CD",
+          fragile: true,
+          included,
+          intrusive: intrusiveSelected,
+        };
       }
-      return { ...device, included };
+      return { ...device, included, intrusive: intrusiveSelected };
     });
     const cameraSelected = devices.some((device) => device.id === "dev-demo-camera" && device.included);
     const observations: AuditObservation[] = cameraSelected
@@ -1232,7 +1293,7 @@ export async function auditScan(auditId: string, deviceIds: string[]): Promise<A
         ]
       : [];
     const completed: AuditRecord = {
-      ...demoAudit,
+      ...current,
       globalModeEnd: demoState.settings.safety_mode,
       status: "completed",
       finishedAt: now,
@@ -1241,7 +1302,7 @@ export async function auditScan(auditId: string, deviceIds: string[]): Promise<A
       checks,
       findings,
       events: [
-        ...demoAudit.events,
+        ...current.events,
         {
           id: "event-demo-scan",
           auditId,
@@ -1251,55 +1312,101 @@ export async function auditScan(auditId: string, deviceIds: string[]): Promise<A
         },
       ],
     };
-    demoAudit = completed;
-    return {
-      ...completed,
-      devices: completed.devices.map((device) => ({ ...device })),
-      observations: completed.observations.map((observation) => ({ ...observation })),
-      checks: completed.checks.map((check) => ({
-        ...check,
-        evidence: { ...check.evidence, matched: [...check.evidence.matched], failed: [...check.evidence.failed] },
-      })),
-      findings: completed.findings.map((finding) => ({ ...finding })),
-    };
+    demoAudits[index] = completed;
+    return cloneAudit(completed);
   }
-  return invoke<AuditRecord>("audit_scan", { auditId, deviceIds });
+  return invoke<AuditRecord>("audit_scan", { auditId, deviceIds, intrusiveDeviceIds });
+}
+
+export async function auditRetest(auditId: string, attestation: boolean): Promise<AuditRecord> {
+  if (!isTauri()) {
+    const previous = demoAudits.find((candidate) => candidate.id === auditId);
+    if (!previous) throw new Error("unknown audit");
+    if (!attestation) throw new Error("the ownership attestation is required before a retest starts");
+    if (previous.level === "destructive") {
+      throw new Error("no reviewed destructive home-audit checks are shipped");
+    }
+    const mode = demoState.settings.safety_mode;
+    const rank = { safe: 0, intrusive: 1, destructive: 2 } as const;
+    if (rank[previous.level] > rank[mode]) {
+      throw new Error(`the retest level ${previous.level} is above the current ${mode} Safety Mode`);
+    }
+    const now = Date.now();
+    const id = `audit-demo-${now.toString(36)}-${demoAudits.length + 1}`;
+    const audit: AuditRecord = {
+      ...previous,
+      id,
+      globalModeStart: mode,
+      globalModeEnd: null,
+      status: "review",
+      abortReason: null,
+      attestationAt: now,
+      startedAt: now,
+      finishedAt: null,
+      retestOf: previous.id,
+      devices: previous.devices.map((device) => ({
+        ...device,
+        auditId: id,
+        included: device.isSelf ? false : device.included,
+        intrusive: device.isSelf ? false : device.included && device.intrusive,
+        firstSeen: now,
+        lastSeen: now,
+      })),
+      observations: [],
+      checks: [],
+      findings: [],
+      events: [
+        {
+          id: `event-demo-${now.toString(36)}`,
+          auditId: id,
+          kind: "created",
+          payload: JSON.stringify({ devices: previous.devices.length, retestOf: previous.id, demo: true }),
+          at: now,
+        },
+      ],
+    };
+    demoAudits.unshift(audit);
+    return cloneAudit(audit);
+  }
+  return invoke<AuditRecord>("audit_retest", { auditId, attestation });
 }
 
 export async function auditGet(auditId: string): Promise<AuditRecord> {
   if (!isTauri()) {
-    if (!demoAudit || demoAudit.id !== auditId) throw new Error("unknown audit");
-    return demoAudit;
+    const audit = demoAudits.find((candidate) => candidate.id === auditId);
+    if (!audit) throw new Error("unknown audit");
+    return cloneAudit(audit);
   }
   return invoke<AuditRecord>("audit_get", { auditId });
 }
 
 export async function auditList(projectId?: string, limit = 20): Promise<AuditSummary[]> {
   if (!isTauri()) {
-    if (!demoAudit) return [];
-    if (projectId && demoAudit.projectId !== projectId) return [];
-    return [
-      {
-        id: demoAudit.id,
-        projectId: demoAudit.projectId,
-        interface: demoAudit.interface,
-        subnet: demoAudit.subnet,
-        gateway: demoAudit.gateway,
-        level: demoAudit.level,
-        status: demoAudit.status,
-        startedAt: demoAudit.startedAt,
-        finishedAt: demoAudit.finishedAt,
-        deviceCount: demoAudit.devices.length,
-        findingCount: demoAudit.findings.length,
-      },
-    ].slice(0, limit);
+    return demoAudits
+      .filter((audit) => !projectId || audit.projectId === projectId)
+      .slice(0, limit)
+      .map((audit) => ({
+        id: audit.id,
+        projectId: audit.projectId,
+        interface: audit.interface,
+        subnet: audit.subnet,
+        gateway: audit.gateway,
+        level: audit.level,
+        status: audit.status,
+        startedAt: audit.startedAt,
+        finishedAt: audit.finishedAt,
+        retestOf: audit.retestOf,
+        deviceCount: audit.devices.length,
+        findingCount: audit.findings.length,
+      }));
   }
   return invoke<AuditSummary[]>("audit_list", { projectId, limit });
 }
 
 export async function auditDelete(auditId: string): Promise<void> {
   if (!isTauri()) {
-    if (demoAudit?.id === auditId) demoAudit = null;
+    const index = demoAudits.findIndex((candidate) => candidate.id === auditId);
+    if (index >= 0) demoAudits.splice(index, 1);
     return;
   }
   await invoke("audit_delete", { auditId });
@@ -1311,7 +1418,8 @@ export async function auditReport(
   redacted: boolean,
 ): Promise<AuditReport> {
   if (!isTauri()) {
-    if (!demoAudit || demoAudit.id !== auditId) throw new Error("unknown audit");
+    const audit = demoAudits.find((candidate) => candidate.id === auditId);
+    if (!audit) throw new Error("unknown audit");
     const content =
       format === "json"
         ? JSON.stringify(
@@ -1319,19 +1427,19 @@ export async function auditReport(
               title: "Home Network Audit",
               demo: true,
               redacted,
-              devices: demoAudit.devices.map((device) => ({
+              devices: audit.devices.map((device) => ({
                 ip: device.ip,
                 deviceClass: device.deviceClass,
                 vendor: device.vendor,
                 model: device.model,
                 ...(redacted ? {} : { mac: device.mac, hostname: device.hostname }),
               })),
-              findings: demoAudit.findings,
+              findings: audit.findings,
             },
             null,
             2,
           )
-        : `# Home Network Audit\n\nDemo report (${redacted ? "share export, redacted" : "local"}) for ${demoAudit.subnet}.\nFindings: ${demoAudit.findings.length}\n`;
+        : `# Home Network Audit\n\nDemo report (${redacted ? "share export, redacted" : "local"}) for ${audit.subnet}.\nFindings: ${audit.findings.length}\n`;
     return {
       auditId,
       format,

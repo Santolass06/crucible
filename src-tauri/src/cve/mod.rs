@@ -527,6 +527,19 @@ pub fn run_variant_guarded(
     current: SafetyMode,
     live: &dyn Fn() -> SafetyMode,
 ) -> Result<CveRunResult, AppError> {
+    run_variant_guarded_cancel(pack, entry_id, variant_id, target, current, live, &|| false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_variant_guarded_cancel(
+    pack: &CvePack,
+    entry_id: &str,
+    variant_id: &str,
+    target: &str,
+    current: SafetyMode,
+    live: &dyn Fn() -> SafetyMode,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<CveRunResult, AppError> {
     let (_, variant) = pack.find_variant(entry_id, variant_id)?;
     if !current.allows(variant.mode) || !live().allows(variant.mode) {
         return Err(AppError::invalid(format!(
@@ -535,9 +548,13 @@ pub fn run_variant_guarded(
         )));
     }
     let target = probe::parse_target(target)?;
-    let outcome = probe::run_with_hook(&variant.probe, &target, variant.timeout_ms, &|| {
-        live().allows(variant.mode)
-    });
+    let outcome = probe::run_with_controls(
+        &variant.probe,
+        &target,
+        variant.timeout_ms,
+        &|| live().allows(variant.mode),
+        cancelled,
+    );
     Ok(CveRunResult {
         target: target.display,
         status: outcome.status,

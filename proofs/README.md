@@ -20,6 +20,39 @@ explicit `SKIP` with the reason and exits 0. Sprint 1 accepts that explicit
 skip. The Vitest suite asserts the same matrix against the TypeScript
 functions.
 
+## Home Network Audit Model
+
+`AuditModel.lean` is a self-contained model of the audit scope policy and audit
+state/variant gate:
+
+- Scope: `classifyOctets`, `withinSubnet`, `usableHost`, `gatewayInside`, and
+  `scopeValid` model RFC1918-only `/24`-or-narrower scope validation and gateway
+  usability. Proved: `prefix_wider_than_24_rejected`,
+  `public_cgnat_link_local_rejected`, `gateway_must_be_usable`,
+  `within_subnet_reflexive`, and `scope_valid_gateway_inside`.
+- Audit state: `AuditStatus`, `Event`, `terminal`, and `nextStatus` model a
+  terminal-absorbing state machine. Proved: `terminal_never_resumes`,
+  `link_loss_aborts`, `scope_change_aborts`, `complete_only_from_running`,
+  `complete_only_from_running_open`, and `link_lost_keeps_terminal`.
+- Variant gate: `variantAllowed` gates intrusive/destructive variants on audit
+  level, global mode, and per-device opt-in/spare flags. Proved:
+  `safe_audit_runs_only_safe`, `intrusive_needs_device_opt_in`,
+  `intrusive_needs_level_and_mode`, and
+  `destructive_needs_spare_and_destructive_mode`.
+
+`lean --run proofs/AuditModel.lean` prints 780 deterministic truth-table lines:
+
+- 378 `scope=<network>,<prefix>,<gateway|none>=<bool>` lines (18 networks x 7
+  prefixes x 3 gateway choices).
+- 252 `gate=<network>,<prefix>,<gateway>=<bool>` lines for numeric gateways
+  (`network+1`, `network+255`).
+- 42 `status=<status>,<event>=<nextStatus>` lines (6 statuses x 7 events).
+- 108 `variant=<variant>,<level>,<mode>,<intrusive>,<spare>=<bool>` lines.
+
+`complete_only_from_running` concludes `s = .running ∨ s = .completed` because
+terminal `completed` is absorbing under `nextStatus`; the open-state corollary
+`complete_only_from_running_open` gives `s = .running` when `terminal s = false`.
+
 ## Follow-ups
 
 - CI does not install Lean yet. Add a Lean 4 job once the toolchain is pinned,

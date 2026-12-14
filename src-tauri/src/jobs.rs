@@ -43,7 +43,15 @@ impl JobRecord {
             exit_code: None,
             started_at: now_millis(),
             finished_at: None,
+            audit_id: None,
+            audit_stage: None,
         }
+    }
+
+    pub fn in_audit(mut self, audit_id: impl Into<String>, stage: impl Into<String>) -> Self {
+        self.audit_id = Some(audit_id.into());
+        self.audit_stage = Some(stage.into());
+        self
     }
 }
 

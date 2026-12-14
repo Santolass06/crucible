@@ -34,7 +34,7 @@ fn parse_mutated(mutator: impl FnOnce(&mut Value)) -> Result<CvePack, String> {
 fn embedded_pack_has_the_first_curated_entries() {
     let pack = embedded_pack().expect("embedded pack");
     assert_eq!(pack.schema, "crucible.cve-pack/v1");
-    assert_eq!(pack.entries.len(), 8);
+    assert_eq!(pack.entries.len(), 12);
     assert!(pack.entries_sha256.len() == 64);
     let ids: HashSet<&str> = pack.entries.iter().map(|entry| entry.id.as_str()).collect();
     for expected in [
@@ -46,6 +46,10 @@ fn embedded_pack_has_the_first_curated_entries() {
         "CVE-2025-34065",
         "CVE-2018-10561",
         "CVE-2024-3080",
+        "CVE-2020-25078",
+        "CVE-2024-35341",
+        "CVE-2020-36963",
+        "CVE-2020-35391",
     ] {
         assert!(ids.contains(expected), "missing {expected}");
     }

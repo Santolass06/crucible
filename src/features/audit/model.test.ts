@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   auditLevelAllowed,
+  auditLevelShipped,
   auditStatusLabel,
   defaultSelectedDevices,
   exposureLabel,
   findingCounts,
   findingTone,
+  intrusiveCount,
 } from "./model";
 import type { AuditFinding } from "../../platform/api";
 
@@ -37,6 +39,18 @@ describe("audit model", () => {
     expect(auditLevelAllowed("intrusive", "intrusive")).toBe(true);
     expect(auditLevelAllowed("destructive", "intrusive")).toBe(false);
     expect(auditLevelAllowed("destructive", "destructive")).toBe(true);
+  });
+
+  it("ships safe and intrusive levels, not destructive", () => {
+    expect(auditLevelShipped("safe")).toBe(true);
+    expect(auditLevelShipped("intrusive")).toBe(true);
+    expect(auditLevelShipped("destructive")).toBe(false);
+  });
+
+  it("counts only selected intrusive devices", () => {
+    expect(intrusiveCount(new Set(["camera", "printer"]), new Set(["gateway", "camera"]))).toBe(1);
+    expect(intrusiveCount(["camera", "printer"], new Set(["gateway", "camera"]))).toBe(1);
+    expect(intrusiveCount(new Set(["printer"]), new Set(["gateway", "camera"]))).toBe(0);
   });
 
   it("labels statuses and exposure", () => {

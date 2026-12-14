@@ -787,6 +787,12 @@ function App() {
     onJob: (jobId) => {
       handleOpenJob(jobId);
     },
+    onAudit: (auditId) => {
+      setToolboxView("audit");
+      navigate("toolbox");
+      void audit.open(activeProjectId);
+      void audit.selectAudit(auditId);
+    },
   });
 
   const paletteActions: CommandAction[] = [

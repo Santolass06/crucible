@@ -3,24 +3,33 @@
 ## Where we are
 
 Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
-detailed plan is closed (Topics 0–12). M0, M1, M2A, M2B and the M2.5 Home
-Network Audit thin slice are implemented and gate-green: shell, settings, Safety
-Mode, tool registry, Doctor, adapters, runner, helper self-check, PTY terminal,
-Nmap jobs/export, SQLite projects/jobs/search, LAN discovery, Nuclei parser,
-SearchSploit/Arsenal, the embedded CVE pack with eight behavioral HTTP checks,
-mode filtering, a backend Safety Mode gate, redacted evidence and local history,
-and the Safe home audit with scope guard, attestation, deduped inventory,
-HTTP/RTSP/UPnP fingerprints, findings and redacted Markdown/JSON reports. The
-gate is 196 Rust and 133 frontend tests; the M2.5 proof is in `plan/sprint-05.md`
-with screenshots `docs/screenshots/m2.5-audit.png` and
-`docs/screenshots/m2.5-audit-scope.png` and report
-`docs/proof/m2.5-audit-report.md`. CI run 49343671569 is green on `a9ce011`.
-The current 100x/zero-bug impossibility proof for product, Doctor and tests is
-at the end of `plan/limits.md` (after M2.5). Mutation tooling remains a
-follow-up: Tauri scratch builds make mutants unviable.
-Downloaded CVE packs, signature/update verification and HTTPS/SMB/RDP/ONVIF
-probes are not implemented. Intrusive/destructive home-audit content, mDNS/TLS/
-ONVIF/SMB fingerprints, audit search indexing and retest lineage remain.
+detailed plan is closed (Topics 0–12). M0, M1, M2A, M2B and the full M2.5 Home
+Network Audit are implemented and gate-green: shell, settings, Safety Mode,
+tool registry, Doctor, adapters, runner, helper self-check, PTY terminal, Nmap
+jobs/export, SQLite projects/jobs/search, LAN discovery, Nuclei parser,
+SearchSploit/Arsenal, the embedded twelve-entry CVE pack with eight home entries
+(4 cameras, 4 routers), mode filtering, a backend Safety Mode gate, redacted
+evidence and local history, and the full Home Network Audit. The full audit
+adds Safe and Intrusive levels with per-device intrusive opt-in, one reviewed
+intrusive Anpviz variant, mDNS/TLS/ONVIF/RTSP/SMB fingerprints, link-loss
+cancellation, retest lineage with resolved/open findings, audit/device/finding
+search indexing, `jobs.audit_id`/`audit_stage`, private redacted Markdown/JSON
+reports and a Lean audit model with a 780-vector differential test. The gate is
+239 Rust and 136 frontend tests (375 total); proof is in `plan/sprint-06.md`
+with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
+`docs/screenshots/m2.5-audit-findings.png`,
+`docs/screenshots/m2.5-retest-results.png`,
+`docs/screenshots/m2.5-retest-resolved.png`,
+`docs/screenshots/m2.5-link-loss.png`, reports
+`docs/proof/sprint-06-audit-report.md` and
+`docs/proof/sprint-06-retest-report.md`, and the earlier thin-slice proof in
+`plan/sprint-05.md`. The current 100x/zero-bug impossibility proof for product,
+Doctor and tests is at the end of `plan/limits.md` (after the M2.5 thin slice;
+not rerun for this sprint).
+Downloaded CVE packs and signature/update verification are not implemented.
+Destructive home-audit content, default-credential attempts, HTTPS/SMB/RDP
+probes outside the home audit's fingerprint scope, a full IEEE OUI database and
+a timestamped token-bucket test remain deferred. M3 WiFi isolation is next.
 
 ## What this is
 
@@ -123,9 +132,11 @@ manager and diagnostics, and no VNC.
   CVE-2022-27255 crash probe, SMBGhost crash probe), and their exact warnings.
 - M0 implementation is complete; helper installation and polkit wiring are
   still open.
-- Content is safe-only in M2B and the M2.5 thin slice. Intrusive/destructive
-  entries need reviewed fixtures and warnings before shipping; the engine and
-  UI already support the modes.
-- The next product milestone is the full M2.5: ONVIF/RTSP/SMB fingerprints,
-  8–12 home entries, intrusive variants, retest, the Lean guard model and the
-  link-loss integration test. M3 WiFi isolation follows.
+- Content ships Safe variants for all twelve entries plus one reviewed
+  Intrusive variant (Anpviz CVE-2024-35341 `config-xml-export`, per-device
+  opt-in). Destructive content and default-credential attempts still need an
+  owner decision and reviewed spare-device fixtures; the engine, policy model
+  and UI gate already support the modes and refuse destructive content.
+- M2.5 is complete. The next product milestone is M3 WiFi isolation: adapter
+  assignment, monitor mode in the isolated namespace, capture, deauth, WPS
+  engine port, handshakes and cleanup.

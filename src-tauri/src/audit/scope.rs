@@ -238,6 +238,41 @@ pub fn within_subnet(address: Ipv4Addr, network: Ipv4Addr, prefix: u8) -> bool {
     (u32::from(address) & mask) == (u32::from(network) & mask)
 }
 
+pub fn usable_host(network: Ipv4Addr, address: Ipv4Addr, prefix: u8) -> bool {
+    if prefix > 32 || !within_subnet(address, network, prefix) {
+        return false;
+    }
+    if prefix <= 30 {
+        return address != network && address != broadcast_address(network, prefix);
+    }
+    true
+}
+
+pub fn scope_policy_allows(network: Ipv4Addr, prefix: u8, gateway: Option<Ipv4Addr>) -> bool {
+    if !(24..=32).contains(&prefix) || !is_rfc1918(network) {
+        return false;
+    }
+    match gateway {
+        Some(gateway) => usable_host(network, gateway, prefix),
+        None => true,
+    }
+}
+
+fn merge_candidate(candidates: &mut Vec<ScopeCandidate>, candidate: ScopeCandidate) {
+    if let Some(existing) = candidates
+        .iter_mut()
+        .find(|existing| existing.subnet == candidate.subnet)
+    {
+        let replaces_invalid = candidate.valid && !existing.valid;
+        let replaces_non_default = candidate.valid && candidate.is_default && !existing.is_default;
+        if replaces_invalid || replaces_non_default {
+            *existing = candidate;
+        }
+        return;
+    }
+    candidates.push(candidate);
+}
+
 fn interface_is_virtual(name: &str) -> bool {
     VIRTUAL_INTERFACE_PREFIXES
         .iter()
@@ -308,7 +343,7 @@ fn candidate_from(assignment: &AddressAssignment, routes: &[DefaultRoute]) -> Sc
     }
     if reason.is_none()
         && let Some(gateway) = gateway
-        && (gateway == network || gateway == broadcast_address(network, assignment.prefix))
+        && !usable_host(network, gateway, assignment.prefix)
     {
         reason = Some("default gateway is not a usable host".to_string());
     }
@@ -369,11 +404,7 @@ pub async fn probe() -> Result<ScopeView, AppError> {
     let mut candidates: Vec<ScopeCandidate> = Vec::new();
     for assignment in &addresses {
         let candidate = candidate_from(assignment, &routes);
-        if !candidates.iter().any(|existing| {
-            existing.interface == candidate.interface && existing.subnet == candidate.subnet
-        }) {
-            candidates.push(candidate);
-        }
+        merge_candidate(&mut candidates, candidate);
     }
     candidates.sort_by(|left, right| {
         right
@@ -448,12 +479,13 @@ pub fn read_link_state(interface: &str, gateway: Option<Ipv4Addr>) -> LinkState 
         "0" => Some(false),
         _ => None,
     });
-    let proc_routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
-    let observed_gateway = parse_proc_routes(&proc_routes)
-        .into_iter()
-        .find(|route| route.interface == interface)
-        .map(|route| route.gateway)
-        .or(gateway);
+    let observed_gateway = match std::fs::read_to_string("/proc/net/route") {
+        Ok(proc_routes) => parse_proc_routes(&proc_routes)
+            .into_iter()
+            .find(|route| route.interface == interface)
+            .map(|route| route.gateway),
+        Err(_) => gateway,
+    };
     LinkState {
         interface: interface.to_string(),
         operstate,
@@ -580,6 +612,29 @@ mod tests {
         assert!(!scope.contains(Ipv4Addr::new(192, 168, 2, 1)));
         assert!(scope.target(Ipv4Addr::new(192, 168, 1, 42)).is_ok());
         assert!(scope.target(Ipv4Addr::new(192, 168, 2, 42)).is_err());
+    }
+
+    #[test]
+    fn duplicate_subnet_candidates_prefer_valid_and_default_interfaces() {
+        let mut candidates = Vec::new();
+        let mut lan1 = candidate_from(&assignment("lan1", "10.60.0.2", 24), &[]);
+        lan1.valid = false;
+        lan1.reason = Some("not default".to_string());
+        merge_candidate(&mut candidates, lan1);
+        let route = DefaultRoute {
+            interface: "lan0".to_string(),
+            gateway: Ipv4Addr::new(10, 60, 0, 254),
+        };
+        let lan0 = candidate_from(&assignment("lan0", "10.60.0.1", 24), &[route]);
+        merge_candidate(&mut candidates, lan0);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].interface, "lan0");
+        assert!(candidates[0].is_default);
+        assert!(candidates[0].valid);
+        let alias = candidate_from(&assignment("lan1", "10.60.0.3", 24), &[]);
+        merge_candidate(&mut candidates, alias);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].interface, "lan0");
     }
 
     #[test]

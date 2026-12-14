@@ -143,9 +143,22 @@ pub fn run_with_hook(
     timeout_ms: u32,
     before_probe: &dyn Fn() -> bool,
 ) -> ProbeOutcome {
+    run_with_controls(probe, target, timeout_ms, before_probe, &|| false)
+}
+
+pub fn run_with_controls(
+    probe: &Probe,
+    target: &Target,
+    timeout_ms: u32,
+    before_probe: &dyn Fn() -> bool,
+    cancelled: &dyn Fn() -> bool,
+) -> ProbeOutcome {
     let started = Instant::now();
     let timeout = Duration::from_millis(u64::from(timeout_ms));
     let mut evidence = CveEvidence::default();
+    if cancelled() {
+        return skipped("cancelled", evidence);
+    }
 
     let baseline = match send(&probe.baseline, target, timeout) {
         Ok(response) => response,
@@ -168,14 +181,13 @@ pub fn run_with_hook(
         evidence.duration_ms = elapsed_millis(started);
         return unknown("baseline_already_exposed".to_string(), evidence);
     }
+    if cancelled() {
+        evidence.duration_ms = elapsed_millis(started);
+        return skipped("cancelled", evidence);
+    }
     if !before_probe() {
         evidence.duration_ms = elapsed_millis(started);
-        return ProbeOutcome {
-            status: CveStatus::Skipped,
-            confidence: CveConfidence::Unknown,
-            reason: "mode_changed".to_string(),
-            evidence,
-        };
+        return skipped("mode_changed", evidence);
     }
 
     let response = match send(&probe.request, target, timeout) {
@@ -520,6 +532,15 @@ fn unknown(reason: String, evidence: CveEvidence) -> ProbeOutcome {
         status: CveStatus::Unknown,
         confidence: CveConfidence::Unknown,
         reason,
+        evidence,
+    }
+}
+
+fn skipped(reason: &str, evidence: CveEvidence) -> ProbeOutcome {
+    ProbeOutcome {
+        status: CveStatus::Skipped,
+        confidence: CveConfidence::Unknown,
+        reason: reason.to_string(),
         evidence,
     }
 }

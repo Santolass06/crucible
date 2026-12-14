@@ -327,6 +327,24 @@ def check_csp(root):
     return errors
 
 
+def check_audit_wiring(root):
+    path = root / "src-tauri/src/audit/mod.rs"
+    if not path.is_file():
+        return []
+    text = read(path)
+    errors = []
+    for token, message in (
+        ("scope::resolve(", "audit scope must be resolved by the single scope guard"),
+        ("run_variant_guarded_cancel(", "audit checks must use the live Safety Mode and cancellation gate"),
+        ("policy::variant_permitted(", "audit checks must use the shared variant policy gate"),
+        ("LinkMonitor::start(", "audit scans must start the link-loss monitor"),
+        ("no reviewed destructive home-audit checks are shipped", "destructive audit content must stay refused until reviewed"),
+    ):
+        if token not in text:
+            errors.append(f"src-tauri/src/audit/mod.rs: {message} ({token})")
+    return errors
+
+
 def check_features_proof(root):
     path = root / "plan/features.md"
     if not path.is_file():
@@ -362,6 +380,7 @@ CHECKS = (
     check_test_signal,
     check_ci_gate,
     check_csp,
+    check_audit_wiring,
     check_features_proof,
     check_pii,
 )

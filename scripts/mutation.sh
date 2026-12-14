@@ -31,5 +31,5 @@ if [ ! -s "$diff_file" ]; then
   exit 0
 fi
 
-cargo mutants --manifest-path src-tauri/Cargo.toml --in-diff "$diff_file"
+cargo mutants --manifest-path src-tauri/Cargo.toml --in-place --in-diff "$diff_file"
 printf '%s\n' "mutation: cargo-mutants finished; review every survivor before merging."

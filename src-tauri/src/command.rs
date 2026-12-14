@@ -13,6 +13,7 @@ use crate::error::AppError;
 
 pub const TRUSTED_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
+#[derive(Debug)]
 pub struct Captured {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
@@ -105,6 +106,111 @@ where
     }
 }
 
+pub fn capture_argv_blocking<S>(
+    binary: &Path,
+    args: &[S],
+    patience: Duration,
+    limit: usize,
+) -> Result<Captured, AppError>
+where
+    S: AsRef<OsStr>,
+{
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command as BlockingCommand, Stdio as BlockingStdio};
+    use std::sync::mpsc;
+    use std::thread;
+
+    let mut command = BlockingCommand::new(binary);
+    command
+        .args(args)
+        .stdin(BlockingStdio::null())
+        .stdout(BlockingStdio::piped())
+        .stderr(BlockingStdio::piped())
+        .process_group(0)
+        .env_clear()
+        .env("PATH", TRUSTED_PATH)
+        .env("LC_ALL", "C.UTF-8")
+        .env("TERM", "dumb");
+    if let Some(home) = std::env::var_os("HOME").filter(|home| Path::new(home).is_absolute()) {
+        command.env("HOME", home);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| AppError::new(format!("failed to run {}: {error}", binary.display())))?;
+    let pid = child.id();
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| AppError::new("stdout pipe is unavailable"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| AppError::new("stderr pipe is unavailable"))?;
+    let stdout_reader = thread::spawn(move || read_capped_blocking(stdout, limit));
+    let stderr_reader = thread::spawn(move || read_capped_blocking(stderr, limit));
+    let (sender, receiver) = mpsc::channel();
+    let waiter = thread::spawn(move || {
+        let status = child.wait();
+        let _ = sender.send(status);
+    });
+    match receiver.recv_timeout(patience) {
+        Ok(Ok(_status)) => {
+            let stdout = stdout_reader.join().unwrap_or_default();
+            let stderr = stderr_reader.join().unwrap_or_default();
+            let _ = waiter.join();
+            Ok(Captured { stdout, stderr })
+        }
+        Ok(Err(error)) => {
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            let _ = waiter.join();
+            Err(AppError::new(format!(
+                "failed to wait for {}: {error}",
+                binary.display()
+            )))
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let _ = signal_process(pid, Signal::SIGKILL);
+            let _ = signal_group(pid, Signal::SIGKILL);
+            let _ = waiter.join();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            Err(AppError::new(format!(
+                "{} did not finish within {} ms",
+                binary.display(),
+                patience.as_millis()
+            )))
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            let _ = waiter.join();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            Err(AppError::new(format!(
+                "failed to wait for {}: process channel closed",
+                binary.display()
+            )))
+        }
+    }
+}
+
+fn read_capped_blocking<R: std::io::Read>(mut reader: R, limit: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                let room = limit.saturating_sub(bytes.len());
+                if room > 0 {
+                    bytes.extend_from_slice(&chunk[..read.min(room)]);
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    bytes
+}
+
 pub(crate) async fn read_capped<R: AsyncRead + Unpin>(mut reader: R, limit: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -133,6 +239,31 @@ mod tests {
         let captured = read_capped(&data[..], 1024).await;
         assert_eq!(captured.len(), 1024);
         assert!(captured.iter().all(|byte| *byte == b'x'));
+    }
+
+    #[test]
+    fn blocking_capture_reads_output_and_times_out() {
+        let env = which::which("env").expect("env binary");
+        let captured =
+            capture_argv_blocking(&env, &[] as &[&str], Duration::from_secs(5), 64 * 1024)
+                .expect("capture env");
+        let text = String::from_utf8_lossy(&captured.stdout);
+        assert!(text.lines().any(|line| line == "LC_ALL=C.UTF-8"));
+        let python = which::which("python3").expect("python");
+        let started = std::time::Instant::now();
+        let error = capture_argv_blocking(
+            &python,
+            &["-c", "import time; time.sleep(10)"],
+            Duration::from_millis(150),
+            1024,
+        )
+        .expect_err("timeout");
+        assert!(
+            error.message.contains("did not finish"),
+            "{}",
+            error.message
+        );
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[tokio::test]

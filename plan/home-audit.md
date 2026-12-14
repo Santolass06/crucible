@@ -1,13 +1,17 @@
 # Home Network Audit — research and design
 
-Status: M2.5 thin slice implemented in `plan/sprint-05.md`; the full M2.5 remains.
-Date: 2026-12-14. Examples are generic; no household, host, MAC or SSID data.
+Status: M2.5 full implementation in `plan/sprint-06.md` (thin slice in
+`plan/sprint-05.md`). Date: 2026-12-14. Examples are generic; no household,
+host, MAC or SSID data.
 
-Thin-slice implementation notes: Safe only; scope guard and attestation; Nmap +
-ARP + SSDP discovery; HTTP/RTSP/UPnP fingerprints; four home entries (Hikvision,
-AVTECH, Dasan GPON, ASUS); findings and redacted Markdown/JSON reports. mDNS, TLS,
-ONVIF, SMB, retest, audit search indexing, intrusive/destructive content, the
-Lean guard model and the link-loss integration test are not in this slice.
+Full M2.5 implementation notes: Safe and Intrusive levels; scope guard,
+attestation and link-loss cancellation; Nmap + ARP + mDNS + SSDP discovery; HTTP,
+TLS, RTSP, UPnP, ONVIF and SMB fingerprints; eight home entries (four cameras,
+four routers) in a twelve-entry pack; one reviewed intrusive variant with
+per-device opt-in; retest lineage and finding status; audit search indexing;
+`jobs.audit_id`/`audit_stage`; redacted Markdown/JSON reports; Lean audit model
+and differential test. Destructive content, default-credential attempts and the
+full IEEE OUI database remain out of scope.
 
 ## Research read
 
