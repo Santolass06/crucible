@@ -263,9 +263,6 @@ fn bench_terminal_open_close() {
 fn closing_a_terminal_kills_background_children() {
     use std::time::Instant;
 
-    use nix::sys::signal::kill;
-    use nix::unistd::Pid;
-
     let manager = TerminalManager::new();
     let (recorder, receiver) = RecordingSink::new();
     let session = manager
@@ -277,7 +274,7 @@ fn closing_a_terminal_kills_background_children() {
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut text = String::new();
-    let mut pid = None;
+    let mut pid: Option<i32> = None;
     while Instant::now() < deadline && pid.is_none() {
         let event = receiver
             .recv_timeout(EVENT_TIMEOUT)
@@ -298,7 +295,14 @@ fn closing_a_terminal_kills_background_children() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut gone = false;
     while Instant::now() < deadline {
-        if kill(Pid::from_raw(pid), None).is_err() {
+        let state = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|stat| stat.rsplit(')').next().map(str::to_string))
+            .and_then(|rest| rest.split_whitespace().next().map(str::to_string));
+        if state
+            .as_deref()
+            .is_none_or(|state| state == "Z" || state == "X")
+        {
             gone = true;
             break;
         }
