@@ -1,6 +1,6 @@
 # Sprint 04 — M2B CVE pack loader, first safe checks, Safety Mode gate
 
-Status: done (gate-green; CI pending final push)
+Status: done (gate-green; CI 49323641404 green on 4ea481c)
 Mode: gate-driven; backend and content first, UI last
 
 ## Goal
@@ -196,8 +196,8 @@ type CveRunRecord = {
 - Guard self-test rejects a pack with a destructive variant without warning,
   a missing fixture, a bad matcher and an unsafe path; `--check` fails when the
   index is stale.
-- `scripts/test.sh` green; CI green; real screenshot of Toolbox → CVE Pack and
-  a local fixture result.
+- `scripts/test.sh` green; CI 49323641404 green in 3m12s on `4ea481c`; real
+  screenshot of Toolbox → CVE Pack and a local fixture result.
 
 ## Proof log
 

@@ -9,7 +9,8 @@ helper self-check, PTY terminal, Nmap jobs/export, SQLite projects/jobs/search,
 LAN discovery, Nuclei parser, SearchSploit/Arsenal, and the embedded CVE pack
 with five behavioral HTTP checks, mode filtering, a backend Safety Mode gate,
 redacted evidence and local history. The gate is 168 Rust and 129 frontend tests;
-the pack digest and screenshot are in `plan/sprint-04.md`. The Home Network Audit
+CI run 49323641404 is green on `4ea481c`; the pack digest and screenshot are in
+`plan/sprint-04.md`. The Home Network Audit
 is M2.5 and designed in `plan/home-audit.md`. Mutation tooling remains a
 follow-up: Tauri scratch builds make mutants unviable. Downloaded CVE packs, signature/update verification
 and HTTPS/SMB/RDP/ONVIF probes are not implemented.
