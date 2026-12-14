@@ -562,7 +562,7 @@ would change discovery semantics, not merely make it faster.
 
 | Workload | Measured | 100x target (current/100) | Fixed floor |
 |---|---:|---:|---|
-| `doctor.build_report` cold | 10.649-14.137 ms | 106.5-141.4 us | 14 external `--version` probes |
+| `doctor.build_report` cold | 10.649-13.325 ms | 106.5-133.3 us | 14 external `--version` probes |
 | `doctor.build_report` warm | 1.339-1.434 ms | 13.4-14.3 us | adapter/sysfs collection + cache |
 | `tools.detect_all` cold | 12.861-16.130 ms | 128.6-161.3 us | process spawn per tool |
 | `tools.detect_all` warm | 0.067-0.107 ms | 0.67-1.07 us | in-memory cache lookup |
@@ -573,7 +573,7 @@ would change discovery semantics, not merely make it faster.
 | one sysfs open/read/close | 1.592-2.712 us | 0.016-0.027 us | kernel + filesystem |
 | one `ip -4` address/route query | 2 ms | 20 us | external binary startup |
 
-Cold Doctor cannot reach 106-141 us because it spawns 14 external binaries and
+Cold Doctor cannot reach 106-133 us because it spawns 14 external binaries and
 even `/usr/bin/true` costs 1 ms, ten times the target. Cold tool detection
 cannot either: the same spawn floor applies to 14 tools, with `nmap --version`
 at 4-5 ms. Warm Doctor cannot reach 13-14 us because adapter collection alone
@@ -698,7 +698,7 @@ commit, not zero bugs for all inputs. A green gate is evidence, not a proof.
 
 ### What can be guaranteed
 
-- Budgets: Doctor cold <= 50 ms (measured 10.6-14.1 ms) and warm <= 5 ms
+- Budgets: Doctor cold <= 50 ms (measured 10.6-13.3 ms) and warm <= 5 ms
   (1.34-1.43 ms); terminal open <= 2 ms (0.67-0.85 ms); DB list <= 5 ms
   (0.13-0.15 ms); FTS <= 50 ms (2.98-3.15 ms); log tail <= 1 ms (0.05-0.08 ms).
 - Startup is bounded by WebKit/GTK: 132-218 ms window and 1137-1226 ms paint in
