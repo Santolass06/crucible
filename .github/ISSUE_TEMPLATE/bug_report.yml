@@ -1,0 +1,83 @@
+name: Bug report
+description: Something in Crucible is wrong or crashes.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove personal data (hostnames, MACs, SSIDs, paths, tokens) from logs and screenshots.
+        Do not paste real credentials. For security vulnerabilities, use SECURITY.md instead.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction
+      description: Exact steps, including Safety Mode, project/Scratch, target type and whether a lab was involved.
+      placeholder: |
+        1. Open ...
+        2. Set Safety Mode to ...
+        3. Run ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the error, stack trace or screenshot. Redact personal data.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Crucible version
+      placeholder: v0.1.0 or commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - UI / navigation
+        - Terminal / runner
+        - CVE pack
+        - Lab / lab package
+        - WiFi / shared adapter
+        - BLE / WhisperPair
+        - Metasploit
+        - Projects / search / reports
+        - Toolchain / doctor / updates
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, desktop, kernel, adapter class, tool versions. Do not include MACs, SSIDs or hostnames.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed personal data from logs and screenshots.
+          required: true
+        - label: I searched existing issues.
+          required: true
+        - label: This is not a security vulnerability (see SECURITY.md).
+          required: true

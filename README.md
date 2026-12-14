@@ -60,6 +60,12 @@ persistence demos are allowed and are removed by reset or snapshot. Crucible
 does not ship persistence on real devices or the host, credential exfiltration,
 ransomware, or autonomous propagation.
 
+## Contributing
+
+Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md)
+and use the GitHub templates. Security reports go through [`SECURITY.md`](SECURITY.md),
+not a public issue.
+
 ## Provenance and license
 
 GPL-3.0. See [`LICENSE`](LICENSE) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

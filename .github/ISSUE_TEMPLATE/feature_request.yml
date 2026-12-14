@@ -1,0 +1,43 @@
+name: Feature request
+description: Propose a capability, workflow or improvement.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can you not do today, and who needs it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should Crucible do? Include the surface (toolkit, CVE pack, lab, projects, review, MSF).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other approaches or workarounds.
+  - type: dropdown
+    id: safety
+    attributes:
+      label: Safety impact
+      options:
+        - No safety impact
+        - Uses Safety Mode / target scope
+        - Destructive or availability-impacting
+        - Lab-only
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: proof
+    attributes:
+      label: How would we prove it works?
+      description: Test, fixture, screenshot, lab twin, hardware test.
+    validations:
+      required: true

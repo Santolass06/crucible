@@ -64,10 +64,12 @@ then prose, then human review.
    warning when destructive. `plan/destructive-mode.md` defines the matrix.
    Intrusive checks need the Lab mode; destructive checks need Destructive mode.
    Neither asks per target.
-4. The internal WiFi interface (`wlo1` by default) is never used for injection,
-   monitor mode, deauth, or WPS. The attack adapter lives in its own network
-   namespace. A test proves the internal link survives monitor-mode enable,
-   capture, and cleanup.
+4. By default the internal WiFi interface (`wlo1` by default) is never used for
+   injection, monitor mode, deauth, or WPS; the attack adapter lives in its own
+   network namespace. Shared adapter mode is an explicit opt-in with a
+   static/monitor/injection probe; it hides unproven actions, warns that
+   connectivity may drop, and restores the primary link. A test proves the
+   default path never touches `wlo1` and shared mode restores it.
 5. Privileged tools receive only `CAP_NET_RAW`, `CAP_NET_ADMIN`, and
    `CAP_NET_BIND_SERVICE` as needed, run as the invoking UID. The root helper
    validates an argv array against an allowlist and never runs a shell.

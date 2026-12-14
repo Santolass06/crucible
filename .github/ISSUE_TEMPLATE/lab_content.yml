@@ -1,0 +1,57 @@
+name: Lab or CVE content
+description: Propose a lab, a CVE check, a Nuclei template or a recipe.
+title: "[content] "
+labels: ["content"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Content type
+      options:
+        - Concept lab
+        - CVE lab
+        - Manual recipe
+        - Nuclei template
+        - Arsenal entry
+        - CVE pack entry
+    validations:
+      required: true
+  - type: input
+    id: id
+    attributes:
+      label: Concept or CVE ID
+      placeholder: web.xss.stored or CVE-2026-140097
+    validations:
+      required: true
+  - type: textarea
+    id: target
+    attributes:
+      label: Target and reproduction
+      description: Image/version, how it starts, and whether it is container or VM.
+    validations:
+      required: true
+  - type: textarea
+    id: lesson
+    attributes:
+      label: What does it teach?
+      description: Concept, vulnerable/patched twins, detection and patch.
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: License and source
+      description: Link the upstream target and its license. No proprietary image is redistributed.
+    validations:
+      required: true
+  - type: dropdown
+    id: safety
+    attributes:
+      label: Safety
+      options:
+        - Safe / read-only
+        - Intrusive / non-destructive
+        - Destructive or availability-impacting
+        - Lab-only
+    validations:
+      required: true
