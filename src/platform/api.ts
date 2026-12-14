@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { canRun, type SafetyMode } from "../features/safety/model";
+import { validateTarget } from "../features/cve/model";
 
 export type AppInfo = {
   name: string;
@@ -763,14 +764,22 @@ export async function cveRun(
   target: string,
 ): Promise<CveRunRecord> {
   if (!isTauri()) {
+    const targetError = validateTarget(target);
+    if (targetError) throw new Error(targetError);
+    const pack = await cvePack();
+    const entry = pack.entries.find((candidate) => candidate.id === entryId);
+    const variant = entry?.variants.find((candidate) => candidate.id === variantId);
+    if (!entry || !variant) {
+      throw new Error("the variant is not visible in the current Safety Mode");
+    }
     const now = Date.now();
     const run: CveRunRecord = {
       id: `demo-cve-${now.toString(36)}`,
       entryId,
       variantId,
       target,
-      mode: demoState.settings.safety_mode,
-      variantMode: "safe",
+      mode: pack.mode,
+      variantMode: variant.mode,
       status: "unknown",
       confidence: "unknown",
       reason: "demo_mode",

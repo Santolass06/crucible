@@ -3,7 +3,7 @@ mod common;
 use std::collections::HashMap;
 
 use crucible_lib::SafetyMode;
-use crucible_lib::cve::{CvePack, embedded_pack, run_variant};
+use crucible_lib::cve::{CvePack, embedded_pack, run_variant, run_variant_guarded};
 use crucible_lib::storage::CveStatus;
 
 use common::{
@@ -140,6 +140,34 @@ fn the_mode_gate_refuses_before_opening_a_socket() {
     .expect("destructive run");
     assert_eq!(destructive.status, CveStatus::Vulnerable);
     assert_eq!(server.connections(), 6);
+}
+
+#[test]
+fn lowering_the_mode_between_baseline_and_probe_stops_the_probe() {
+    let pack = synthetic();
+    let server = FixtureServer::start(synthetic_fixture());
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let live = || {
+        if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            SafetyMode::Destructive
+        } else {
+            SafetyMode::Safe
+        }
+    };
+    let result = run_variant_guarded(
+        &pack,
+        "TEST-2026-0001",
+        "destructive",
+        &server.target(),
+        SafetyMode::Destructive,
+        &live,
+    )
+    .expect("run");
+    assert_eq!(result.status, CveStatus::Skipped);
+    assert_eq!(result.confidence.as_str(), "unknown");
+    assert_eq!(result.reason, "mode_changed");
+    assert_eq!(result.evidence.requests_sent, 1);
+    assert_eq!(server.connections(), 1);
 }
 
 #[test]
@@ -280,6 +308,60 @@ fn a_baseline_that_already_matches_the_vulnerable_probe_is_unknown() {
     assert_eq!(result.reason, "baseline_already_exposed");
     assert_eq!(result.evidence.requests_sent, 1);
     assert_eq!(server.connections(), 1);
+}
+
+#[test]
+fn a_truncated_content_length_response_is_unknown() {
+    let pack = synthetic();
+    let server = RawServer::start("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nfixture");
+    let result = run_variant(
+        &pack,
+        "TEST-2026-0001",
+        "safe",
+        &server.target(),
+        SafetyMode::Safe,
+    )
+    .expect("run");
+    assert_eq!(result.status, CveStatus::Unknown);
+    assert_eq!(result.reason, "baseline_invalid_response");
+    assert_eq!(result.evidence.requests_sent, 0);
+}
+
+#[test]
+fn a_truncated_chunked_response_is_unknown() {
+    let pack = synthetic();
+    let server = RawServer::start("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\nfixt");
+    let result = run_variant(
+        &pack,
+        "TEST-2026-0001",
+        "safe",
+        &server.target(),
+        SafetyMode::Safe,
+    )
+    .expect("run");
+    assert_eq!(result.status, CveStatus::Unknown);
+    assert_eq!(result.reason, "baseline_invalid_response");
+}
+
+#[test]
+fn a_complete_chunked_baseline_is_decoded() {
+    let pack = synthetic();
+    let server = RawServer::start(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\nfixture\r\n0\r\n\r\n",
+    );
+    let result = run_variant(
+        &pack,
+        "TEST-2026-0001",
+        "safe",
+        &server.target(),
+        SafetyMode::Safe,
+    )
+    .expect("run");
+    assert_eq!(result.evidence.baseline_status, Some(200));
+    assert_eq!(result.evidence.probe_status, Some(200));
+    assert_eq!(result.evidence.requests_sent, 2);
+    assert_eq!(result.status, CveStatus::Unknown);
+    assert_eq!(result.reason, "probe_no_match");
 }
 
 #[test]

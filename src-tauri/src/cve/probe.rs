@@ -134,6 +134,15 @@ pub fn parse_target(input: &str) -> Result<Target, AppError> {
 }
 
 pub fn run(probe: &Probe, target: &Target, timeout_ms: u32) -> ProbeOutcome {
+    run_with_hook(probe, target, timeout_ms, &|| true)
+}
+
+pub fn run_with_hook(
+    probe: &Probe,
+    target: &Target,
+    timeout_ms: u32,
+    before_probe: &dyn Fn() -> bool,
+) -> ProbeOutcome {
     let started = Instant::now();
     let timeout = Duration::from_millis(u64::from(timeout_ms));
     let mut evidence = CveEvidence::default();
@@ -158,6 +167,15 @@ pub fn run(probe: &Probe, target: &Target, timeout_ms: u32) -> ProbeOutcome {
     if probe.expect.evaluate(&baseline).success() {
         evidence.duration_ms = elapsed_millis(started);
         return unknown("baseline_already_exposed".to_string(), evidence);
+    }
+    if !before_probe() {
+        evidence.duration_ms = elapsed_millis(started);
+        return ProbeOutcome {
+            status: CveStatus::Skipped,
+            confidence: CveConfidence::Unknown,
+            reason: "mode_changed".to_string(),
+            evidence,
+        };
     }
 
     let response = match send(&probe.request, target, timeout) {
@@ -211,6 +229,7 @@ fn send(
     target: &Target,
     timeout: Duration,
 ) -> Result<HttpResponse, ProbeError> {
+    let deadline = Instant::now() + timeout;
     let address = std::net::SocketAddr::V4(target.address);
     let mut stream = TcpStream::connect_timeout(&address, timeout).map_err(|error| {
         if matches!(
@@ -222,11 +241,15 @@ fn send(
             ProbeError::Connect
         }
     })?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(ProbeError::Timeout);
+    }
     stream
-        .set_read_timeout(Some(timeout))
+        .set_read_timeout(Some(remaining))
         .map_err(|_| ProbeError::Connect)?;
     stream
-        .set_write_timeout(Some(timeout))
+        .set_write_timeout(Some(remaining))
         .map_err(|_| ProbeError::Connect)?;
 
     let payload = build_request(request, target)?;
@@ -235,7 +258,6 @@ fn send(
         .map_err(|_| ProbeError::Connect)?;
     stream.flush().map_err(|_| ProbeError::Connect)?;
 
-    let deadline = Instant::now() + timeout;
     let mut buffer = Vec::with_capacity(READ_CHUNK_BYTES);
     let mut chunk = [0_u8; READ_CHUNK_BYTES];
     loop {
@@ -250,7 +272,12 @@ fn send(
             .set_read_timeout(Some(remaining))
             .map_err(|_| ProbeError::Connect)?;
         match stream.read(&mut chunk) {
-            Ok(0) => break,
+            Ok(0) => {
+                if !eof_complete(&buffer) {
+                    return Err(ProbeError::Invalid);
+                }
+                break;
+            }
             Ok(read) => {
                 if buffer.len() + read > MAX_RESPONSE_BYTES {
                     return Err(ProbeError::TooLarge);
@@ -374,7 +401,22 @@ fn parse_response(buffer: &[u8]) -> Result<HttpResponse, ProbeError> {
                 .take(MAX_CONTENT_TYPE_CHARS)
                 .collect::<String>()
         });
-    let body = buffer[header_end + 4..].to_vec();
+    let raw_body = &buffer[header_end + 4..];
+    let chunked = headers.iter().any(|header| {
+        header
+            .strip_prefix("transfer-encoding: ")
+            .is_some_and(|value| value.contains("chunked"))
+    });
+    let body = if chunked {
+        decode_chunked(raw_body).ok_or(ProbeError::Invalid)?
+    } else if let Some(length) = content_length(&head) {
+        if raw_body.len() < length {
+            return Err(ProbeError::Invalid);
+        }
+        raw_body[..length].to_vec()
+    } else {
+        raw_body.to_vec()
+    };
     let body_sha256 = sha256_hex(&body);
     Ok(HttpResponse {
         status,
@@ -465,12 +507,12 @@ impl Matcher {
 fn record_response(evidence: &mut CveEvidence, response: &HttpResponse, probe: bool) {
     if probe {
         evidence.probe_status = Some(response.status);
+        evidence.content_type = response.content_type.clone();
+        evidence.body_sha256 = Some(response.body_sha256.clone());
+        evidence.body_bytes = Some(response.body.len());
     } else {
         evidence.baseline_status = Some(response.status);
     }
-    evidence.content_type = response.content_type.clone();
-    evidence.body_sha256 = Some(response.body_sha256.clone());
-    evidence.body_bytes = Some(response.body.len());
 }
 
 fn unknown(reason: String, evidence: CveEvidence) -> ProbeOutcome {
@@ -491,15 +533,87 @@ fn response_complete(buffer: &[u8]) -> bool {
         return false;
     };
     let head = String::from_utf8_lossy(&buffer[..header_end]);
-    let mut content_length = None;
+    let body = &buffer[header_end + 4..];
+    if response_is_chunked(&head) {
+        return decode_chunked(body).is_some();
+    }
+    content_length(&head).is_some_and(|length| body.len() >= length)
+}
+
+fn eof_complete(buffer: &[u8]) -> bool {
+    let Some(header_end) = find_header_end(buffer) else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&buffer[..header_end]);
+    let body = &buffer[header_end + 4..];
+    if response_is_chunked(&head) {
+        return decode_chunked(body).is_some();
+    }
+    content_length(&head).is_none_or(|length| body.len() >= length)
+}
+
+fn response_is_chunked(head: &str) -> bool {
+    head.split("\r\n").skip(1).any(|line| {
+        line.split_once(':').is_some_and(|(name, value)| {
+            name.trim().eq_ignore_ascii_case("transfer-encoding")
+                && value.to_ascii_lowercase().contains("chunked")
+        })
+    })
+}
+
+fn content_length(head: &str) -> Option<usize> {
     for line in head.split("\r\n").skip(1) {
         if let Some((name, value)) = line.split_once(':')
             && name.trim().eq_ignore_ascii_case("content-length")
         {
-            content_length = value.trim().parse::<usize>().ok();
+            return value.trim().parse::<usize>().ok();
         }
     }
-    content_length.is_some_and(|length| buffer.len().saturating_sub(header_end + 4) >= length)
+    None
+}
+
+fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
+    let mut index = 0;
+    let mut output = Vec::new();
+    loop {
+        let line_end = find_crlf(body, index)?;
+        let size_text = body[index..line_end]
+            .split(|byte| *byte == b';')
+            .next()
+            .and_then(|value| std::str::from_utf8(value).ok())?
+            .trim();
+        let size = usize::from_str_radix(size_text, 16).ok()?;
+        index = line_end + 2;
+        if size == 0 {
+            if body.get(index..index + 2) == Some(b"\r\n") {
+                return Some(output);
+            }
+            let trailer_end = body
+                .get(index..)?
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")?;
+            if trailer_end > MAX_HEADER_BYTES {
+                return None;
+            }
+            return Some(output);
+        }
+        if output.len().saturating_add(size) > MAX_RESPONSE_BYTES {
+            return None;
+        }
+        let chunk = body.get(index..index + size)?;
+        output.extend_from_slice(chunk);
+        if body.get(index + size..index + size + 2) != Some(b"\r\n") {
+            return None;
+        }
+        index += size + 2;
+    }
+}
+
+fn find_crlf(body: &[u8], start: usize) -> Option<usize> {
+    body.get(start..)?
+        .windows(2)
+        .position(|window| window == b"\r\n")
+        .map(|offset| start + offset)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

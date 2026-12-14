@@ -400,7 +400,7 @@ def self_test():
             "market": {"wave": "widely-used-catalog", "installedBase": "low", "stillSupported": "true", "prevalence": "test", "prevalenceScore": 1, "qualityScore": 1, "rankScore": 3},
             "evidence": "behavioral", "remediation": "test", "falsePositive": "test control text", "patchedControl": "test control text",
             "references": [{"type": "test", "url": "https://example.invalid/test"}],
-            "variants": [{"id": "crash", "title": "Crash", "mode": "destructive", "kind": "http-baseline-diff", "timeoutMs": 5000, "maxRequests": 2, "description": "test", "notSent": ["none"], "probe": {"baseline": {"method": "GET", "path": "/a", "headers": []}, "baselineExpect": {"status": [200]}, "request": {"method": "GET", "path": "/b", "headers": []}, "expect": {"status": [200]}, "negative": {"status": [404]}}}],
+            "variants": [{"id": "crash", "title": "Crash", "mode": "destructive", "kind": "http-baseline-diff", "timeoutMs": 5000, "maxRequests": 2, "description": "test", "notSent": ["none"], "probe": {"baseline": {"method": "GET", "path": "/a", "headers": []}, "baselineExpect": {"status": [200]}, "request": {"method": "GET", "path": "/%50rogramExport", "headers": []}, "expect": {"status": [200]}, "negative": {"status": [404]}}}],
             "fixtures": {"vulnerable": "fixtures/TEST/vulnerable.json", "patched": "fixtures/TEST/patched.json", "ambiguous": "fixtures/TEST/ambiguous.json"},
         }))
         fixture_payload = json.dumps({"description": "fixture", "routes": [{"path": "/a", "status": 200, "headers": {}, "body": "a"}]})
@@ -412,7 +412,7 @@ def self_test():
         (root / "TERMS.md").write_text("authorized testing. Lab and Destructive Mode.\n")
         (root / "THIRD-PARTY-NOTICES.md").write_text("notices\n")
         errors = run(root)
-        expected = ("useEffect", "shell process", "destructive variant needs", "personal identifier found")
+        expected = ("useEffect", "shell process", "destructive variant needs", "personal identifier found", "path is unsafe")
         for needle in expected:
             if not any(needle in error for error in errors):
                 raise AssertionError(f"self-test did not catch {needle}")

@@ -8,7 +8,7 @@ gate-green: shell, settings, Safety Mode, tool registry, Doctor, adapters, runne
 helper self-check, PTY terminal, Nmap jobs/export, SQLite projects/jobs/search,
 LAN discovery, Nuclei parser, SearchSploit/Arsenal, and the embedded CVE pack
 with five behavioral HTTP checks, mode filtering, a backend Safety Mode gate,
-redacted evidence and local history. The gate is 164 Rust and 129 frontend tests;
+redacted evidence and local history. The gate is 168 Rust and 129 frontend tests;
 the pack digest and screenshot are in `plan/sprint-04.md`. The Home Network Audit
 is M2.5 and designed in `plan/home-audit.md`. Mutation tooling remains a
 follow-up: Tauri scratch builds make mutants unviable. Downloaded CVE packs, signature/update verification

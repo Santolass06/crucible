@@ -116,6 +116,7 @@ const REASON_COPY: Record<string, string> = {
   probe_timeout: "The probe timed out. No conclusion.",
   probe_too_large: "The probe response exceeded the bounded size. No conclusion.",
   probe_invalid_response: "The probe was not a valid HTTP response. No conclusion.",
+  mode_changed: "Safety Mode was lowered before the probe; the check stopped without a result.",
   demo_mode: "The demo backend did not send a live check.",
 };
 

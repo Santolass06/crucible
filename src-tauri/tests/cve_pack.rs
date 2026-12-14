@@ -174,6 +174,20 @@ fn request_methods_paths_and_headers_are_restricted() {
     });
     let error = task.expect_err("banned path");
     assert!(error.contains("does not probe"), "{error}");
+
+    let encoded_task = parse_mutated(|value| {
+        value["entries"][0]["variants"][0]["probe"]["baseline"]["path"] =
+            json!("/webtools/control/%50rogramExport");
+    });
+    let error = encoded_task.expect_err("encoded banned path");
+    assert!(error.contains("decodes to an endpoint"), "{error}");
+
+    let encoded_space = parse_mutated(|value| {
+        value["entries"][0]["variants"][0]["probe"]["baseline"]["path"] =
+            json!("/path%20with%20space");
+    });
+    let error = encoded_space.expect_err("encoded space");
+    assert!(error.contains("decodes to a rejected character"), "{error}");
 }
 
 #[test]
@@ -220,6 +234,12 @@ fn ranks_urls_fixtures_and_versions_are_validated() {
     });
     let error = newer.expect_err("future pack");
     assert!(error.contains("requires app"), "{error}");
+
+    let huge = parse_mutated(|value| {
+        value["minAppVersion"] = json!("999999999999999999999.0.0");
+    });
+    let error = huge.expect_err("oversized version part");
+    assert!(error.contains("minimum app version is invalid"), "{error}");
 }
 
 #[test]

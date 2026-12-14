@@ -4,6 +4,7 @@ import os
 import re
 from datetime import date
 from pathlib import Path
+from urllib.parse import unquote
 
 SCHEMA = "crucible.cve-pack/v1"
 LICENSE = "GPL-3.0-or-later"
@@ -79,7 +80,7 @@ VERSION_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
 def read_json(path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
         return None
 
 
@@ -89,6 +90,23 @@ def canonical(value):
 
 def content_root(root):
     return root / "content" / "cve-pack"
+
+
+def is_version(value):
+    if not isinstance(value, str) or len(value) > 20 or not VERSION_PATTERN.fullmatch(value):
+        return False
+    return all(len(part) <= 19 and int(part) <= 2**64 - 1 for part in value.split("."))
+
+
+def is_fixture_path(value):
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= 200
+        and value.startswith("fixtures/")
+        and value.endswith(".json")
+        and ".." not in value
+        and all(character.isascii() and (character.isalnum() or character in "/-_.") for character in value)
+    )
 
 
 def is_text(value, minimum, maximum, allow_newline=False):
@@ -105,13 +123,13 @@ def is_text(value, minimum, maximum, allow_newline=False):
 
 
 def is_date(value):
-    if not isinstance(value, str) or len(value) != 10:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         return False
     try:
-        date.fromisoformat(value)
+        parsed = date.fromisoformat(value)
     except ValueError:
         return False
-    return True
+    return 2000 <= parsed.year <= 2100
 
 
 def is_url(value):
@@ -139,7 +157,14 @@ def is_path(value):
         return False
     if any(token in lowered for token in ("%0d", "%0a", "%00")):
         return False
-    return not any(token in lowered for token in BANNED_PATH_TOKENS)
+    if any(token in lowered for token in BANNED_PATH_TOKENS):
+        return False
+    decoded = unquote(lowered).lower()
+    if any(ord(character) < 0x21 or ord(character) > 0x7E for character in decoded):
+        return False
+    if "#" in decoded or "\\" in decoded:
+        return False
+    return not any(token in decoded for token in BANNED_PATH_TOKENS)
 
 
 def unknown_keys(value, allowed):
@@ -161,7 +186,7 @@ def validate_matcher(label, matcher, errors):
         errors.append(f"{label}: status must be a list of at most 8 items")
     else:
         for status in statuses:
-            if not isinstance(status, int) or not 100 <= status <= 599:
+            if type(status) is not int or not 100 <= status <= 599:
                 errors.append(f"{label}: invalid HTTP status {status!r}")
     for key in ("contentTypeAny", "headersAny", "bodyAll", "bodyAny", "bodyNone"):
         values = matcher[key]
@@ -241,9 +266,9 @@ def validate_variant(label, variant, errors):
     if variant.get("kind") not in KINDS:
         errors.append(f"{label}: kind must be http-baseline-diff")
     timeout = variant.get("timeoutMs")
-    if not isinstance(timeout, int) or not 500 <= timeout <= 15000:
+    if type(timeout) is not int or not 500 <= timeout <= 15000:
         errors.append(f"{label}: timeoutMs must be 500 to 15000")
-    if variant.get("maxRequests") != 2:
+    if type(variant.get("maxRequests")) is not int or variant.get("maxRequests") != 2:
         errors.append(f"{label}: maxRequests must be 2")
     warning = variant.get("warning")
     if mode == "destructive":
@@ -329,9 +354,9 @@ def load_sources(root):
         errors.append(f"content/cve-pack/pack.json: unknown field {key}")
     if pack.get("schema") != SCHEMA:
         errors.append(f"content/cve-pack/pack.json: schema must be {SCHEMA}")
-    if not isinstance(pack.get("packVersion"), str) or not VERSION_PATTERN.fullmatch(pack["packVersion"]):
+    if not is_version(pack.get("packVersion")):
         errors.append("content/cve-pack/pack.json: packVersion is invalid")
-    if not isinstance(pack.get("minAppVersion"), str) or not VERSION_PATTERN.fullmatch(pack["minAppVersion"]):
+    if not is_version(pack.get("minAppVersion")):
         errors.append("content/cve-pack/pack.json: minAppVersion is invalid")
     if not is_date(pack.get("publishedAt")):
         errors.append("content/cve-pack/pack.json: publishedAt is invalid")
@@ -370,7 +395,7 @@ def load_sources(root):
             if cvss.get("version") not in ("3.0", "3.1"):
                 errors.append(f"{label}: cvss version is invalid")
             score = cvss.get("score")
-            if not isinstance(score, (int, float)) or not 0 <= score <= 10:
+            if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
                 errors.append(f"{label}: cvss score is invalid")
             if not isinstance(cvss.get("vector"), str) or not cvss["vector"].startswith("CVSS:3."):
                 errors.append(f"{label}: cvss vector is invalid")
@@ -416,9 +441,9 @@ def load_sources(root):
             prevalence = market.get("prevalenceScore")
             quality = market.get("qualityScore")
             rank = market.get("rankScore")
-            if not isinstance(prevalence, int) or not 0 <= prevalence <= 5:
+            if type(prevalence) is not int or not 0 <= prevalence <= 5:
                 errors.append(f"{label}: prevalenceScore is invalid")
-            if not isinstance(quality, int) or not 0 <= quality <= 3:
+            if type(quality) is not int or not 0 <= quality <= 3:
                 errors.append(f"{label}: qualityScore is invalid")
             if isinstance(prevalence, int) and isinstance(quality, int) and rank != prevalence * 2 + quality:
                 errors.append(f"{label}: rankScore must equal prevalenceScore * 2 + qualityScore")
@@ -456,7 +481,7 @@ def load_sources(root):
                     if variant_id in seen_variants:
                         errors.append(f"{label}: duplicate variant id {variant_id}")
                     seen_variants.add(variant_id)
-            if market and market.get("wave") in ("widely-used", "widely-used-catalog"):
+            if isinstance(market, dict) and market.get("wave") in ("widely-used", "widely-used-catalog"):
                 if not any(isinstance(variant, dict) and variant.get("mode") == "safe" for variant in variants):
                     errors.append(f"{label}: a widely-used entry must have a safe variant")
         fixtures = entry.get("fixtures")
@@ -469,7 +494,7 @@ def load_sources(root):
             fixture_paths = set()
             for name in ("vulnerable", "patched", "ambiguous"):
                 relative = fixtures.get(name)
-                if not isinstance(relative, str) or not relative.startswith("fixtures/") or not relative.endswith(".json") or ".." in relative:
+                if not is_fixture_path(relative):
                     errors.append(f"{label}: {name} fixture path is invalid")
                     continue
                 if relative in fixture_paths:

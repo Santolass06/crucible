@@ -347,17 +347,21 @@ Rules enforced by the loader and the build guard:
   request body, no redirects, no userinfo, no hostnames or DNS. Targets are IPv4
   literals with an optional port.
 - Paths start with `/`, contain printable ASCII only, reject CR/LF/NUL and known
-  state-changing or exploit endpoints. Headers are validated; `Host`,
+  state-changing or exploit endpoints in both raw and percent-decoded form.
+  Headers are validated; `Host`,
   `Connection`, `Content-Length`, `Transfer-Encoding`, `Upgrade` and similar
   engine-owned headers are rejected.
-- A response body is never stored or returned. Evidence stores statuses, the
-  content type, a SHA-256, the byte count, matcher labels and timing.
+- A response body is never stored or returned. A response shorter than its
+  declared Content-Length or chunked terminator is rejected as unknown; chunked
+  bodies are decoded before matching. Evidence stores statuses, the probe content
+  type, a SHA-256, the byte count, matcher labels and timing.
 - `safe` requires the baseline to identify the product and its protected state,
   then the probe to match the documented fixed behavior. A timeout, WAF,
   catch-all page, malformed response or baseline mismatch is `unknown`, never
   `safe`. A baseline that already matches the vulnerable behavior is `unknown`.
 - `destructive` requires a warning; `intrusive` and `destructive` are refused
-  above the current Safety Mode before a socket opens. The pack command filters
+  above the current Safety Mode before a socket opens. The live mode is checked
+  again before the probe; lowering it returns `skipped/mode_changed`. The pack command filters
   entries and variants by mode; an entry with no visible variant is absent, not
   disabled.
 - All entries have vulnerable, patched and ambiguous fixtures. The real engine

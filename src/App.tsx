@@ -176,6 +176,7 @@ function App() {
   const [searching, setSearching] = useState(false);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const cveRefreshSeqRef = useRef(0);
   const bootedRef = useRef(false);
   const refreshingRef = useRef(false);
   const jobLineBufferRef = useRef<string[]>([]);
@@ -536,16 +537,21 @@ function App() {
   }
 
   async function refreshCve() {
+    const sequence = cveRefreshSeqRef.current + 1;
+    cveRefreshSeqRef.current = sequence;
     setCveLoading(true);
     setCveError("");
     try {
       const [pack, runs] = await Promise.all([loadCvePack(), loadCveRuns(50)]);
+      if (sequence !== cveRefreshSeqRef.current) return;
       setCvePack(pack);
       setCveRuns(runs);
     } catch (error) {
+      if (sequence !== cveRefreshSeqRef.current) return;
+      setCvePack(null);
       setCveError(`CVE pack failed. ${describeError(error)}`);
     } finally {
-      setCveLoading(false);
+      if (sequence === cveRefreshSeqRef.current) setCveLoading(false);
     }
   }
 
@@ -602,6 +608,7 @@ function App() {
       await setSafetyMode(mode);
       setSettings((current) => (current ? { ...current, safety_mode: mode } : current));
       setNotice(`Safety Mode changed to ${SAFETY_LABELS[mode]}.`);
+      setCvePack(null);
       void refreshCve();
     } catch (error) {
       setActionError(`Safety Mode was not changed. ${describeError(error)}`);

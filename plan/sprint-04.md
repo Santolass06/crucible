@@ -21,8 +21,8 @@ without a terminal.
   no DNS, bounded path/headers/response/time.
 - Rust loader validates the embedded pack again at runtime: schema, version,
   dates, IDs, enums, CVSS, references, variant/mode consistency, warnings,
-  matcher shape, banned paths and request safety. A malformed pack never
-  reaches a socket.
+  matcher shape, banned paths (including percent-decoded forms) and request
+  safety. A malformed pack never reaches a socket.
 - Backend gate: `cve_pack` returns only entries and variants visible in the
   current mode; `cve_run` re-reads the mode and refuses a variant above it
   before opening a socket. A destructive variant requires a warning at load
@@ -202,7 +202,7 @@ type CveRunRecord = {
 ## Proof log
 
 - `scripts/test.sh`: guards, guards self-test, ESLint, 129 Vitest tests, Rust
-  fmt/clippy, 164 Rust tests and the Lean model pass.
+  fmt/clippy, 168 Rust tests and the Lean model pass.
 - Entry fixtures: five entries × vulnerable/patched/ambiguous. Vulnerable is
   `vulnerable/confirmed`, patched is `safe/confirmed`, ambiguous is
   `unknown/unknown`; every run records two requests and a body SHA-256.
@@ -213,7 +213,15 @@ type CveRunRecord = {
 - Engine: no redirect follow (two connections), timeout and oversized response
   are `unknown`, baseline mismatch stops before the probe, baseline already
   exposed is `unknown`, malformed HTTP is `unknown`, a 403/WAF probe is not
-  `safe`, negative control is `safe/confirmed`.
+  `safe`, negative control is `safe/confirmed`. A response truncated before its
+  declared Content-Length or chunked terminator is `unknown`; a complete chunked
+  body is decoded before matching.
+- Audit fixes: percent-decoded paths are checked against the banned endpoint
+  list; a complete negative response must also carry the product marker where
+  the status alone is ambiguous; evidence only carries probe body metadata after
+  the probe succeeds; lowering Safety Mode between baseline and probe returns
+  `skipped/mode_changed` after one request; the pack refresh is sequenced and
+  hides the old pack before reloading.
 - Pack: the builder `--check` rejects a stale index; the guard self-test copies
   the real pack, edits one entry and requires a stale-index error. The Rust loader
   rejects duplicate IDs, a future minimum app version, destructive without a

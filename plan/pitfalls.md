@@ -96,3 +96,8 @@
 | The CVE pack index is stale after editing an entry | `guards.py --self-test` copies the real pack, edits one entry and requires a stale-index error |
 | CVE history grows without bound | `cve_runs_are_retained_to_five_hundred_rows`; insert transaction prunes to 500 |
 | A CVE run stores a malformed body hash or unknown project | `cve_runs_reject_invalid_fields_and_unknown_projects`; storage validates before insert |
+| A truncated or incomplete HTTP body is matched as if complete | `a_truncated_content_length_response_is_unknown`, `a_truncated_chunked_response_is_unknown`; complete chunked bodies are decoded by `a_complete_chunked_baseline_is_decoded` |
+| A content path hides a banned endpoint behind percent encoding | `request_methods_paths_and_headers_are_restricted`; loader and guard decode before checking |
+| Baseline metadata is shown as probe evidence after a probe failure | `record_response` writes body metadata only for the probe; timeout tests assert baseline-only evidence |
+| Lowering Safety Mode between baseline and probe still sends the probe | `lowering_the_mode_between_baseline_and_probe_stops_the_probe`; result is `skipped/mode_changed` after one request |
+| A stale mode refresh shows above-mode variants | `refreshCve` sequence guard and `setCvePack(null)` before reload; `cve_run` still rejects |

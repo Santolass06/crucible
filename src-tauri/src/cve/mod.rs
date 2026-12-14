@@ -498,15 +498,28 @@ pub fn run_variant(
     target: &str,
     current: SafetyMode,
 ) -> Result<CveRunResult, AppError> {
+    run_variant_guarded(pack, entry_id, variant_id, target, current, &|| current)
+}
+
+pub fn run_variant_guarded(
+    pack: &CvePack,
+    entry_id: &str,
+    variant_id: &str,
+    target: &str,
+    current: SafetyMode,
+    live: &dyn Fn() -> SafetyMode,
+) -> Result<CveRunResult, AppError> {
     let (_, variant) = pack.find_variant(entry_id, variant_id)?;
-    if !current.allows(variant.mode) {
+    if !current.allows(variant.mode) || !live().allows(variant.mode) {
         return Err(AppError::invalid(format!(
             "{entry_id}/{variant_id} requires {} mode",
             variant.mode.as_str()
         )));
     }
     let target = probe::parse_target(target)?;
-    let outcome = probe::run(&variant.probe, &target, variant.timeout_ms);
+    let outcome = probe::run_with_hook(&variant.probe, &target, variant.timeout_ms, &|| {
+        live().allows(variant.mode)
+    });
     Ok(CveRunResult {
         target: target.display,
         status: outcome.status,
@@ -546,12 +559,26 @@ pub async fn cve_run(
     }
     let variant_mode = variant.mode;
     let pack = pack.clone();
+    let live_settings = settings.inner().clone();
     let started_at = now_millis();
     let worker_entry = entry_id.clone();
     let worker_variant = variant_id.clone();
     let worker_target = target.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        run_variant(&pack, &worker_entry, &worker_variant, &worker_target, mode)
+        let live = || {
+            live_settings
+                .get()
+                .map(|settings| settings.safety_mode)
+                .unwrap_or(SafetyMode::Safe)
+        };
+        run_variant_guarded(
+            &pack,
+            &worker_entry,
+            &worker_variant,
+            &worker_target,
+            mode,
+            &live,
+        )
     })
     .await
     .map_err(|error| AppError::new(format!("CVE check task failed: {error}")))??;
@@ -873,7 +900,56 @@ fn validate_path(path: &str) -> Result<(), AppError> {
             "request path contains an endpoint that M2B does not probe",
         ));
     }
+    let decoded = percent_decode(&lowered);
+    if decoded.chars().any(|character| {
+        let code = character as u32;
+        !(0x21..=0x7e).contains(&code)
+    }) || decoded.contains('#')
+        || decoded.contains('\\')
+    {
+        return Err(AppError::invalid(
+            "request path decodes to a rejected character",
+        ));
+    }
+    let decoded = decoded.to_ascii_lowercase();
+    if BANNED_PATH_TOKENS
+        .iter()
+        .any(|token| decoded.contains(token))
+    {
+        return Err(AppError::invalid(
+            "request path decodes to an endpoint that M2B does not probe",
+        ));
+    }
     Ok(())
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = String::with_capacity(value.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+        {
+            decoded.push(char::from(high * 16 + low));
+            index += 3;
+            continue;
+        }
+        decoded.push(char::from(bytes[index]));
+        index += 1;
+    }
+    decoded
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn validate_url(url: &str) -> Result<(), AppError> {
@@ -965,6 +1041,7 @@ fn validate_version(label: &str, version: &str) -> Result<(), AppError> {
         || version.starts_with('.')
         || version.ends_with('.')
         || version.contains("..")
+        || !version.split('.').all(|part| part.parse::<u64>().is_ok())
     {
         return Err(pack_error(format!("{label} is invalid")));
     }

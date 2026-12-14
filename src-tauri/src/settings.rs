@@ -3,7 +3,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -75,9 +75,10 @@ pub struct Settings {
     pub active_project_id: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct SettingsStore {
     path: Option<PathBuf>,
-    settings: Mutex<Settings>,
+    settings: Arc<Mutex<Settings>>,
 }
 
 impl SettingsStore {
@@ -94,7 +95,7 @@ impl SettingsStore {
     fn new(path: Option<PathBuf>, settings: Settings) -> Self {
         Self {
             path,
-            settings: Mutex::new(settings),
+            settings: Arc::new(Mutex::new(settings)),
         }
     }
 
