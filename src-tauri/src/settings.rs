@@ -1,8 +1,10 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -12,6 +14,7 @@ use crate::error::AppError;
 pub const TERMS_VERSION: &str = "2026-12-14";
 
 const MAX_TERMS_VERSION_LENGTH: usize = 64;
+const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 const TEMP_FILE_ATTEMPTS: u32 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -109,13 +112,24 @@ pub fn accept_terms(
     state: State<'_, SettingsStore>,
     version: Option<String>,
 ) -> Result<Settings, AppError> {
-    let version = version.unwrap_or_else(|| TERMS_VERSION.to_string());
-    let version = version.trim().to_string();
-    validate_terms_version(&version)?;
+    let version = accepted_version(version)?;
     state.update(|mut settings| {
         settings.terms_accepted_version = Some(version);
         settings
     })
+}
+
+fn accepted_version(version: Option<String>) -> Result<String, AppError> {
+    if let Some(version) = version {
+        let version = version.trim();
+        validate_terms_version(version)?;
+        if version != TERMS_VERSION {
+            return Err(AppError::invalid(
+                "terms version does not match the bundled terms",
+            ));
+        }
+    }
+    Ok(TERMS_VERSION.to_string())
 }
 
 fn validate_terms_version(version: &str) -> Result<(), AppError> {
@@ -160,13 +174,33 @@ fn resolve_config_dir(
 }
 
 pub fn read_settings(path: &Path) -> Result<Option<Settings>, AppError> {
-    match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|error| AppError::new(format!("failed to parse {}: {error}", path.display()))),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        ensure_private_directory(parent)?;
     }
+    let metadata = file.metadata()?;
+    if metadata.len() > MAX_SETTINGS_BYTES {
+        return Err(AppError::new(format!(
+            "settings file exceeds {MAX_SETTINGS_BYTES} bytes"
+        )));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTINGS_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+        return Err(AppError::new(format!(
+            "settings file exceeds {MAX_SETTINGS_BYTES} bytes"
+        )));
+    }
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| AppError::new(format!("failed to parse {}: {error}", path.display())))
 }
 
 pub fn write_settings_atomic(path: &Path, settings: &Settings) -> Result<(), AppError> {
@@ -174,7 +208,10 @@ pub fn write_settings_atomic(path: &Path, settings: &Settings) -> Result<(), App
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)?;
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder.create(parent)?;
+    ensure_private_directory(parent)?;
     let mut data = serde_json::to_vec_pretty(settings)?;
     data.push(b'\n');
     let temporary = write_temporary(parent, &data)?;
@@ -186,15 +223,36 @@ pub fn write_settings_atomic(path: &Path, settings: &Settings) -> Result<(), App
     Ok(())
 }
 
+fn ensure_private_directory(path: &Path) -> Result<(), AppError> {
+    let metadata = fs::metadata(path)?;
+    let effective = nix::unistd::geteuid().as_raw();
+    if metadata.uid() != effective {
+        return Err(AppError::new(
+            "settings directory is not owned by the current user",
+        ));
+    }
+    if metadata.permissions().mode() & 0o022 != 0 {
+        return Err(AppError::new(
+            "settings directory is writable by group or others",
+        ));
+    }
+    Ok(())
+}
+
 fn write_temporary(parent: &Path, data: &[u8]) -> Result<PathBuf, AppError> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.subsec_nanos())
+        .unwrap_or_default();
     for attempt in 0..TEMP_FILE_ATTEMPTS {
         let temporary = parent.join(format!(
-            ".settings.json.tmp-{}-{attempt}",
+            ".settings.json.tmp-{}-{nanos}-{attempt}",
             std::process::id()
         ));
         match OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o600)
             .open(&temporary)
         {
             Ok(mut file) => {
@@ -343,5 +401,58 @@ mod tests {
         assert!(validate_terms_version("line\nbreak").is_err());
         assert!(validate_terms_version(&"1".repeat(65)).is_err());
         assert!(validate_terms_version(TERMS_VERSION).is_ok());
+    }
+
+    #[test]
+    fn accepted_terms_version_must_match_the_bundle() {
+        assert_eq!(
+            accepted_version(None).expect("current version"),
+            TERMS_VERSION
+        );
+        assert_eq!(
+            accepted_version(Some(TERMS_VERSION.to_string())).expect("matching version"),
+            TERMS_VERSION
+        );
+        assert!(accepted_version(Some("2099-01-01".to_string())).is_err());
+    }
+
+    #[test]
+    fn settings_reject_oversized_files() {
+        let directory = tempdir().expect("temp dir");
+        let path = directory.path().join("settings.json");
+        fs::write(&path, vec![b'a'; MAX_SETTINGS_BYTES as usize + 1]).expect("write settings");
+        assert!(read_settings(&path).is_err());
+    }
+
+    #[test]
+    fn settings_write_uses_private_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempdir().expect("temp dir");
+        let path = directory.path().join("crucible/settings.json");
+        write_settings_atomic(&path, &Settings::default()).expect("atomic write");
+
+        let file_mode = fs::metadata(&path)
+            .expect("settings metadata")
+            .permissions()
+            .mode();
+        assert_eq!(file_mode & 0o077, 0);
+        let parent_mode = fs::metadata(path.parent().expect("parent"))
+            .expect("parent metadata")
+            .permissions()
+            .mode();
+        assert_eq!(parent_mode & 0o077, 0);
+    }
+
+    #[test]
+    fn settings_reject_group_or_world_writable_directories() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempdir().expect("temp dir");
+        let shared = directory.path().join("shared");
+        fs::create_dir(&shared).expect("create shared");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).expect("set shared mode");
+        let path = shared.join("settings.json");
+        assert!(write_settings_atomic(&path, &Settings::default()).is_err());
     }
 }

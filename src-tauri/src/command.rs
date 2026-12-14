@@ -11,9 +11,21 @@ use tokio::time::timeout;
 
 use crate::error::AppError;
 
+pub const TRUSTED_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
 pub struct Captured {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+pub fn sanitize_environment(command: &mut Command) {
+    command.env_clear();
+    command.env("PATH", TRUSTED_PATH);
+    command.env("LC_ALL", "C.UTF-8");
+    command.env("TERM", "dumb");
+    if let Some(home) = std::env::var_os("HOME").filter(|home| Path::new(home).is_absolute()) {
+        command.env("HOME", home);
+    }
 }
 
 pub fn signal_group(pid: u32, signal: Signal) -> Result<(), AppError> {
@@ -38,12 +50,12 @@ where
     let mut command = Command::new(binary);
     command
         .args(args)
-        .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .process_group(0);
+    sanitize_environment(&mut command);
     let mut child = command
         .spawn()
         .map_err(|error| AppError::new(format!("failed to run {}: {error}", binary.display())))?;
@@ -84,9 +96,48 @@ where
     }
 }
 
-async fn read_capped<R: AsyncRead + Unpin>(reader: R, limit: usize) -> Vec<u8> {
+pub(crate) async fn read_capped<R: AsyncRead + Unpin>(mut reader: R, limit: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
-    let mut limited = reader.take(u64::try_from(limit).unwrap_or(u64::MAX));
-    let _ = limited.read_to_end(&mut bytes).await;
+    let mut chunk = [0u8; 8192];
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) => break,
+            Ok(read) => {
+                let room = limit.saturating_sub(bytes.len());
+                if room > 0 {
+                    bytes.extend_from_slice(&chunk[..read.min(room)]);
+                }
+            }
+            Err(_) => break,
+        }
+    }
     bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn capped_reader_drains_overflow_and_keeps_the_prefix() {
+        let data = vec![b'x'; 100_000];
+        let captured = read_capped(&data[..], 1024).await;
+        assert_eq!(captured.len(), 1024);
+        assert!(captured.iter().all(|byte| *byte == b'x'));
+    }
+
+    #[tokio::test]
+    async fn capture_uses_a_deterministic_scrubbed_environment() {
+        let env = which::which("env").expect("env binary");
+        let captured = capture_argv(&env, &[] as &[&str], Duration::from_secs(5), 64 * 1024)
+            .await
+            .expect("capture env");
+        let text = String::from_utf8_lossy(&captured.stdout);
+        assert!(text.lines().any(|line| line == "LC_ALL=C.UTF-8"));
+        assert!(
+            text.lines()
+                .any(|line| line.starts_with("PATH=/usr/local/sbin:"))
+        );
+        assert!(!text.lines().any(|line| line.starts_with("LD_PRELOAD=")));
+    }
 }

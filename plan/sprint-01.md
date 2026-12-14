@@ -1,6 +1,6 @@
 # Sprint 01 — M0 foundation
 
-Status: done (mutation tooling follow-up)
+Status: done (hardening pass; mutation tooling follow-up)
 Mode: gate-driven, no fixed deadline
 
 ## Goal
@@ -20,7 +20,8 @@ runner, helper skeleton, and a real test gate.
 - Doctor: tools, helper, adapters, disk, stale namespace check.
 - Adapter inventory: read-only `iw`/sysfs; external MT7612U class and internal.
 - Runner: argv-only, streaming events, cancel; no shell.
-- `crucible-helper` skeleton: JSON request, allowlist, argv, no shell; tests.
+- `crucible-helper` skeleton: JSON request, `self-check` only, no generic
+  execution verb; tests.
 - First Rust unit test and frontend tests.
 - Lean model for Safety Mode visibility + differential test.
 - `scripts/test.sh`, `scripts/models.sh`, `scripts/mutation.sh`, CI workflow.
@@ -72,7 +73,7 @@ type DoctorReport = { tools: ToolReport[]; adapters: Adapter[]; helper: boolean;
 ```
 
 Commands: `app_info`, `get_settings`, `set_safety_mode`, `accept_terms`,
-`list_tools`, `doctor`, `list_adapters`, `run_job`, `cancel_job`.
+`doctor`, `run_job`, `cancel_job`.
 
 Frontend Safety helper:
 
@@ -84,7 +85,9 @@ export function visibleModes(current: SafetyMode): SafetyMode[];
 
 ## Gate
 
-- `scripts/test.sh` green: guards, ESLint, Vitest, Rust fmt/clippy/test.
+- `scripts/test.sh` green: guards, ESLint, Vitest, build, Rust fmt/clippy/test,
+  Lean.
+- `scripts/bench.sh` records the performance floor.
 - `scripts/models.sh` green via Lean.
 - `scripts/mutation.sh` attempted settings; 31 mutants were unviable because
   `cargo-mutants` cannot build the Tauri crate in its scratch directory. Follow-up:
@@ -98,8 +101,17 @@ export function visibleModes(current: SafetyMode): SafetyMode[];
 ## Proof log
 
 - Frontend: 5 Safety Mode tests.
-- Rust: 28 unit + 2 helper integration tests.
+- Rust: 36 unit + 2 helper integration tests.
 - `scripts/test.sh`: all checks passed.
+- `scripts/bench.sh`: Doctor 1030.9 ms -> 11.5-13.4 ms (77-89x); tool detection
+  1001.8 ms -> 10.8-11.4 ms (88-93x); `airodump-ng` probe 1001.5 ms -> 0.8 ms
+  and version corrected from `"0m"` to `1.7`.
+- Production Tauri window (embedded assets, strict CSP): window mapped in
+  140-158 ms; first painted frame in 612-629 ms with the capture loop, 347-497
+  ms with the lighter measurement. See `plan/limits.md`.
 - Screenshot: Home shows Scratch, Safe badge, 6/14 tools, 2 adapters, Doctor.
+- Security: helper generic `run` removed; opener plugin/capability removed;
+  strict CSP; scrubbed child environment; bounded argv/output/concurrency;
+  settings 0600 in a 0700 directory; `forbid(unsafe_code)`.
 - Known gaps: helper is not installed yet; runner is not wired to a UI page;
-  terminal/Nmap are M1.
+  terminal/Nmap are M1; mutation tooling is blocked by the Tauri scratch build.

@@ -27,35 +27,19 @@ fn self_check_round_trips_json_through_stdin() {
     assert_eq!(response["ok"], true);
     assert_eq!(response["verb"], "self-check");
     assert!(response["version"].is_string());
-    assert!(
-        response["allowed_tools"]
-            .as_array()
-            .is_some_and(|tools| tools.iter().any(|tool| tool == "/usr/bin/nmap"))
-    );
+    assert!(response["euid"].is_number());
 }
 
 #[test]
-fn cli_rejects_allowlist_escapes_and_unknown_verbs() {
-    for (payload, expected) in [
-        (
-            r#"{"verb":"run","tool":"/tmp/evil","args":[]}"#,
-            "allowlist",
-        ),
-        (
-            r#"{"verb":"run","tool":"/usr/bin/../bin/nmap","args":[]}"#,
-            "allowlist",
-        ),
-        (r#"{"verb":"netns.start"}"#, "invalid request"),
+fn cli_rejects_generic_execution_and_unknown_verbs() {
+    for payload in [
+        r#"{"verb":"run","tool":"/usr/bin/nmap","args":[]}"#,
+        r#"{"verb":"netns.start"}"#,
+        r#"{"verb":"self-check","args":["--help"]}"#,
     ] {
         let (success, response) = run_helper(payload);
         assert!(!success, "helper accepted {payload}");
         assert_eq!(response["ok"], false);
-        assert!(
-            response["error"]
-                .as_str()
-                .is_some_and(|error| error.contains(expected)),
-            "unexpected error for {payload}: {}",
-            response["error"]
-        );
+        assert!(response["error"].is_string(), "missing error for {payload}");
     }
 }

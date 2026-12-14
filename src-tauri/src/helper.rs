@@ -1,32 +1,8 @@
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
-pub const MAX_ARGS: usize = 256;
-pub const MAX_ARG_BYTES: usize = 4096;
-pub const MAX_OUTPUT_BYTES: usize = 64 * 1024;
-
-pub const ALLOWED_TOOLS: &[&str] = &[
-    "/usr/bin/nmap",
-    "/usr/bin/aircrack-ng",
-    "/usr/bin/airodump-ng",
-    "/usr/bin/aireplay-ng",
-    "/usr/bin/iw",
-    "/usr/bin/bettercap",
-    "/usr/bin/hydra",
-    "/usr/bin/hashcat",
-    "/usr/bin/msfconsole",
-    "/usr/bin/nuclei",
-    "/usr/bin/searchsploit",
-    "/usr/bin/reaver",
-    "/usr/bin/macchanger",
-    "/usr/bin/cameradar",
-    "/usr/local/bin/nuclei",
-    "/usr/local/bin/cameradar",
-];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,7 +18,6 @@ struct Request {
 #[serde(rename_all = "kebab-case")]
 enum Verb {
     SelfCheck,
-    Run,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,14 +29,6 @@ pub struct HelperResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub euid: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub allowed_tools: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exit: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stdout: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stderr: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
@@ -72,10 +39,6 @@ impl HelperResponse {
             verb: verb.to_string(),
             version: None,
             euid: None,
-            allowed_tools: None,
-            exit: None,
-            stdout: None,
-            stderr: None,
             error: Some(message.into()),
         }
     }
@@ -86,29 +49,6 @@ impl HelperResponse {
             verb: "self-check".to_string(),
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             euid: Some(nix::unistd::geteuid().as_raw()),
-            allowed_tools: Some(
-                ALLOWED_TOOLS
-                    .iter()
-                    .map(|tool| (*tool).to_string())
-                    .collect(),
-            ),
-            exit: None,
-            stdout: None,
-            stderr: None,
-            error: None,
-        }
-    }
-
-    fn executed(exit: i32, stdout: String, stderr: String) -> Self {
-        Self {
-            ok: true,
-            verb: "run".to_string(),
-            version: None,
-            euid: None,
-            allowed_tools: None,
-            exit: Some(exit),
-            stdout: Some(stdout),
-            stderr: Some(stderr),
             error: None,
         }
     }
@@ -140,97 +80,6 @@ pub fn handle_request(input: &str) -> HelperResponse {
                 HelperResponse::self_check()
             }
         }
-        Verb::Run => run_request(&request),
-    }
-}
-
-fn run_request(request: &Request) -> HelperResponse {
-    let Some(tool) = request.tool.as_deref() else {
-        return HelperResponse::error("run", "run requires a tool path");
-    };
-    let Some(args) = request.args.as_deref() else {
-        return HelperResponse::error("run", "run requires an args array");
-    };
-    if let Err(error) = check_allowlisted(tool) {
-        return HelperResponse::error("run", error);
-    }
-    if let Err(error) = validate_args(args) {
-        return HelperResponse::error("run", error);
-    }
-    let path = match resolve_tool(tool) {
-        Ok(path) => path,
-        Err(error) => return HelperResponse::error("run", error),
-    };
-    execute(&path, args)
-}
-
-fn check_allowlisted(tool: &str) -> Result<(), String> {
-    if !Path::new(tool).is_absolute() {
-        return Err("tool path must be absolute".to_string());
-    }
-    if !ALLOWED_TOOLS.contains(&tool) {
-        return Err("tool path is not in the allowlist".to_string());
-    }
-    Ok(())
-}
-
-fn validate_args(args: &[String]) -> Result<(), String> {
-    if args.len() > MAX_ARGS {
-        return Err(format!("argument count exceeds {MAX_ARGS}"));
-    }
-    let mut total = 0usize;
-    for argument in args {
-        if argument.contains('\0') {
-            return Err("arguments must not contain NUL bytes".to_string());
-        }
-        if argument.len() > MAX_ARG_BYTES {
-            return Err(format!("argument exceeds {MAX_ARG_BYTES} bytes"));
-        }
-        total = total.saturating_add(argument.len());
-    }
-    if total > MAX_REQUEST_BYTES {
-        return Err("arguments exceed the request size limit".to_string());
-    }
-    Ok(())
-}
-
-fn resolve_tool(tool: &str) -> Result<PathBuf, String> {
-    let canonical =
-        std::fs::canonicalize(tool).map_err(|_| format!("tool is not available at {tool}"))?;
-    if !canonical.is_file() {
-        return Err(format!("tool is not a file: {tool}"));
-    }
-    Ok(canonical)
-}
-
-fn execute(path: &Path, args: &[String]) -> HelperResponse {
-    let output = Command::new(path).args(args).stdin(Stdio::null()).output();
-    match output {
-        Ok(output) => {
-            use std::os::unix::process::ExitStatusExt;
-            let exit = output
-                .status
-                .code()
-                .unwrap_or_else(|| output.status.signal().map_or(1, |signal| 128 + signal));
-            HelperResponse::executed(
-                exit,
-                limited_output(&output.stdout),
-                limited_output(&output.stderr),
-            )
-        }
-        Err(error) => HelperResponse::error(
-            "run",
-            format!("failed to execute {}: {error}", path.display()),
-        ),
-    }
-}
-
-fn limited_output(bytes: &[u8]) -> String {
-    let text = String::from_utf8_lossy(bytes);
-    if text.len() > MAX_OUTPUT_BYTES {
-        text.chars().take(MAX_OUTPUT_BYTES).collect()
-    } else {
-        text.into_owned()
     }
 }
 
@@ -273,113 +122,38 @@ fn print_response(response: &HelperResponse) {
 mod tests {
     use super::*;
 
-    fn request(verb: &str, tool: Option<&str>, args: Option<&[&str]>) -> String {
-        let mut value = serde_json::json!({ "verb": verb });
-        if let Some(tool) = tool {
-            value["tool"] = serde_json::Value::String(tool.to_string());
-        }
-        if let Some(args) = args {
-            value["args"] = serde_json::Value::Array(
-                args.iter()
-                    .map(|argument| serde_json::Value::String((*argument).to_string()))
-                    .collect(),
-            );
-        }
-        value.to_string()
+    fn request(verb: &str) -> String {
+        serde_json::json!({ "verb": verb }).to_string()
     }
 
     #[test]
-    fn self_check_reports_the_allowlist() {
-        let response = handle_request(&request("self-check", None, None));
+    fn self_check_reports_the_helper_identity() {
+        let response = handle_request(&request("self-check"));
         assert!(response.ok);
         assert_eq!(response.verb, "self-check");
         assert!(response.version.is_some());
-        assert!(
-            response
-                .allowed_tools
-                .as_ref()
-                .is_some_and(|tools| tools.iter().any(|tool| tool == "/usr/bin/nmap"))
-        );
+        assert_eq!(response.euid, Some(nix::unistd::geteuid().as_raw()));
     }
 
     #[test]
-    fn allowed_tools_are_absolute_paths_in_trusted_locations() {
-        for tool in ALLOWED_TOOLS {
-            let path = Path::new(tool);
-            assert!(path.is_absolute(), "relative allowlist entry: {tool}");
-            assert!(
-                tool.starts_with("/usr/bin/") || tool.starts_with("/usr/local/bin/"),
-                "untrusted allowlist entry: {tool}"
-            );
-        }
-    }
-
-    #[test]
-    fn helper_rejects_tool_paths_outside_the_allowlist() {
-        for tool in [
-            "/tmp/evil",
-            "/usr/bin/../bin/nmap",
-            "/bin/sh",
-            "/usr/local/bin/unknown",
+    fn helper_rejects_generic_execution_verbs() {
+        for payload in [
+            r#"{"verb":"run","tool":"/usr/bin/nmap","args":[]}"#,
+            r#"{"verb":"netns.start"}"#,
+            r#"{"verb":"self-check","tool":"/usr/bin/nmap"}"#,
+            r#"{"verb":"self-check","args":["--help"]}"#,
         ] {
-            let response = handle_request(&request("run", Some(tool), Some(&[])));
-            assert!(!response.ok, "accepted {tool}");
-            assert!(
-                response
-                    .error
-                    .as_deref()
-                    .is_some_and(|error| error.contains("allowlist")),
-                "missing allowlist error for {tool}: {:?}",
-                response.error
-            );
+            let response = handle_request(payload);
+            assert!(!response.ok, "accepted {payload}");
+            assert!(response.error.is_some());
         }
-        let response = handle_request(&request("run", Some("nmap"), Some(&[])));
-        assert!(!response.ok);
-        assert!(
-            response
-                .error
-                .as_deref()
-                .is_some_and(|error| error.contains("absolute"))
-        );
     }
 
     #[test]
-    fn helper_rejects_nul_bytes_and_oversized_arguments() {
-        let response = handle_request(&request("run", Some("/usr/bin/nmap"), Some(&["-sT\0"])));
-        assert!(!response.ok);
-        assert!(
-            response
-                .error
-                .as_deref()
-                .is_some_and(|error| error.contains("NUL"))
-        );
-
-        let oversized = "a".repeat(MAX_ARG_BYTES + 1);
-        let response = handle_request(&request("run", Some("/usr/bin/nmap"), Some(&[&oversized])));
-        assert!(!response.ok);
-        assert!(
-            response
-                .error
-                .as_deref()
-                .is_some_and(|error| error.contains("exceeds"))
-        );
-    }
-
-    #[test]
-    fn helper_rejects_unknown_fields_verbs_and_self_check_arguments() {
+    fn helper_rejects_unknown_fields_and_oversized_requests() {
         let unknown_field = handle_request(r#"{"verb":"self-check","extra":true}"#);
         assert!(!unknown_field.ok);
 
-        let unknown_verb = handle_request(r#"{"verb":"netns.start"}"#);
-        assert!(!unknown_verb.ok);
-
-        let self_check_with_tool =
-            handle_request(r#"{"verb":"self-check","tool":"/usr/bin/nmap"}"#);
-        assert!(!self_check_with_tool.ok);
-    }
-
-    #[test]
-    fn helper_rejects_oversized_requests() {
         let oversized = format!(
             r#"{{"verb":"self-check","args":["{}"]}}"#,
             "a".repeat(MAX_REQUEST_BYTES)

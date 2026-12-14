@@ -61,3 +61,10 @@
 | A lab MSF session escaping the lab target guard | Lab profile test refuses a public IP or host interface; normal MSF has no such guard by design |
 | A user MSF module installed or executed without an explicit action | Install test requires a chosen folder/zip, shows the module path and a warning, and never auto-runs; after install the app does not claim to filter it |
 | A lab session lost after reset | Session-store test keeps the transcript and code; reset deletes target state only, replay gets a new run id |
+| `LC_ALL=C` makes `airodump-ng` sleep for one second | `capture_uses_a_deterministic_scrubbed_environment` asserts `LC_ALL=C.UTF-8`; `scripts/bench.sh` records the per-tool floor |
+| ANSI escape sequences parsed as a version (`"0m"`) | `version_extraction_ignores_ansi_escape_sequences` |
+| A root helper accepts a generic `run` verb for allowlisted tools | `check_helper_no_generic_run` guard; `helper_rejects_generic_execution_verbs` and the helper CLI test |
+| Boot repeats tool probes and adapter scans through `doctor` | `check_single_doctor_source` guard; boot invokes `doctor` once |
+| A single output line grows without bound | `long_output_lines_are_capped_and_marked` caps at 64 KiB and marks truncation |
+| Settings are world-readable or live in a shared directory | `settings_write_uses_private_permissions` and `settings_reject_group_or_world_writable_directories` |
+| The Tauri CSP is disabled or the unused opener plugin returns | `check_csp` guard |

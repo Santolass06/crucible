@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 mod adapters;
@@ -39,7 +40,6 @@ fn app_info() -> AppInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .manage(SettingsStore::open_default())
         .manage(JobRunner::default())
         .invoke_handler(tauri::generate_handler![
@@ -47,8 +47,6 @@ pub fn run() {
             settings::get_settings,
             settings::set_safety_mode,
             settings::accept_terms,
-            tools::list_tools,
-            adapters::list_adapters,
             doctor::doctor,
             runner::run_job,
             runner::cancel_job
@@ -71,5 +69,79 @@ mod tests {
         assert_eq!(info.license, "GPL-3.0");
         assert_eq!(info.terms_version, settings::TERMS_VERSION);
         assert!(!info.terms_version.is_empty());
+    }
+
+    fn median(mut samples: Vec<f64>) -> f64 {
+        samples.sort_by(|left, right| left.total_cmp(right));
+        samples[samples.len() / 2]
+    }
+
+    fn record(samples: &mut Vec<f64>, start: std::time::Instant) {
+        samples.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    #[test]
+    #[ignore = "manual benchmark"]
+    fn bench_backend_commands() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("bench runtime");
+        let store = SettingsStore::open_default();
+
+        let mut settings = Vec::new();
+        for _ in 0..200 {
+            let start = std::time::Instant::now();
+            let loaded = store.get().expect("settings");
+            std::hint::black_box(loaded);
+            record(&mut settings, start);
+        }
+
+        let _ = runtime.block_on(tools::detect_all());
+        let mut tool_samples = Vec::new();
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            let reports = runtime.block_on(tools::detect_all());
+            std::hint::black_box(&reports);
+            record(&mut tool_samples, start);
+        }
+
+        for spec in tools::TOOL_SPECS {
+            let start = std::time::Instant::now();
+            let report = runtime.block_on(tools::detect_tool(spec));
+            println!(
+                "tool {} {:.3} ms installed={} version={:?}",
+                spec.id,
+                start.elapsed().as_secs_f64() * 1000.0,
+                report.installed,
+                report.version
+            );
+        }
+
+        let _ = runtime.block_on(adapters::collect_adapters());
+        let mut adapter_samples = Vec::new();
+        for _ in 0..10 {
+            let start = std::time::Instant::now();
+            let adapters = runtime.block_on(adapters::collect_adapters());
+            std::hint::black_box(&adapters);
+            record(&mut adapter_samples, start);
+        }
+
+        let _ = runtime.block_on(doctor::build_report());
+        let mut doctor_samples = Vec::new();
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            let report = runtime.block_on(doctor::build_report()).expect("doctor");
+            std::hint::black_box(&report);
+            record(&mut doctor_samples, start);
+        }
+
+        println!("settings.get median {:.4} ms", median(settings));
+        println!("tools.detect_all median {:.3} ms", median(tool_samples));
+        println!("adapters.collect median {:.3} ms", median(adapter_samples));
+        println!(
+            "doctor.build_report median {:.3} ms",
+            median(doctor_samples)
+        );
     }
 }

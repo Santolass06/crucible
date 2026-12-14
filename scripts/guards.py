@@ -261,6 +261,60 @@ def check_no_comments(root):
     return errors
 
 
+def check_single_doctor_source(root):
+    errors = []
+    app = root / "src/App.tsx"
+    if app.is_file():
+        text = read(app)
+        for name in ("listTools", "listAdapters"):
+            if name in text:
+                errors.append(
+                    f"src/App.tsx: boot must use doctor as the single readings source, not {name}"
+                )
+    return errors
+
+
+def check_helper_no_generic_run(root):
+    errors = []
+    helper = root / "src-tauri/src/helper.rs"
+    if not helper.is_file():
+        return errors
+    text = read(helper)
+    for token in ("ALLOWED_TOOLS", "Verb::Run"):
+        if token in text:
+            errors.append(
+                f"src-tauri/src/helper.rs: generic root execution is forbidden ({token})"
+            )
+    return errors
+
+
+def check_csp(root):
+    errors = []
+    config = root / "src-tauri/tauri.conf.json"
+    if config.is_file():
+        try:
+            data = json.loads(read(config))
+        except json.JSONDecodeError as exc:
+            errors.append(f"src-tauri/tauri.conf.json: invalid JSON: {exc}")
+            data = {}
+        csp = data.get("app", {}).get("security", {}).get("csp")
+        if not isinstance(csp, str) or "default-src 'self'" not in csp:
+            errors.append("src-tauri/tauri.conf.json: strict CSP is missing")
+    capabilities = root / "src-tauri/capabilities/default.json"
+    if capabilities.is_file():
+        try:
+            data = json.loads(read(capabilities))
+        except json.JSONDecodeError as exc:
+            errors.append(f"src-tauri/capabilities/default.json: invalid JSON: {exc}")
+            data = {}
+        permissions = data.get("permissions", [])
+        if any(str(permission).startswith("opener:") for permission in permissions):
+            errors.append(
+                "src-tauri/capabilities/default.json: opener permission is unused and must stay removed"
+            )
+    return errors
+
+
 def check_features_proof(root):
     path = root / "plan/features.md"
     if not path.is_file():
@@ -289,6 +343,9 @@ CHECKS = (
     check_boundary,
     check_licenses,
     check_no_comments,
+    check_single_doctor_source,
+    check_helper_no_generic_run,
+    check_csp,
     check_features_proof,
     check_pii,
 )

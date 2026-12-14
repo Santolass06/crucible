@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -29,9 +30,9 @@ pub async fn doctor() -> Result<DoctorReport, AppError> {
 }
 
 pub async fn build_report() -> Result<DoctorReport, AppError> {
-    let tools = detect_all().await;
+    let (tools, adapters_result) = tokio::join!(detect_all(), collect_adapters());
     let mut notes = Vec::new();
-    let adapters = match collect_adapters().await {
+    let adapters = match adapters_result {
         Ok(adapters) => adapters,
         Err(error) => {
             notes.push(error.message);
@@ -119,9 +120,16 @@ fn notes_for(
 }
 
 fn helper_present() -> bool {
-    fs::metadata(HELPER_PATH)
-        .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+    fs::symlink_metadata(HELPER_PATH)
+        .map(|metadata| trusted_helper(&metadata))
         .unwrap_or(false)
+}
+
+fn trusted_helper(metadata: &fs::Metadata) -> bool {
+    metadata.is_file()
+        && metadata.permissions().mode() & 0o111 != 0
+        && metadata.permissions().mode() & 0o022 == 0
+        && metadata.uid() == 0
 }
 
 fn stale_netns() -> bool {
@@ -213,5 +221,15 @@ mod tests {
                 .any(|note| note.contains("No adapter reports monitor mode"))
         );
         assert!(notes.iter().all(|note| !note.contains("required tools")));
+    }
+
+    #[test]
+    fn helper_trust_rejects_user_owned_files() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("crucible-helper");
+        std::fs::write(&path, b"helper").expect("write helper");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("set mode");
+        let metadata = std::fs::symlink_metadata(&path).expect("helper metadata");
+        assert!(!trusted_helper(&metadata));
     }
 }

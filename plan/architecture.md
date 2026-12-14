@@ -122,21 +122,24 @@ root, mode 0755. It is invoked as:
 pkexec /usr/lib/crucible/crucible-helper
 ```
 
-with a JSON request on stdin. The helper:
+with a JSON request on stdin. M0 implements only `self-check`. The earlier
+generic `run` verb and its 14-binary allowlist were removed: a root process that
+accepts arbitrary argv for tools such as `nmap --script` or `msfconsole -r` is a
+root code-execution gateway, not a privilege boundary.
+
+Future verbs are added one at a time, with typed fields and a narrow handler:
+`netns.start`, `netns.exec`, `netns.stop`, `netns.recover`, `net.managed`,
+`net.mac`, `system.info`. Each handler:
 
 1. Reads one request, rejects unknown fields and oversized payloads.
-2. Maps `verb` to a narrow handler: `run`, `netns.start`, `netns.exec`,
-   `netns.stop`, `netns.recover`, `net.managed`, `net.mac`, `system.info`.
-3. Canonicalises the tool path and checks it against an allowlist of absolute
-   paths under `/usr/bin` or `/usr/lib/crucible/content`.
-4. Validates the argv array per tool: no NUL, no shell metacharacters where the
-   tool does not need them, target formats, option allowlists.
-5. For normal tools: forks, drops to the invoking UID (`PKEXEC_UID` or
-   `SUDO_UID`), sets only the requested ambient capabilities, and `execve`s the
-   tool. Output files are user-owned.
-6. For root-only actions: performs the action directly, never by shell.
-7. Writes an audit line with UID, verb, tool, and arguments (secrets redacted).
-8. Forwards SIGINT/SIGTERM to the child process group and reaps it.
+2. Performs only the named operation; there is no generic `run`.
+3. If the verb must execute a tool, canonicalises the path, requires a
+   root-owned regular file outside group/world-writable directories, validates a
+   per-tool option policy, drops to the invoking UID (`PKEXEC_UID` or
+   `SUDO_UID`), sets only the requested ambient capabilities, and `execve`s it.
+4. Performs root-only actions directly, never by shell.
+5. Writes an audit line with UID, verb, tool, and arguments (secrets redacted).
+6. Bounds output and forwards SIGINT/SIGTERM to the child process group.
 
 Capabilities: `CAP_NET_RAW`, `CAP_NET_ADMIN`, `CAP_NET_BIND_SERVICE` only.
 `CAP_SYS_ADMIN` is not granted to tools. The helper itself runs as root only

@@ -29,11 +29,6 @@ pub struct Adapter {
     pub internal: bool,
 }
 
-#[tauri::command]
-pub async fn list_adapters() -> Result<Vec<Adapter>, AppError> {
-    collect_adapters().await
-}
-
 pub async fn collect_adapters() -> Result<Vec<Adapter>, AppError> {
     let phy_modes = read_phy_modes().await;
     let default_routes = read_default_routes();

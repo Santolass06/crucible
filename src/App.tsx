@@ -26,8 +26,6 @@ import {
   appInfo as loadAppInfo,
   doctor as loadDoctor,
   getSettings,
-  listAdapters as loadAdapters,
-  listTools as loadTools,
   setSafetyMode,
   type Adapter,
   type AppInfo,
@@ -82,18 +80,17 @@ function App() {
   const [projectName, setProjectName] = useState("Scratch");
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
   const bootedRef = useRef(false);
+  const refreshingRef = useRef(false);
 
   async function hydrate() {
     setBooting(true);
     setBootError("");
     setLoadError("");
     setTermsError("");
-    const [infoResult, settingsResult, toolsResult, doctorResult, adapterResult] = await Promise.allSettled([
+    const [infoResult, settingsResult, doctorResult] = await Promise.allSettled([
       loadAppInfo(),
       getSettings(),
-      loadTools(),
       loadDoctor(),
-      loadAdapters(),
     ]);
 
     if (infoResult.status === "rejected") {
@@ -111,68 +108,37 @@ function App() {
     setSettings(settingsResult.value);
     setTheme(readStoredTheme() ?? settingsResult.value.theme);
 
-    const nextTools =
-      toolsResult.status === "fulfilled"
-        ? toolsResult.value
-        : doctorResult.status === "fulfilled"
-          ? doctorResult.value.tools
-          : [];
-    const nextAdapters =
-      adapterResult.status === "fulfilled"
-        ? adapterResult.value
-        : doctorResult.status === "fulfilled"
-          ? doctorResult.value.adapters
-          : [];
-    setTools(nextTools);
-    setAdapters(nextAdapters);
-    setReport(doctorResult.status === "fulfilled" ? doctorResult.value : null);
-
-    const failures: string[] = [];
-    if (toolsResult.status === "rejected") failures.push(`list_tools: ${describeError(toolsResult.reason)}`);
-    if (doctorResult.status === "rejected") failures.push(`doctor: ${describeError(doctorResult.reason)}`);
-    if (adapterResult.status === "rejected") failures.push(`list_adapters: ${describeError(adapterResult.reason)}`);
-    setLoadError(failures.length > 0 ? failures.join(" · ") : "");
+    if (doctorResult.status === "fulfilled") {
+      setTools(doctorResult.value.tools);
+      setAdapters(doctorResult.value.adapters);
+      setReport(doctorResult.value);
+      setLoadError("");
+    } else {
+      setTools([]);
+      setAdapters([]);
+      setReport(null);
+      setLoadError(`doctor: ${describeError(doctorResult.reason)}`);
+    }
     setBooting(false);
   }
 
   async function refreshReadings() {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     setRefreshing(true);
     setActionError("");
     setLoadError("");
-    const [toolsResult, doctorResult, adapterResult] = await Promise.allSettled([
-      loadTools(),
-      loadDoctor(),
-      loadAdapters(),
-    ]);
-    const failures: string[] = [];
-
-    if (toolsResult.status === "fulfilled") {
-      setTools(toolsResult.value);
-    } else {
-      failures.push(`list_tools: ${describeError(toolsResult.reason)}`);
-    }
-
-    if (doctorResult.status === "fulfilled") {
-      setReport(doctorResult.value);
-      if (doctorResult.value.tools.length > 0) setTools(doctorResult.value.tools);
-      if (adapterResult.status === "rejected" && doctorResult.value.adapters.length > 0) {
-        setAdapters(doctorResult.value.adapters);
-      }
-    } else {
-      failures.push(`doctor: ${describeError(doctorResult.reason)}`);
-    }
-
-    if (adapterResult.status === "fulfilled") {
-      setAdapters(adapterResult.value);
-    } else if (doctorResult.status === "rejected") {
-      failures.push(`list_adapters: ${describeError(adapterResult.reason)}`);
-    }
-
-    setRefreshing(false);
-    if (failures.length > 0) {
-      setActionError(`Doctor refresh was incomplete. ${failures.join(" · ")}`);
-    } else {
+    try {
+      const report = await loadDoctor();
+      setTools(report.tools);
+      setAdapters(report.adapters);
+      setReport(report);
       setNotice("Doctor refreshed. Toolchain, helper, adapters, and disk are current.");
+    } catch (error) {
+      setActionError(`Doctor refresh failed: ${describeError(error)}`);
+    } finally {
+      refreshingRef.current = false;
+      setRefreshing(false);
     }
   }
 

@@ -22,6 +22,16 @@ export default [
     },
   },
   {
+    files: ["public/**/*.js"],
+    languageOptions: {
+      globals: {
+        window: "readonly",
+        document: "readonly",
+        console: "readonly",
+      },
+    },
+  },
+  {
     files: ["src/platform/effects.ts"],
     rules: {
       "no-restricted-syntax": "off",

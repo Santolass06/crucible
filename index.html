@@ -10,16 +10,7 @@
       content="Crucible is a native Linux security workbench for authorized testing and education."
     />
     <title>Crucible</title>
-    <script>
-      try {
-        const storedTheme = window.localStorage.getItem("crucible.theme");
-        if (storedTheme === "dark" || storedTheme === "light") {
-          document.documentElement.dataset.theme = storedTheme;
-        }
-      } catch (error) {
-        console.warn("Theme preference could not be read.", error);
-      }
-    </script>
+    <script src="/theme.js"></script>
   </head>
 
   <body>

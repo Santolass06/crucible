@@ -8,13 +8,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use nix::sys::signal::Signal;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use crate::command::signal_group;
+use crate::command::{sanitize_environment, signal_group};
 use crate::error::AppError;
 use crate::tools;
 
@@ -24,9 +24,14 @@ const DEFAULT_TIMEOUT_MS: u64 = 900_000;
 const MAX_TIMEOUT_MS: u64 = 86_400_000;
 const CANCEL_PATIENCE: Duration = Duration::from_secs(5);
 const MAX_LINE_BYTES: usize = 64 * 1024;
+const MAX_ARGS: usize = 256;
+const MAX_ARG_BYTES: usize = 4096;
+const MAX_TOTAL_ARG_BYTES: usize = 64 * 1024;
+const MAX_CONCURRENT_JOBS: usize = 4;
 const TIMEOUT_EXIT_CODE: i32 = 124;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobSpec {
     pub tool: String,
     #[serde(default)]
@@ -46,10 +51,29 @@ impl JobSpec {
         if tools::find_tool(&self.tool).is_none() {
             return Err(AppError::invalid(format!("unknown tool: {}", self.tool)));
         }
-        if self.args.iter().any(|argument| argument.contains('\0')) {
-            return Err(AppError::invalid(
-                "job arguments must not contain NUL bytes",
-            ));
+        if self.args.len() > MAX_ARGS {
+            return Err(AppError::invalid(format!(
+                "job argument count exceeds {MAX_ARGS}"
+            )));
+        }
+        let mut total = 0usize;
+        for argument in &self.args {
+            if argument.contains('\0') {
+                return Err(AppError::invalid(
+                    "job arguments must not contain NUL bytes",
+                ));
+            }
+            if argument.len() > MAX_ARG_BYTES {
+                return Err(AppError::invalid(format!(
+                    "job argument exceeds {MAX_ARG_BYTES} bytes"
+                )));
+            }
+            total = total.saturating_add(argument.len());
+        }
+        if total > MAX_TOTAL_ARG_BYTES {
+            return Err(AppError::invalid(format!(
+                "job arguments exceed {MAX_TOTAL_ARG_BYTES} bytes"
+            )));
         }
         if let Some(cwd) = &self.cwd {
             if !cwd.is_absolute() {
@@ -160,9 +184,18 @@ struct JobControl {
     finished: watch::Sender<bool>,
 }
 
-#[derive(Default)]
 pub struct JobRunner {
     jobs: Arc<Mutex<HashMap<String, JobControl>>>,
+    permits: Arc<Semaphore>,
+}
+
+impl Default for JobRunner {
+    fn default() -> Self {
+        Self {
+            jobs: Arc::new(Mutex::new(HashMap::new())),
+            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_JOBS)),
+        }
+    }
 }
 
 impl JobRunner {
@@ -183,6 +216,11 @@ impl JobRunner {
         spec: &JobSpec,
         sink: Arc<dyn JobEventSink>,
     ) -> Result<(), AppError> {
+        let permit = self.permits.clone().try_acquire_owned().map_err(|_| {
+            AppError::new(format!(
+                "at most {MAX_CONCURRENT_JOBS} jobs can run at the same time"
+            ))
+        })?;
         let mut command = Command::new(binary);
         command
             .args(&spec.args)
@@ -191,7 +229,11 @@ impl JobRunner {
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .process_group(0);
+        sanitize_environment(&mut command);
         if let Some(cwd) = &spec.cwd {
+            let cwd = std::fs::canonicalize(cwd).map_err(|error| {
+                AppError::invalid(format!("job cwd could not be resolved: {error}"))
+            })?;
             command.current_dir(cwd);
         }
         let mut child = command.spawn().map_err(|error| {
@@ -222,6 +264,7 @@ impl JobRunner {
         let owned_job_id = job_id.to_string();
         let timeout_ms = spec.timeout_ms;
         tokio::spawn(async move {
+            let _permit = permit;
             let waited = timeout(Duration::from_millis(timeout_ms), child.wait()).await;
             let (code, timed_out, wait_error) = match waited {
                 Ok(Ok(status)) => (exit_code(status), false, None),
@@ -260,33 +303,25 @@ impl JobRunner {
     }
 }
 
-async fn stream_lines<R>(reader: R, stream: JobStream, kind: JobEventKind)
+async fn stream_lines<R>(mut reader: R, stream: JobStream, kind: JobEventKind)
 where
     R: AsyncRead + Unpin,
 {
-    let mut reader = BufReader::new(reader);
-    let mut buffer = Vec::new();
+    let mut line = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 8192];
+    let mut truncated = false;
     loop {
-        buffer.clear();
-        match reader.read_until(b'\n', &mut buffer).await {
+        match reader.read(&mut chunk).await {
             Ok(0) => break,
-            Ok(_) => {
-                while buffer
-                    .last()
-                    .is_some_and(|byte| *byte == b'\n' || *byte == b'\r')
-                {
-                    buffer.pop();
-                }
-                let limit = buffer.len().min(MAX_LINE_BYTES);
-                let text = String::from_utf8_lossy(&buffer[..limit]).into_owned();
-                match kind {
-                    JobEventKind::Stdout => {
-                        stream.emit(JobEventKind::Stdout, Some(text), None, None);
+            Ok(read) => {
+                for byte in &chunk[..read] {
+                    if *byte == b'\n' {
+                        emit_line(&stream, kind, &mut line, &mut truncated);
+                    } else if line.len() < MAX_LINE_BYTES {
+                        line.push(*byte);
+                    } else {
+                        truncated = true;
                     }
-                    JobEventKind::Stderr => {
-                        stream.emit(JobEventKind::Stderr, None, Some(text), None);
-                    }
-                    JobEventKind::Started | JobEventKind::Exit => {}
                 }
             }
             Err(error) => {
@@ -300,6 +335,32 @@ where
             }
         }
     }
+    if !line.is_empty() || truncated {
+        emit_line(&stream, kind, &mut line, &mut truncated);
+    }
+}
+
+fn emit_line(stream: &JobStream, kind: JobEventKind, line: &mut Vec<u8>, truncated: &mut bool) {
+    while line.last().is_some_and(|byte| *byte == b'\r') {
+        line.pop();
+    }
+    let text = String::from_utf8_lossy(line).into_owned();
+    let text = if *truncated {
+        format!("{text} [truncated]")
+    } else {
+        text
+    };
+    match kind {
+        JobEventKind::Stdout => {
+            stream.emit(JobEventKind::Stdout, Some(text), None, None);
+        }
+        JobEventKind::Stderr => {
+            stream.emit(JobEventKind::Stderr, None, Some(text), None);
+        }
+        JobEventKind::Started | JobEventKind::Exit => {}
+    }
+    line.clear();
+    *truncated = false;
 }
 
 async fn finish_reader(handle: Option<JoinHandle<()>>) {
@@ -434,6 +495,14 @@ mod tests {
         nul_argument.args.push("a\0b".to_string());
         assert!(nul_argument.validate().is_err());
 
+        let mut too_many = spec("nmap", 1000);
+        too_many.args = vec!["a".to_string(); MAX_ARGS + 1];
+        assert!(too_many.validate().is_err());
+
+        let mut oversized = spec("nmap", 1000);
+        oversized.args = vec!["a".repeat(MAX_ARG_BYTES + 1)];
+        assert!(oversized.validate().is_err());
+
         let mut zero_timeout = spec("nmap", 0);
         assert!(zero_timeout.validate().is_err());
         zero_timeout.timeout_ms = MAX_TIMEOUT_MS + 1;
@@ -500,5 +569,62 @@ mod tests {
         let last = events.last().expect("exit event");
         assert_eq!(last.event, JobEventKind::Exit);
         assert_ne!(last.exit, Some(0));
+    }
+
+    #[tokio::test]
+    async fn long_output_lines_are_capped_and_marked() {
+        let runner = JobRunner::default();
+        let sink = Arc::new(RecordingSink::default());
+        let binary = which::which("python3").expect("python3 binary");
+        let mut job = spec("python3", 10_000);
+        job.args = vec![
+            "-c".to_string(),
+            "import sys; sys.stdout.write('x' * 200000)".to_string(),
+        ];
+
+        runner
+            .spawn("job-long-line", &binary, &job, sink.clone())
+            .expect("spawn job");
+        await_finish(&runner, "job-long-line").await;
+
+        let events = sink.events();
+        let line = events
+            .iter()
+            .find(|event| event.event == JobEventKind::Stdout)
+            .and_then(|event| event.stdout.as_deref())
+            .expect("stdout line");
+        assert!(
+            line.len() <= MAX_LINE_BYTES + 16,
+            "line was {} bytes",
+            line.len()
+        );
+        assert!(line.ends_with("[truncated]"));
+    }
+
+    #[tokio::test]
+    async fn runner_rejects_more_than_the_concurrency_limit() {
+        let runner = JobRunner::default();
+        let sink = Arc::new(RecordingSink::default());
+        let binary = which::which("sleep").expect("sleep binary");
+        let mut job = spec("sleep", 30_000);
+        job.args = vec!["30".to_string()];
+
+        for index in 0..MAX_CONCURRENT_JOBS {
+            runner
+                .spawn(&format!("job-cap-{index}"), &binary, &job, sink.clone())
+                .expect("spawn within the limit");
+        }
+        assert!(
+            runner
+                .spawn("job-cap-over", &binary, &job, sink.clone())
+                .is_err()
+        );
+
+        for index in 0..MAX_CONCURRENT_JOBS {
+            let control = runner
+                .control(&format!("job-cap-{index}"))
+                .expect("job control");
+            cancel_control(&control).await.expect("cancel job");
+        }
     }
 }

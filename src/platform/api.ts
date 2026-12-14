@@ -129,16 +129,6 @@ export async function acceptTerms(version: string): Promise<void> {
   await invoke("accept_terms", { version });
 }
 
-export async function listTools(): Promise<ToolReport[]> {
-  if (!isTauri()) return cloneTools(DEMO_TOOLS);
-  return invoke<ToolReport[]>("list_tools");
-}
-
-export async function listAdapters(): Promise<Adapter[]> {
-  if (!isTauri()) return cloneAdapters(DEMO_ADAPTERS);
-  return invoke<Adapter[]>("list_adapters");
-}
-
 export async function doctor(): Promise<DoctorReport> {
   if (!isTauri()) {
     return {

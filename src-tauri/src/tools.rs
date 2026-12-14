@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -8,7 +10,7 @@ use tokio::task::JoinSet;
 use crate::command::capture_argv;
 use crate::error::AppError;
 
-const VERSION_PATIENCE: Duration = Duration::from_secs(5);
+const VERSION_PATIENCE: Duration = Duration::from_millis(1500);
 const VERSION_OUTPUT_LIMIT: usize = 64 * 1024;
 
 #[derive(Debug, Clone)]
@@ -121,8 +123,28 @@ pub fn find_tool(id: &str) -> Option<&'static ToolSpec> {
 
 pub fn resolve_binary(id: &str) -> Result<PathBuf, AppError> {
     let spec = find_tool(id).ok_or_else(|| AppError::invalid(format!("unknown tool: {id}")))?;
-    which::which(spec.binary)
-        .map_err(|_| AppError::new(format!("{} is not installed or not on PATH", spec.binary)))
+    locate_binary(spec.binary)
+        .ok_or_else(|| AppError::new(format!("{} is not installed or not trusted", spec.binary)))
+}
+
+pub fn locate_binary(binary: &str) -> Option<PathBuf> {
+    let candidate = which::which(binary).ok()?;
+    let canonical = std::fs::canonicalize(candidate).ok()?;
+    trusted_binary(&canonical).then_some(canonical)
+}
+
+pub(crate) fn trusted_binary(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+        return false;
+    }
+    if metadata.permissions().mode() & 0o022 != 0 {
+        return false;
+    }
+    let effective = nix::unistd::geteuid().as_raw();
+    metadata.uid() == 0 || metadata.uid() == effective
 }
 
 pub fn validate_specs(specs: &[ToolSpec]) -> Result<(), String> {
@@ -172,8 +194,8 @@ pub async fn detect_all() -> Vec<ToolReport> {
     reports.into_iter().flatten().collect()
 }
 
-async fn detect_tool(spec: &'static ToolSpec) -> ToolReport {
-    let binary = which::which(spec.binary).ok();
+pub(crate) async fn detect_tool(spec: &'static ToolSpec) -> ToolReport {
+    let binary = locate_binary(spec.binary);
     let (installed, binary_path, version) = match binary {
         Some(path) => {
             let version = read_version(&path, spec.version_args).await;
@@ -201,7 +223,8 @@ async fn read_version(binary: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn extract_version(output: &str) -> Option<String> {
-    let lines: Vec<&str> = output
+    let cleaned = strip_ansi(output);
+    let lines: Vec<&str> = cleaned
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -214,6 +237,26 @@ fn extract_version(output: &str) -> Option<String> {
         }
     }
     lines.iter().find_map(|line| version_token(line))
+}
+
+fn strip_ansi(output: &str) -> String {
+    let mut cleaned = String::with_capacity(output.len());
+    let mut characters = output.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character != '\u{1b}' {
+            cleaned.push(character);
+            continue;
+        }
+        if characters.peek() == Some(&'[') {
+            characters.next();
+            for next in characters.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+        }
+    }
+    cleaned
 }
 
 fn version_token(line: &str) -> Option<String> {
@@ -229,11 +272,6 @@ fn version_token(line: &str) -> Option<String> {
         .take(64)
         .collect();
     if token.is_empty() { None } else { Some(token) }
-}
-
-#[tauri::command]
-pub async fn list_tools() -> Vec<ToolReport> {
-    detect_all().await
 }
 
 #[cfg(test)]
@@ -290,5 +328,24 @@ mod tests {
         );
         assert_eq!(extract_version("7.1.2\n"), Some("7.1.2".to_string()));
         assert_eq!(extract_version("no numeric version here"), None);
+    }
+
+    #[test]
+    fn version_extraction_ignores_ansi_escape_sequences() {
+        let output = "\u{1b}[0m\n  Airodump-ng 1.7  - (C) 2006-2022 Thomas d'Otreppe\n";
+        assert_eq!(extract_version(output), Some("1.7".to_string()));
+        assert_eq!(strip_ansi("\u{1b}[31mred\u{1b}[0m"), "red");
+    }
+
+    #[test]
+    fn trusted_binary_rejects_group_or_world_writable_files() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("tool");
+        std::fs::write(&path, b"#!/bin/sh\n").expect("write tool");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("set mode");
+        assert!(trusted_binary(&path));
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o775)).expect("set mode");
+        assert!(!trusted_binary(&path));
     }
 }
