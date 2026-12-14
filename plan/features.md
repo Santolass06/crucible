@@ -9,7 +9,10 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Feature | User path | Proof | Status |
 |---|---|---|---|
 | First-run setup | Launch → Setup | Fresh profile reaches Dashboard; doctor output matches fixtures | planned |
-| Toolchain manager | Toolchain | Missing/installed/outdated states against a fake PATH; install command shown | planned |
+| Toolchain manager | Toolchain | Manifest versions, missing/outdated, install command and source | planned |
+| Doctor | Toolchain → Doctor | Tools, adapter capabilities, helper/polkit, BLE, OpenCL, disk, namespaces, remediation | planned |
+| App update | Settings → About | Signed release check, changelog, checksum; user confirms; no silent install | planned |
+| Uninstall / cleanup | Settings → Data | Default keeps user data; explicit “delete everything” removes projects/evidence/labs/cache/config; system tools only if marked | planned |
 | Doctor | Toolchain → Doctor | Adapter, caps, polkit, OpenCL, BLE, disk checks with fixture results | planned |
 | Dashboard | Drawer → Dashboard | Renders counts and statuses from a fake backend | planned |
 | Projects | Drawer → Projects | Create/select project, scope, targets, runs, evidence, lab sessions, reports; Scratch default | planned |

@@ -17,9 +17,30 @@ Participants: owner, agent
   capabilities; optional scoped sudoers NOPASSWD rule for the helper only. No
   root daemon.
 
+- Tool install: official repos via explicit `pacman` list; static binaries with
+  SHA-256 and pinned version; AUR only after a visible confirmation in a
+  terminal; pipx/venv for Python; no silent install.
+
+- Tool versions: `tools.json` manifest with exact version, binary, package,
+  source and SHA-256; Doctor compares installed vs expected; unknown/outdated is
+  visible; no silent upgrade; static binaries pinned; AUR manual.
+
+- Doctor: reusable health check for tools/versions, adapter capabilities,
+  permissions/helper/polkit/sudo, BLE, OpenCL, disk, stale namespaces and config;
+  shows remediation, runs on demand, never changes state without an action.
+
+- Uninstall default: app and helper are removed; user data stays. An explicit
+  “delete everything” choice can remove projects, evidence, labs, cache, config
+  and tool metadata. System tools are removed only if the user marks them.
+  Nothing is deleted silently.
+
+- App updates: signed GitHub Releases + Arch package; app checks version,
+  shows changelog/checksum/signature; user confirms; `pacman` installs. No
+  silent auto-update.
+
 ## Open
 
-- Q2: How are tools installed and updated (pacman, static, AUR, pipx)?
+None. Topic 11 is closed.
 - Q3: How are tool versions pinned and verified?
 - Q4: What is the doctor/health model?
 - Q5: What is the uninstall/cleanup model?
