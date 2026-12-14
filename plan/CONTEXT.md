@@ -23,7 +23,8 @@ with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-link-loss.png`, reports
 `docs/proof/sprint-06-audit-report.md` and
 `docs/proof/sprint-06-retest-report.md`, and the earlier thin-slice proof in
-`plan/sprint-05.md`. The current 100x/zero-bug impossibility proof for product,
+`plan/sprint-05.md`. CI run 49378818239 is green on the code/proof commit `679544f`. The current
+100x/zero-bug impossibility proof for product,
 Doctor and tests is at the end of `plan/limits.md` (after the M2.5 thin slice;
 not rerun for this sprint).
 Mutation testing was attempted with `cargo mutants --in-place` on the diff;

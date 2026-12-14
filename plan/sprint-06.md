@@ -1,6 +1,6 @@
 # Sprint 06 — M2.5 Home Network Audit completion
 
-Status: done (gate-green; CI pending final push)
+Status: done (gate-green; CI 49378818239 green on 679544f)
 Mode: gate-driven; backend and content first, UI last
 
 ## Goal
