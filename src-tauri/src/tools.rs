@@ -1,8 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use tokio::task::JoinSet;
@@ -12,6 +13,71 @@ use crate::error::AppError;
 
 const VERSION_PATIENCE: Duration = Duration::from_millis(1500);
 const VERSION_OUTPUT_LIMIT: usize = 64 * 1024;
+const VERSION_CACHE_TTL: Duration = Duration::from_secs(300);
+
+struct CachedVersion {
+    path: PathBuf,
+    modified: SystemTime,
+    length: u64,
+    inode: u64,
+    version: Option<String>,
+    checked: Instant,
+}
+
+fn version_cache() -> &'static Mutex<HashMap<&'static str, CachedVersion>> {
+    static CACHE: OnceLock<Mutex<HashMap<&'static str, CachedVersion>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn metadata_key(path: &Path) -> Option<(SystemTime, u64, u64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len(), metadata.ino()))
+}
+
+fn cached_version(spec: &'static ToolSpec, path: &Path) -> Option<Option<String>> {
+    let (modified, length, inode) = metadata_key(path)?;
+    let cache = version_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = cache.get(spec.id)?;
+    if entry.path != path
+        || entry.modified != modified
+        || entry.length != length
+        || entry.inode != inode
+        || entry.checked.elapsed() >= VERSION_CACHE_TTL
+    {
+        return None;
+    }
+    Some(entry.version.clone())
+}
+
+fn store_version(spec: &'static ToolSpec, path: &Path, version: Option<String>) {
+    let Some((modified, length, inode)) = metadata_key(path) else {
+        return;
+    };
+    version_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(
+            spec.id,
+            CachedVersion {
+                path: path.to_path_buf(),
+                modified,
+                length,
+                inode,
+                version,
+                checked: Instant::now(),
+            },
+        );
+}
+
+#[cfg(test)]
+pub(crate) fn clear_version_cache() {
+    version_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clear();
+}
 
 #[derive(Debug, Clone)]
 pub struct ToolSpec {
@@ -198,7 +264,14 @@ pub(crate) async fn detect_tool(spec: &'static ToolSpec) -> ToolReport {
     let binary = locate_binary(spec.binary);
     let (installed, binary_path, version) = match binary {
         Some(path) => {
-            let version = read_version(&path, spec.version_args).await;
+            let version = match cached_version(spec, &path) {
+                Some(version) => version,
+                None => {
+                    let version = read_version(&path, spec.version_args).await;
+                    store_version(spec, &path, version.clone());
+                    version
+                }
+            };
             (true, path.display().to_string(), version)
         }
         None => (false, spec.binary.to_string(), None),
@@ -347,5 +420,29 @@ mod tests {
 
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o775)).expect("set mode");
         assert!(!trusted_binary(&path));
+    }
+
+    static CACHE_SPEC: ToolSpec = ToolSpec {
+        id: "cache-test",
+        binary: "cache-test",
+        version_args: &["--version"],
+        required: false,
+    };
+
+    #[test]
+    fn version_cache_hits_and_invalidates_on_file_change() {
+        clear_version_cache();
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("cache-tool");
+        std::fs::write(&path, b"one").expect("write tool");
+        store_version(&CACHE_SPEC, &path, Some("1.0".to_string()));
+        assert_eq!(
+            cached_version(&CACHE_SPEC, &path),
+            Some(Some("1.0".to_string()))
+        );
+
+        std::fs::write(&path, b"two-two").expect("rewrite tool");
+        assert_eq!(cached_version(&CACHE_SPEC, &path), None);
+        clear_version_cache();
     }
 }

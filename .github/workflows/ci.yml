@@ -24,19 +24,5 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Lint frontend
-        run: npm run lint
-
-      - name: Test frontend
-        run: npm test -- --run
-
-      - name: Build frontend
-        run: npm run build
-
-      - name: Test Rust
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      - name: Guards
-        run: |
-          python3 scripts/guards.py --self-test
-          python3 scripts/guards.py
+      - name: Run gate
+        run: scripts/test.sh

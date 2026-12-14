@@ -224,12 +224,17 @@ mod tests {
     }
 
     #[test]
-    fn helper_trust_rejects_user_owned_files() {
+    fn helper_trust_rejects_group_or_world_writable_files() {
         let directory = tempfile::tempdir().expect("temp dir");
         let path = directory.path().join("crucible-helper");
         std::fs::write(&path, b"helper").expect("write helper");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("set mode");
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o775)).expect("set mode");
         let metadata = std::fs::symlink_metadata(&path).expect("helper metadata");
         assert!(!trusted_helper(&metadata));
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("set mode");
+        let metadata = std::fs::symlink_metadata(&path).expect("helper metadata");
+        assert_eq!(trusted_helper(&metadata), metadata.uid() == 0);
     }
 }

@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nix::sys::signal::{Signal, killpg};
+use nix::sys::signal::{Signal, kill as signal_pid, killpg};
 use nix::unistd::Pid;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
@@ -35,6 +35,14 @@ pub fn signal_group(pid: u32, signal: Signal) -> Result<(), AppError> {
         Err(error) => Err(AppError::new(format!(
             "failed to signal process group: {error}"
         ))),
+    }
+}
+
+pub fn signal_process(pid: u32, signal: Signal) -> Result<(), AppError> {
+    let raw = i32::try_from(pid).map_err(|_| AppError::new("process id is out of range"))?;
+    match signal_pid(Pid::from_raw(raw), signal) {
+        Ok(()) | Err(nix::errno::Errno::ESRCH) => Ok(()),
+        Err(error) => Err(AppError::new(format!("failed to signal process: {error}"))),
     }
 }
 
@@ -85,6 +93,7 @@ where
             binary.display()
         ))),
         Err(_) => {
+            let _ = signal_process(pid, Signal::SIGKILL);
             let _ = signal_group(pid, Signal::SIGKILL);
             let _ = child.wait().await;
             Err(AppError::new(format!(

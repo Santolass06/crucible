@@ -26,7 +26,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | About/licenses | Drawer → About | Renders upstream commit, GPL-3.0, third-party notices | planned |
 | Terms gate | First run | Blocks until `terms_accepted_version` matches `TERMS.md`; tested | done |
 | Quality gate | `scripts/test.sh` | Guards, ESLint, Vitest, build, Rust fmt/clippy/test, Lean | done |
-| Performance budgets | `scripts/bench.sh` | Doctor 11.5-13.4 ms, tool detection 10.8-11.4 ms, startup 347-629 ms; floor documented in `plan/limits.md` | done |
+| Performance budgets | `scripts/bench.sh` | Doctor 11.5-13.4 ms cold / 1.3 ms warm, tool detection 10.8-11.9 ms cold / 0.07 ms warm, fast loop 1.3-1.8 s, gate 4.2 s, startup 347-629 ms; floor documented in `plan/limits.md` | done |
 | Security invariants | Gate | No generic root runner, strict CSP, no opener, scrubbed env, bounded argv/output/jobs, private settings, no `unsafe` | done |
 | Lean models | `scripts/models.sh` | Safety visibility model + theorems; differential follow-up | done |
 | Mutation gate | Sprint gate | Script exists; Tauri scratch build makes mutants unviable; follow-up | building |

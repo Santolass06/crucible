@@ -14,7 +14,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use crate::command::{sanitize_environment, signal_group};
+use crate::command::{sanitize_environment, signal_group, signal_process};
 use crate::error::AppError;
 use crate::tools;
 
@@ -270,6 +270,7 @@ impl JobRunner {
                 Ok(Ok(status)) => (exit_code(status), false, None),
                 Ok(Err(error)) => (1, false, Some(error.to_string())),
                 Err(_) => {
+                    let _ = signal_process(pid, Signal::SIGKILL);
                     let _ = signal_group(pid, Signal::SIGKILL);
                     let _ = child.wait().await;
                     (TIMEOUT_EXIT_CODE, true, None)
@@ -394,10 +395,12 @@ async fn cancel_control(control: &JobControl) -> Result<(), AppError> {
     if *finished.borrow() {
         return Ok(());
     }
+    signal_process(control.pgid, Signal::SIGINT)?;
     signal_group(control.pgid, Signal::SIGINT)?;
     if wait_finished(&mut finished).await {
         return Ok(());
     }
+    signal_process(control.pgid, Signal::SIGKILL)?;
     signal_group(control.pgid, Signal::SIGKILL)?;
     if wait_finished(&mut finished).await {
         Ok(())

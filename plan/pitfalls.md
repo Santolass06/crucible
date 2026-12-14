@@ -68,3 +68,4 @@
 | A single output line grows without bound | `long_output_lines_are_capped_and_marked` caps at 64 KiB and marks truncation |
 | Settings are world-readable or live in a shared directory | `settings_write_uses_private_permissions` and `settings_reject_group_or_world_writable_directories` |
 | The Tauri CSP is disabled or the unused opener plugin returns | `check_csp` guard |
+| A background shell job makes tests ignore SIGINT and wait for SIGKILL | `check_test_signal` guard requires `env --default-signal=INT` in both test scripts |

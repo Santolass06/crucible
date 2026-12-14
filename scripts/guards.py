@@ -288,6 +288,23 @@ def check_helper_no_generic_run(root):
     return errors
 
 
+def check_test_signal(root):
+    errors = []
+    for name in ("scripts/test.sh", "scripts/test-fast.sh"):
+        path = root / name
+        if path.is_file() and "--default-signal=INT" not in read(path):
+            errors.append(f"{name}: tests must run with SIGINT default")
+    return errors
+
+
+def check_ci_gate(root):
+    errors = []
+    path = root / ".github/workflows/ci.yml"
+    if path.is_file() and "scripts/test.sh" not in read(path):
+        errors.append(".github/workflows/ci.yml: CI must run scripts/test.sh")
+    return errors
+
+
 def check_csp(root):
     errors = []
     config = root / "src-tauri/tauri.conf.json"
@@ -345,6 +362,8 @@ CHECKS = (
     check_no_comments,
     check_single_doctor_source,
     check_helper_no_generic_run,
+    check_test_signal,
+    check_ci_gate,
     check_csp,
     check_features_proof,
     check_pii,

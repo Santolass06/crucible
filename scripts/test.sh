@@ -10,14 +10,60 @@ if [ ! -d node_modules ]; then
   exit 1
 fi
 
-npm run lint
-npm test -- --run
-npm run build
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
 
-cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
+run() {
+  local name="$1"
+  shift
+  local status=0
+  "$@" >"$tmp/$name.log" 2>&1 || status=$?
+  printf '%s\n' "$status" >"$tmp/$name.status"
+  return "$status"
+}
 
-scripts/models.sh
+frontend() {
+  local status=0
+  npm run lint >"$tmp/frontend-lint.log" 2>&1 &
+  local lint=$!
+  npm test -- --run >"$tmp/frontend-test.log" 2>&1 &
+  local test=$!
+  wait "$lint" || status=1
+  wait "$test" || status=1
+  npm run build >"$tmp/frontend-build.log" 2>&1 || status=1
+  cat "$tmp"/frontend-lint.log "$tmp"/frontend-test.log "$tmp"/frontend-build.log >"$tmp/frontend.log" 2>/dev/null || true
+  return "$status"
+}
 
+rust() {
+  cargo fmt --manifest-path src-tauri/Cargo.toml -- --check &&
+    cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings &&
+    env --default-signal=INT cargo test --manifest-path src-tauri/Cargo.toml
+}
+
+run frontend frontend &
+frontend_pid=$!
+run models scripts/models.sh &
+models_pid=$!
+
+run rust rust || true
+
+failed=0
+wait "$frontend_pid" || failed=1
+wait "$models_pid" || failed=1
+
+for name in frontend rust models; do
+  status="$(cat "$tmp/$name.status" 2>/dev/null || printf '1')"
+  if [ "$status" != "0" ]; then
+    printf '%s\n' "--- $name failed ---"
+    cat "$tmp/$name.log"
+    failed=1
+  else
+    printf '%s\n' "$name: ok"
+  fi
+done
+
+if [ "$failed" -ne 0 ]; then
+  exit 1
+fi
 printf '%s\n' "all checks passed"

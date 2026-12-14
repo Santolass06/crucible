@@ -97,15 +97,7 @@ mod tests {
             record(&mut settings, start);
         }
 
-        let _ = runtime.block_on(tools::detect_all());
-        let mut tool_samples = Vec::new();
-        for _ in 0..5 {
-            let start = std::time::Instant::now();
-            let reports = runtime.block_on(tools::detect_all());
-            std::hint::black_box(&reports);
-            record(&mut tool_samples, start);
-        }
-
+        tools::clear_version_cache();
         for spec in tools::TOOL_SPECS {
             let start = std::time::Instant::now();
             let report = runtime.block_on(tools::detect_tool(spec));
@@ -118,6 +110,19 @@ mod tests {
             );
         }
 
+        tools::clear_version_cache();
+        let start = std::time::Instant::now();
+        let cold_tools = runtime.block_on(tools::detect_all());
+        let cold_tools_ms = start.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(&cold_tools);
+        let mut tool_samples = Vec::new();
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            let reports = runtime.block_on(tools::detect_all());
+            std::hint::black_box(&reports);
+            record(&mut tool_samples, start);
+        }
+
         let _ = runtime.block_on(adapters::collect_adapters());
         let mut adapter_samples = Vec::new();
         for _ in 0..10 {
@@ -127,7 +132,11 @@ mod tests {
             record(&mut adapter_samples, start);
         }
 
-        let _ = runtime.block_on(doctor::build_report());
+        tools::clear_version_cache();
+        let start = std::time::Instant::now();
+        let cold_doctor = runtime.block_on(doctor::build_report()).expect("doctor");
+        let cold_doctor_ms = start.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(&cold_doctor);
         let mut doctor_samples = Vec::new();
         for _ in 0..5 {
             let start = std::time::Instant::now();
@@ -137,10 +146,15 @@ mod tests {
         }
 
         println!("settings.get median {:.4} ms", median(settings));
-        println!("tools.detect_all median {:.3} ms", median(tool_samples));
-        println!("adapters.collect median {:.3} ms", median(adapter_samples));
+        println!("tools.detect_all cold {:.3} ms", cold_tools_ms);
         println!(
-            "doctor.build_report median {:.3} ms",
+            "tools.detect_all warm median {:.3} ms",
+            median(tool_samples)
+        );
+        println!("adapters.collect median {:.3} ms", median(adapter_samples));
+        println!("doctor.build_report cold {:.3} ms", cold_doctor_ms);
+        println!(
+            "doctor.build_report warm median {:.3} ms",
             median(doctor_samples)
         );
     }

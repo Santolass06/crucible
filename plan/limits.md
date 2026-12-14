@@ -30,6 +30,36 @@ boot performed seven duplicate external process launches. The UI now invokes
 `doctor` once; the duplicate commands were removed. The remaining Doctor floor
 is the slowest installed version probe, `bettercap`, at 10.1-14.5 ms.
 
+### Warm path
+
+The first call must still spawn the version probes. Later calls hit a version
+cache keyed by the binary path, inode, size and modification time, with a
+five-minute TTL. A changed binary invalidates its entry.
+
+| Warm path | Old cold | New warm | Change |
+|---|---:|---:|---:|
+| `tools.detect_all` | 1001.799 ms | 0.071 ms | about 14,000x |
+| `doctor.build_report` | 1030.949 ms | 1.288 ms | about 800x |
+
+The cache is in-memory, so the first launch after a reboot is still cold. The
+cold numbers above are the honest boot numbers; the warm numbers are what a
+refresh or a second run costs.
+
+### Test throughput
+
+The fast loop (`scripts/test-fast.sh`) went from 20.4 s to 1.3-1.8 s. The full
+gate (`scripts/test.sh`) is about 4.2 s warm. The 20 s was not test execution:
+`cargo test` was launched as a background shell job, so SIGINT was ignored in
+the test process and the cancellation tests waited four times for the 5 s
+SIGINT patience before SIGKILL. Running the tests with a default SIGINT
+disposition removed the artifact. The Rust tests themselves run in about
+0.03 s; Vitest in about 0.7 s. Build, type-check, lint and clippy dominate.
+
+A 100x test-runtime number is not meaningful: the tests already execute in
+milliseconds, and 100x wall-clock on the gate would require compiling and
+type-checking 100x faster. The achievable win is the fast inner loop above and
+parallel frontend/Lean work around the Rust gate.
+
 ## Claim 1: a 100x total speedup is impossible
 
 Amdahl's law gives the ceiling:
@@ -143,7 +173,7 @@ guarantee.
 
 ## What is guaranteed instead
 
-- Doctor budget: 50 ms on the reference host (measured 11.5-13.4 ms).
+- Doctor budget: 50 ms cold (measured 11.5-13.4 ms) and 5 ms warm (measured 1.3 ms).
 - Startup budget: first content under 700 ms (measured 347-629 ms depending on
   instrumentation).
 - No unbounded child output: 64 KiB per captured stream, 64 KiB per runner line,

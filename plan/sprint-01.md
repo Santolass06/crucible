@@ -101,11 +101,14 @@ export function visibleModes(current: SafetyMode): SafetyMode[];
 ## Proof log
 
 - Frontend: 5 Safety Mode tests.
-- Rust: 36 unit + 2 helper integration tests.
+- Rust: 37 unit + 2 helper integration tests.
 - `scripts/test.sh`: all checks passed.
-- `scripts/bench.sh`: Doctor 1030.9 ms -> 11.5-13.4 ms (77-89x); tool detection
-  1001.8 ms -> 10.8-11.4 ms (88-93x); `airodump-ng` probe 1001.5 ms -> 0.8 ms
-  and version corrected from `"0m"` to `1.7`.
+- `scripts/bench.sh`: Doctor 1030.9 ms -> 11.5-13.4 ms cold (77-89x) and
+  1.3 ms warm (about 800x); tool detection 1001.8 ms -> 10.8-11.9 ms cold
+  (88-93x) and 0.07 ms warm (about 14,000x); `airodump-ng` probe 1001.5 ms ->
+  0.8 ms and version corrected from `"0m"` to `1.7`.
+- `scripts/test-fast.sh`: 20.4 s -> 1.3-1.8 s; `scripts/test.sh` about 4.2 s.
+  The 20 s was a background-SIGINT test artifact, not product time.
 - Production Tauri window (embedded assets, strict CSP): window mapped in
   140-158 ms; first painted frame in 612-629 ms with the capture loop, 347-497
   ms with the lighter measurement. See `plan/limits.md`.
