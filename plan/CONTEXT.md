@@ -15,7 +15,9 @@ gate is 196 Rust and 133 frontend tests; the M2.5 proof is in `plan/sprint-05.md
 with screenshots `docs/screenshots/m2.5-audit.png` and
 `docs/screenshots/m2.5-audit-scope.png` and report
 `docs/proof/m2.5-audit-report.md`. CI run 49343671569 is green on `a9ce011`.
-Mutation tooling remains a follow-up: Tauri scratch builds make mutants unviable.
+The current 100x/zero-bug impossibility proof for product, Doctor and tests is
+at the end of `plan/limits.md` (after M2.5). Mutation tooling remains a
+follow-up: Tauri scratch builds make mutants unviable.
 Downloaded CVE packs, signature/update verification and HTTPS/SMB/RDP/ONVIF
 probes are not implemented. Intrusive/destructive home-audit content, mDNS/TLS/
 ONVIF/SMB fingerprints, audit search indexing and retest lineage remain.
