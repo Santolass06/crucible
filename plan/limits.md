@@ -266,3 +266,98 @@ scripts/bench.sh
 scripts/test.sh
 npx tauri build --debug --no-bundle
 ```
+
+## Proof run: 2026-12-14, after M2A
+
+These are measurements from the current tree, not the earlier M0 snapshot.
+
+| Workload | Measured | 100x target |
+|---|---:|---:|
+| terminal open + close | 0.667 ms | 6.7 us |
+| `list_jobs` (10k jobs, 50 rows) | 0.138 ms | 1.38 us |
+| FTS search (10k docs) | 2.982 ms | 29.8 us |
+| job log tail (8 MB, 100 lines) | 0.061 ms | 0.61 us |
+| Doctor cold | 15.162 ms | 151 us |
+| Doctor warm | 1.466 ms | 14.7 us |
+| first window mapped | 155-192 ms | 1.55-1.92 ms |
+| first painted frame | 618-682 ms | 6.2-6.8 ms |
+| Nmap `-sn 127.0.0.1` | 5 ms (5 runs) | 0.05 ms |
+| full Rust+frontend gate | 3.6 s | 36 ms |
+
+### Why 100x is impossible across the app
+
+Amdahl's law: if a fraction `1-p` is fixed, `S_max = 1/(1-p)`, regardless of
+how fast the `p` part becomes. The startup target is 6.2-6.8 ms total; mapping
+the window alone takes 155-192 ms, before any Crucible code runs. Even an
+infinitely fast app leaves that floor. An Nmap scan takes 5 ms outside the app;
+the target is 0.05 ms, less than a terminal fork/exec (0.667 ms). The DB and
+FTS targets are at or below SQLite call overhead. The gate target is 36 ms;
+compilation and linting alone exceed it by two orders of magnitude.
+
+The only path that exceeds 100x is the log tail on logs larger than 8 MB, where
+the full read grows and the 64 KiB-window read does not. That is a property of
+one I/O path, not of the app. Claiming "the app is 100x faster" would require
+excluding the webview, process spawn, SQLite, the external tools, and the
+compiler from the measurement — which is not the app.
+
+### Why "100x safer" is not a statement
+
+Security is a partial order over threats and properties, not a scalar. There is
+no canonical ratio-scale metric: a change that removes one class of root code
+execution can be worth everything in one threat model and nothing in another,
+and a metric that counts findings can be gamed by renaming them. The trusted
+computing base includes Linux, WebKitGTK, GTK, SQLite, Rust std and the external
+tools; none is verified by this repository. A 100x risk reduction would require
+a verified TCB and a complete threat model, and it would still fail against an
+adversary who chooses a new strategy. The app also intentionally executes
+network tools; removing that capability would make it safer and useless.
+
+What can be proven is categorical: no generic root runner, no shell, strict CSP,
+argv-only execution, private settings, bounded logs/output, URL userinfo
+rejection, process-tree termination, and a single Safety Mode boundary. Those
+are properties, not a multiplier.
+
+### Why zero bugs cannot be proven
+
+Rice's theorem: every non-trivial semantic property of partial computable
+functions is undecidable. "This program is correct for all inputs" is
+non-trivial, so no algorithm can decide it. Program equivalence is undecidable
+too. A finite test suite samples inputs; it cannot prove absence, and the
+specification and the compiler/OS/hardware TCB are additional assumptions.
+
+This is not abstract here. The M2A audit found a High defect after the full
+gate and CI were green: Nuclei findings were read from the event log instead of
+raw stdout, so every scan reported zero findings. The gate did not catch it; the
+audit did. That is direct evidence that "0 bugs" is not what 139 Rust tests and
+106 frontend tests establish. They establish zero known failing checks at a
+commit, which is the only honest claim.
+
+### What can be guaranteed
+
+- Budgets: Doctor cold <= 50 ms and warm <= 5 ms; first content <= 700 ms;
+  terminal open <= 2 ms; DB list <= 5 ms; FTS <= 50 ms on the reference host.
+- Security invariants: no shell, no generic root helper, strict CSP, argv-only
+  external tools, private 0600/0700 storage, bounded logs and findings, Nmap and
+  Nuclei backend policy checks.
+- Quality: 139 Rust + 106 frontend tests, Lean model, real screenshots, CI gate.
+- Residual risk: Linux/WebKit/SQLite/external tools, full-output retention,
+  terminal output flooding, job concurrency beyond the runner semaphore, and
+  future content-driven argv.
+
+100x and zero bugs are not engineering targets; they are claims that would
+require changing the measurement or the definition. The achievable target is
+the measured floor above, with every known failure turned into a test.
+
+## Reproduce the current measurements
+
+```sh
+scripts/bench-sprint2.sh
+scripts/bench.sh
+nmap -sn 127.0.0.1
+scripts/test.sh
+npm run build
+```
+
+Startup was measured on the Hyprland reference host with `grim` and a window
+poll; the 155-192 ms window and 618-682 ms paint ranges are three runs. All other
+numbers are warm runs on the same host.
