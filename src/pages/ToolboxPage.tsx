@@ -12,10 +12,10 @@ type ToolboxPageProps = {
   refreshing: boolean;
   onRefresh: () => void;
   onNavigate: (destination: Destination) => void;
-  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal") => void;
+  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve") => void;
 };
 
-type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal";
+type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve";
 
 type ModuleCard = {
   name: string;
@@ -60,6 +60,13 @@ const MODULES: ModuleCard[] = [
     description: "Read-only SearchSploit search and reviewed import; no exploit execution.",
     icon: "folder",
     open: "arsenal",
+  },
+  {
+    name: "CVE pack",
+    milestone: "M2",
+    description: "Curated behavioral checks with a product baseline, Safety Mode filter and redacted evidence.",
+    icon: "shield",
+    open: "cve",
   },
   {
     name: "Home audit",

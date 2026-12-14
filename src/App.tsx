@@ -20,6 +20,7 @@ import { HomePage } from "./pages/HomePage";
 import { LabPage } from "./pages/LabPage";
 import { LocalNetworkPage } from "./pages/LocalNetworkPage";
 import { NucleiPage } from "./pages/NucleiPage";
+import { CvePage } from "./pages/CvePage";
 import { ArsenalPage } from "./pages/ArsenalPage";
 import { NmapPage } from "./pages/NmapPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -35,6 +36,9 @@ import {
   arsenalSearch,
   cancelJob,
   createProject,
+  cvePack as loadCvePack,
+  cveRun,
+  cveRuns as loadCveRuns,
   doctor as loadDoctor,
   exportJob,
   getSettings,
@@ -55,6 +59,8 @@ import {
   type Adapter,
   type AppInfo,
   type ArsenalEntry,
+  type CvePackView,
+  type CveRunRecord,
   type DoctorReport,
   type ExploitSearchHit,
   type NucleiFinding,
@@ -154,7 +160,13 @@ function App() {
   const [arsenalSearching, setArsenalSearching] = useState(false);
   const [arsenalError, setArsenalError] = useState("");
   const [arsenalNotice, setArsenalNotice] = useState("");
-  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal">("overview");
+  const [cvePack, setCvePack] = useState<CvePackView | null>(null);
+  const [cveRuns, setCveRuns] = useState<CveRunRecord[]>([]);
+  const [cveLoading, setCveLoading] = useState(false);
+  const [cveRunning, setCveRunning] = useState(false);
+  const [cveError, setCveError] = useState("");
+  const [cveNotice, setCveNotice] = useState("");
+  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve">("overview");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -163,6 +175,7 @@ function App() {
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const bootedRef = useRef(false);
   const refreshingRef = useRef(false);
   const jobLineBufferRef = useRef<string[]>([]);
@@ -181,6 +194,8 @@ function App() {
       jobsResult,
       profilesResult,
       arsenalResult,
+      cvePackResult,
+      cveRunsResult,
     ] = await Promise.allSettled([
       loadAppInfo(),
       getSettings(),
@@ -189,6 +204,8 @@ function App() {
       listJobs(undefined, 50),
       loadNmapProfiles(),
       arsenalList(),
+      loadCvePack(),
+      loadCveRuns(50),
     ]);
 
     if (infoResult.status === "rejected") {
@@ -222,6 +239,15 @@ function App() {
     setJobs(jobsResult.status === "fulfilled" ? jobsResult.value : []);
     setNmapProfiles(profilesResult.status === "fulfilled" ? profilesResult.value : []);
     setArsenalEntries(arsenalResult.status === "fulfilled" ? arsenalResult.value : []);
+    setCvePack(cvePackResult.status === "fulfilled" ? cvePackResult.value : null);
+    setCveRuns(cveRunsResult.status === "fulfilled" ? cveRunsResult.value : []);
+    setCveError(
+      cvePackResult.status === "rejected"
+        ? `CVE pack failed. ${describeError(cvePackResult.reason)}`
+        : cveRunsResult.status === "rejected"
+          ? `CVE history failed. ${describeError(cveRunsResult.reason)}`
+          : "",
+    );
 
     const failures: string[] = [];
     if (doctorResult.status === "fulfilled") {
@@ -245,6 +271,12 @@ function App() {
     }
     if (arsenalResult.status === "rejected") {
       failures.push(`arsenal_list: ${describeError(arsenalResult.reason)}`);
+    }
+    if (cvePackResult.status === "rejected") {
+      failures.push(`cve_pack: ${describeError(cvePackResult.reason)}`);
+    }
+    if (cveRunsResult.status === "rejected") {
+      failures.push(`cve_runs: ${describeError(cveRunsResult.reason)}`);
     }
     setLoadError(failures.join(" · "));
     if (doctorResult.status === "fulfilled") {
@@ -354,6 +386,7 @@ function App() {
       setJobNotice(`Nmap ${profileId} started against ${target}.`);
       setToolboxView("nmap");
       setDestination("toolbox");
+      resetScroll();
       void listJobs(undefined, 50)
         .then((list) => {
           setJobs(list);
@@ -390,6 +423,7 @@ function App() {
       setJobNotice(`Nuclei started against ${target}.`);
       setToolboxView("nuclei");
       setDestination("toolbox");
+      resetScroll();
       void listJobs(undefined, 50)
         .then((list) => {
           setJobs(list);
@@ -477,17 +511,58 @@ function App() {
     }
     setToolboxView("nmap");
     setDestination("toolbox");
+    resetScroll();
     void jobOutput(jobId, MAX_JOB_LINES)
       .then((text) => setJobLines(parseJobLog(text)))
       .catch((error) => setJobError(`Job output failed: ${describeError(error)}`));
   }
 
-  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal") {
+  function resetScroll() {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }
+
+  function closeModule() {
+    setToolboxView("overview");
+    resetScroll();
+  }
+
+  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve") {
     setJobError("");
     setJobNotice("");
     setToolboxView(module);
     setDestination("toolbox");
     setPaletteOpen(false);
+    resetScroll();
+  }
+
+  async function refreshCve() {
+    setCveLoading(true);
+    setCveError("");
+    try {
+      const [pack, runs] = await Promise.all([loadCvePack(), loadCveRuns(50)]);
+      setCvePack(pack);
+      setCveRuns(runs);
+    } catch (error) {
+      setCveError(`CVE pack failed. ${describeError(error)}`);
+    } finally {
+      setCveLoading(false);
+    }
+  }
+
+  async function handleCveRun(entryId: string, variantId: string, target: string) {
+    if (cveRunning) return;
+    setCveRunning(true);
+    setCveError("");
+    setCveNotice("");
+    try {
+      const run = await cveRun(entryId, variantId, target);
+      setCveRuns((current) => [run, ...current].slice(0, 50));
+      setCveNotice(`Check finished: ${run.status} (${run.confidence}).`);
+    } catch (error) {
+      setCveError(`CVE check failed. ${describeError(error)}`);
+    } finally {
+      setCveRunning(false);
+    }
   }
 
   async function handleLanScan(subnet: string) {
@@ -527,6 +602,7 @@ function App() {
       await setSafetyMode(mode);
       setSettings((current) => (current ? { ...current, safety_mode: mode } : current));
       setNotice(`Safety Mode changed to ${SAFETY_LABELS[mode]}.`);
+      void refreshCve();
     } catch (error) {
       setActionError(`Safety Mode was not changed. ${describeError(error)}`);
     } finally {
@@ -558,6 +634,7 @@ function App() {
 
   function navigate(next: Destination) {
     setDestination(next);
+    resetScroll();
     setPaletteOpen(false);
   }
 
@@ -752,6 +829,14 @@ function App() {
       run: () => handleOpenModule("arsenal"),
     },
     {
+      id: "run-cve",
+      group: "Run",
+      label: "Open CVE pack",
+      detail: "Curated checks, mode filter and redacted evidence",
+      icon: "shield",
+      run: () => handleOpenModule("cve"),
+    },
+    {
       id: "project-scratch",
       group: "Project",
       label: "Switch to Scratch",
@@ -891,7 +976,7 @@ function App() {
           />
         ) : null}
 
-        <main className="page-scroll" id="main" tabIndex={-1}>
+        <main ref={mainRef} className="page-scroll" id="main" tabIndex={-1}>
           <ErrorBoundary>
           {destination === "home" ? (
             <HomePage
@@ -936,7 +1021,7 @@ function App() {
                 onScan={(subnet) => {
                   void handleLanScan(subnet);
                 }}
-                onBack={() => setToolboxView("overview")}
+                onBack={closeModule}
               />
             ) : toolboxView === "nuclei" ? (
               <NucleiPage
@@ -951,7 +1036,7 @@ function App() {
                 onCancel={() => {
                   if (activeJobTool === "nuclei") void handleCancelJob();
                 }}
-                onBack={() => setToolboxView("overview")}
+                onBack={closeModule}
               />
             ) : toolboxView === "arsenal" ? (
               <ArsenalPage
@@ -966,7 +1051,23 @@ function App() {
                 onImport={(hit) => {
                   void handleArsenalImport(hit);
                 }}
-                onBack={() => setToolboxView("overview")}
+                onBack={closeModule}
+              />
+            ) : toolboxView === "cve" ? (
+              <CvePage
+                pack={cvePack}
+                runs={cveRuns}
+                loading={cveLoading}
+                running={cveRunning}
+                error={cveError}
+                notice={cveNotice}
+                onRefresh={() => {
+                  void refreshCve();
+                }}
+                onRun={(entryId, variantId, target) => {
+                  void handleCveRun(entryId, variantId, target);
+                }}
+                onBack={closeModule}
               />
             ) : toolboxView === "terminal" ? (
               <ErrorBoundary>
@@ -977,7 +1078,7 @@ function App() {
                     </div>
                   }
                 >
-                  <TerminalPage onBack={() => setToolboxView("overview")} />
+                  <TerminalPage onBack={closeModule} />
                 </Suspense>
               </ErrorBoundary>
             ) : toolboxView === "nmap" ? (
@@ -998,7 +1099,7 @@ function App() {
                 onExport={(format) => {
                   void handleExportJob(format);
                 }}
-                onBack={() => setToolboxView("overview")}
+                onBack={closeModule}
               />
             ) : (
               <ToolboxPage

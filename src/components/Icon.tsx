@@ -28,7 +28,8 @@ export type IconName =
   | "moon"
   | "sun"
   | "info"
-  | "arrow-right";
+  | "arrow-right"
+  | "shield";
 
 type IconProps = {
   name: IconName;
@@ -201,6 +202,12 @@ const paths: Record<IconName, ReactNode> = {
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 11v5" />
       <circle cx="12" cy="8" r="0.7" fill="currentColor" stroke="none" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 3.5 19 6v5c0 4.5-3 7.5-7 9.5-4-2-7-5-7-9.5V6z" />
+      <path d="m9 12 2 2 4-4" />
     </>
   ),
   "arrow-right": (

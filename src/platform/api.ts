@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { SafetyMode } from "../features/safety/model";
+import { canRun, type SafetyMode } from "../features/safety/model";
 
 export type AppInfo = {
   name: string;
@@ -499,4 +499,307 @@ export async function arsenalImport(hit: ExploitSearchHit): Promise<ArsenalEntry
     };
   }
   return invoke<ArsenalEntry>("arsenal_import", { hit });
+}
+
+export type CveSeverity = "critical" | "high" | "medium" | "low" | "info";
+export type CveModule = "lan" | "smb" | "rdp" | "wifi" | "ble" | "camera" | "web" | "msf";
+export type CveDeviceClass =
+  | "router"
+  | "camera"
+  | "ble-audio"
+  | "ble-lock"
+  | "ci"
+  | "web"
+  | "smb"
+  | "rdp"
+  | "nas"
+  | "wifi";
+export type CveWave =
+  | "widely-used"
+  | "widely-used-catalog"
+  | "current-kev"
+  | "recent-candidates"
+  | "legacy-kev"
+  | "legacy-lab";
+export type CveInstalledBase = "very-high" | "high" | "medium-high" | "medium" | "low" | "niche";
+export type CveStillSupported = "true" | "false" | "partial";
+export type CveEvidenceKind =
+  | "behavioral"
+  | "behavioral-caveat"
+  | "fingerprint"
+  | "version-only"
+  | "destructive-only";
+
+export type CveRequest = {
+  method: "GET";
+  path: string;
+  headers: { name: string; value: string }[];
+};
+
+export type CveMatcher = {
+  status: number[];
+  contentTypeAny: string[];
+  headersAny: string[];
+  bodyAll: string[];
+  bodyAny: string[];
+  bodyNone: string[];
+};
+
+export type CveProbe = {
+  baseline: CveRequest;
+  baselineExpect: CveMatcher;
+  request: CveRequest;
+  expect: CveMatcher;
+  negative: CveMatcher;
+};
+
+export type CveVariant = {
+  id: string;
+  title: string;
+  mode: SafetyMode;
+  kind: "http-baseline-diff";
+  timeoutMs: number;
+  maxRequests: number;
+  warning: string | null;
+  description: string;
+  notSent: string[];
+  probe: CveProbe;
+};
+
+export type CveEntry = {
+  id: string;
+  title: string;
+  severity: CveSeverity;
+  cvss: { version: string; score: number; vector: string; source: string };
+  kev: boolean;
+  kevAdded: string | null;
+  published: string;
+  module: CveModule;
+  deviceClass: CveDeviceClass;
+  affected: { vendor: string; product: string; versions: string; fixed: string | null };
+  market: {
+    wave: CveWave;
+    installedBase: CveInstalledBase;
+    stillSupported: CveStillSupported;
+    prevalence: string;
+    prevalenceScore: number;
+    qualityScore: number;
+    rankScore: number;
+  };
+  evidence: CveEvidenceKind;
+  remediation: string;
+  falsePositive: string;
+  patchedControl: string;
+  references: { type: string; url: string }[];
+  variants: CveVariant[];
+  fixtures: { vulnerable: string; patched: string; ambiguous: string };
+};
+
+export type CvePackView = {
+  schema: string;
+  packVersion: string;
+  publishedAt: string;
+  sourcesFetchedAt: string;
+  license: string;
+  entriesSha256: string;
+  mode: SafetyMode;
+  entries: CveEntry[];
+};
+
+export type CveRunStatus = "vulnerable" | "safe" | "unknown" | "error" | "skipped";
+export type CveConfidence = "confirmed" | "likely" | "unknown";
+
+export type CveEvidence = {
+  baselineStatus: number | null;
+  probeStatus: number | null;
+  contentType: string | null;
+  bodySha256: string | null;
+  bodyBytes: number | null;
+  matched: string[];
+  failed: string[];
+  requestsSent: number;
+  durationMs: number;
+};
+
+export type CveRunRecord = {
+  id: string;
+  entryId: string;
+  variantId: string;
+  target: string;
+  mode: SafetyMode;
+  variantMode: SafetyMode;
+  status: CveRunStatus;
+  confidence: CveConfidence;
+  reason: string;
+  evidence: CveEvidence;
+  startedAt: number;
+  finishedAt: number;
+  projectId: string;
+};
+
+const DEMO_CVE_MATCHER: CveMatcher = {
+  status: [200],
+  contentTypeAny: ["xml"],
+  headersAny: [],
+  bodyAll: ["<deviceinfo>", "<firmwareversion>"],
+  bodyAny: [],
+  bodyNone: [],
+};
+
+const DEMO_CVE_ENTRY: CveEntry = {
+  id: "CVE-2017-7921",
+  title: "Hikvision camera and NVR authentication bypass",
+  severity: "critical",
+  cvss: {
+    version: "3.1",
+    score: 9.8,
+    vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    source: "NVD",
+  },
+  kev: true,
+  kevAdded: "2026-03-05",
+  published: "2017-05-06",
+  module: "camera",
+  deviceClass: "camera",
+  affected: {
+    vendor: "Hikvision",
+    product: "DS-2CD and DS-2DF camera/NVR firmware",
+    versions: "Multiple firmware families before the vendor fix",
+    fixed: "Vendor firmware released after ICSA-17-124-01",
+  },
+  market: {
+    wave: "widely-used",
+    installedBase: "very-high",
+    stillSupported: "false",
+    prevalence: "Ubiquitous cameras and OEM rebrands; KEV renewed in 2026.",
+    prevalenceScore: 5,
+    qualityScore: 3,
+    rankScore: 13,
+  },
+  evidence: "behavioral",
+  remediation: "Update the device firmware and restrict management access to the local network.",
+  falsePositive:
+    "The baseline must return 401 or 403 with an App-webs or Digest signal. A catch-all page or timeout is unknown.",
+  patchedControl: "The patched fixture keeps the baseline denial and returns 401 for the auth parameter.",
+  references: [{ type: "nvd", url: "https://nvd.nist.gov/vuln/detail/CVE-2017-7921" }],
+  variants: [
+    {
+      id: "device-info-read",
+      title: "Read device information through the legacy auth parameter",
+      mode: "safe",
+      kind: "http-baseline-diff",
+      timeoutMs: 5000,
+      maxRequests: 2,
+      warning: null,
+      description: "One baseline and one authenticated probe; the body is hashed and discarded.",
+      notSent: ["No POST, login, configuration change or firmware request"],
+      probe: {
+        baseline: { method: "GET", path: "/system/deviceInfo", headers: [] },
+        baselineExpect: {
+          status: [401, 403],
+          contentTypeAny: [],
+          headersAny: ["app-webs", "www-authenticate: digest"],
+          bodyAll: [],
+          bodyAny: [],
+          bodyNone: [],
+        },
+        request: {
+          method: "GET",
+          path: "/system/deviceInfo?auth=YWRtaW46MTEK",
+          headers: [{ name: "Accept", value: "application/xml" }],
+        },
+        expect: DEMO_CVE_MATCHER,
+        negative: {
+          status: [401, 403],
+          contentTypeAny: [],
+          headersAny: [],
+          bodyAll: [],
+          bodyAny: [],
+          bodyNone: [],
+        },
+      },
+    },
+  ],
+  fixtures: {
+    vulnerable: "fixtures/CVE-2017-7921/vulnerable.json",
+    patched: "fixtures/CVE-2017-7921/patched.json",
+    ambiguous: "fixtures/CVE-2017-7921/ambiguous.json",
+  },
+};
+
+const DEMO_CVE_PACK: CvePackView = {
+  schema: "crucible.cve-pack/v1",
+  packVersion: "2026.12.1",
+  publishedAt: "2026-12-14",
+  sourcesFetchedAt: "2026-12-14",
+  license: "GPL-3.0-or-later",
+  entriesSha256: "demo",
+  mode: "safe",
+  entries: [DEMO_CVE_ENTRY],
+};
+
+const demoCveRuns: CveRunRecord[] = [];
+
+export async function cvePack(): Promise<CvePackView> {
+  if (!isTauri()) {
+    const mode = demoState.settings.safety_mode;
+    return {
+      ...DEMO_CVE_PACK,
+      mode,
+      entries: DEMO_CVE_PACK.entries
+        .map((entry) => ({
+          ...entry,
+          variants: entry.variants.filter((variant) => canRun(variant.mode, mode)),
+        }))
+        .filter((entry) => entry.variants.length > 0),
+    };
+  }
+  return invoke<CvePackView>("cve_pack");
+}
+
+export async function cveRun(
+  entryId: string,
+  variantId: string,
+  target: string,
+): Promise<CveRunRecord> {
+  if (!isTauri()) {
+    const now = Date.now();
+    const run: CveRunRecord = {
+      id: `demo-cve-${now.toString(36)}`,
+      entryId,
+      variantId,
+      target,
+      mode: demoState.settings.safety_mode,
+      variantMode: "safe",
+      status: "unknown",
+      confidence: "unknown",
+      reason: "demo_mode",
+      evidence: {
+        baselineStatus: null,
+        probeStatus: null,
+        contentType: null,
+        bodySha256: null,
+        bodyBytes: null,
+        matched: [],
+        failed: [],
+        requestsSent: 0,
+        durationMs: 0,
+      },
+      startedAt: now,
+      finishedAt: now,
+      projectId: demoState.settings.active_project_id ?? "scratch",
+    };
+    demoCveRuns.unshift(run);
+    return { ...run, evidence: { ...run.evidence } };
+  }
+  return invoke<CveRunRecord>("cve_run", { entryId, variantId, target });
+}
+
+export async function cveRuns(limit = 50): Promise<CveRunRecord[]> {
+  if (!isTauri()) {
+    return demoCveRuns
+      .slice(0, limit)
+      .map((run) => ({ ...run, evidence: { ...run.evidence } }));
+  }
+  return invoke<CveRunRecord[]>("cve_runs", { limit });
 }
