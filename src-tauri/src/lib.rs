@@ -2,12 +2,15 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 mod adapters;
+pub mod arsenal;
 mod command;
 mod doctor;
 mod error;
 pub mod helper;
 pub mod jobs;
+pub mod lan;
 pub mod nmap;
+pub mod nuclei;
 mod runner;
 mod settings;
 pub mod storage;
@@ -190,6 +193,12 @@ pub fn run() {
             doctor::doctor,
             nmap::nmap_profiles,
             nmap::nmap_plan,
+            nuclei::nuclei_plan,
+            nuclei::nuclei_parse_jsonl,
+            lan::lan_discover,
+            arsenal::arsenal_search,
+            arsenal::arsenal_list,
+            arsenal::arsenal_import,
             terminal_open,
             terminal_write,
             terminal_resize,

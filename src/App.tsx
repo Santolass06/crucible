@@ -18,6 +18,9 @@ import { TermsGate } from "./components/TermsGate";
 import { searchHitActions } from "./features/search/actions";
 import { HomePage } from "./pages/HomePage";
 import { LabPage } from "./pages/LabPage";
+import { LocalNetworkPage } from "./pages/LocalNetworkPage";
+import { NucleiPage } from "./pages/NucleiPage";
+import { ArsenalPage } from "./pages/ArsenalPage";
 import { NmapPage } from "./pages/NmapPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -27,16 +30,22 @@ import { useAppShell, useJobEvents } from "./platform/effects";
 import {
   acceptTerms,
   appInfo as loadAppInfo,
+  arsenalImport,
+  arsenalList,
+  arsenalSearch,
   cancelJob,
   createProject,
   doctor as loadDoctor,
   exportJob,
   getSettings,
   jobOutput,
+  lanDiscover,
   listJobs,
   listProjects,
   nmapPlan,
   nmapProfiles as loadNmapProfiles,
+  nucleiParseJsonl,
+  nucleiPlan,
   runJob,
   search,
   searchReindex,
@@ -44,9 +53,13 @@ import {
   setSafetyMode,
   type Adapter,
   type AppInfo,
+  type ArsenalEntry,
   type DoctorReport,
+  type ExploitSearchHit,
+  type NucleiFinding,
   type JobRecord,
   type JobStatus,
+  type LanReport,
   type NmapProfile,
   type Project,
   type SearchHit,
@@ -130,7 +143,17 @@ function App() {
   const [activeProjectId, setActiveProjectId] = useState("scratch");
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [nmapProfiles, setNmapProfiles] = useState<NmapProfile[]>([]);
-  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap">("overview");
+  const [lanReport, setLanReport] = useState<LanReport | null>(null);
+  const [lanScanning, setLanScanning] = useState(false);
+  const [lanError, setLanError] = useState("");
+  const [nucleiFindings, setNucleiFindings] = useState<NucleiFinding[]>([]);
+  const [activeJobTool, setActiveJobTool] = useState<"nmap" | "nuclei" | null>(null);
+  const [arsenalResults, setArsenalResults] = useState<ExploitSearchHit[]>([]);
+  const [arsenalEntries, setArsenalEntries] = useState<ArsenalEntry[]>([]);
+  const [arsenalSearching, setArsenalSearching] = useState(false);
+  const [arsenalError, setArsenalError] = useState("");
+  const [arsenalNotice, setArsenalNotice] = useState("");
+  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal">("overview");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -149,15 +172,23 @@ function App() {
     setBootError("");
     setLoadError("");
     setTermsError("");
-    const [infoResult, settingsResult, doctorResult, projectsResult, jobsResult, profilesResult] =
-      await Promise.allSettled([
-        loadAppInfo(),
-        getSettings(),
-        loadDoctor(),
-        listProjects(),
-        listJobs(undefined, 50),
-        loadNmapProfiles(),
-      ]);
+    const [
+      infoResult,
+      settingsResult,
+      doctorResult,
+      projectsResult,
+      jobsResult,
+      profilesResult,
+      arsenalResult,
+    ] = await Promise.allSettled([
+      loadAppInfo(),
+      getSettings(),
+      loadDoctor(),
+      listProjects(),
+      listJobs(undefined, 50),
+      loadNmapProfiles(),
+      arsenalList(),
+    ]);
 
     if (infoResult.status === "rejected") {
       setBootError(`app_info failed: ${describeError(infoResult.reason)}`);
@@ -189,6 +220,7 @@ function App() {
 
     setJobs(jobsResult.status === "fulfilled" ? jobsResult.value : []);
     setNmapProfiles(profilesResult.status === "fulfilled" ? profilesResult.value : []);
+    setArsenalEntries(arsenalResult.status === "fulfilled" ? arsenalResult.value : []);
 
     const failures: string[] = [];
     if (doctorResult.status === "fulfilled") {
@@ -209,6 +241,9 @@ function App() {
     }
     if (profilesResult.status === "rejected") {
       failures.push(`nmap_profiles: ${describeError(profilesResult.reason)}`);
+    }
+    if (arsenalResult.status === "rejected") {
+      failures.push(`arsenal_list: ${describeError(arsenalResult.reason)}`);
     }
     setLoadError(failures.join(" · "));
     if (doctorResult.status === "fulfilled") {
@@ -310,6 +345,7 @@ function App() {
         activeProjectId,
       );
       setActiveJobId(jobId);
+      setActiveJobTool("nmap");
       jobLineBufferRef.current = [];
       flushJobLines();
       setJobLines([]);
@@ -331,6 +367,70 @@ function App() {
         .catch(() => undefined);
     } catch (error) {
       setJobError(`Nmap did not start. ${describeError(error)}`);
+    }
+  }
+
+  async function handleRunNuclei(target: string, severities: string[]) {
+    setJobError("");
+    setJobNotice("");
+    setNucleiFindings([]);
+    try {
+      const plan = await nucleiPlan(target, severities);
+      const jobId = await runJob(
+        { tool: "nuclei", args: plan.args, timeout_ms: 900_000 },
+        activeProjectId,
+      );
+      setActiveJobId(jobId);
+      setActiveJobTool("nuclei");
+      jobLineBufferRef.current = [];
+      flushJobLines();
+      setJobLines([]);
+      setJobStatus("running");
+      setJobNotice(`Nuclei started against ${target}.`);
+      setToolboxView("nuclei");
+      setDestination("toolbox");
+      void listJobs(undefined, 50)
+        .then((list) => {
+          setJobs(list);
+          const record = list.find((job) => job.id === jobId);
+          if (record && record.status !== "running") {
+            setJobStatus(record.status);
+            void jobOutput(jobId, 5_000)
+              .then((text) => nucleiParseJsonl(text))
+              .then(setNucleiFindings)
+              .catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+    } catch (error) {
+      setJobError(`Nuclei did not start. ${describeError(error)}`);
+    }
+  }
+
+  async function handleArsenalSearch(query: string) {
+    setArsenalSearching(true);
+    setArsenalError("");
+    setArsenalNotice("");
+    try {
+      setArsenalResults(await arsenalSearch(query));
+    } catch (error) {
+      setArsenalError(`SearchSploit search failed. ${describeError(error)}`);
+    } finally {
+      setArsenalSearching(false);
+    }
+  }
+
+  async function handleArsenalImport(hit: ExploitSearchHit) {
+    setArsenalError("");
+    setArsenalNotice("");
+    try {
+      const entry = await arsenalImport(hit);
+      setArsenalEntries((current) =>
+        current.some((existing) => existing.path === entry.path) ? current : [...current, entry],
+      );
+      setArsenalNotice(`“${entry.title}” imported into Arsenal.`);
+    } catch (error) {
+      setArsenalError(`Import failed. ${describeError(error)}`);
     }
   }
 
@@ -363,10 +463,17 @@ function App() {
   function handleOpenJob(jobId: string) {
     const job = jobs.find((candidate) => candidate.id === jobId);
     setActiveJobId(jobId);
+    setActiveJobTool(job?.tool === "nuclei" ? "nuclei" : job ? "nmap" : null);
     jobLineBufferRef.current = [];
     flushJobLines();
     setJobStatus(job?.status ?? null);
     setJobLines([]);
+    if (job?.tool === "nuclei") {
+      void jobOutput(jobId, 5_000)
+        .then((text) => nucleiParseJsonl(text))
+        .then(setNucleiFindings)
+        .catch(() => undefined);
+    }
     setToolboxView("nmap");
     setDestination("toolbox");
     void jobOutput(jobId, MAX_JOB_LINES)
@@ -374,10 +481,24 @@ function App() {
       .catch((error) => setJobError(`Job output failed: ${describeError(error)}`));
   }
 
-  function handleOpenModule(module: "terminal" | "nmap") {
+  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal") {
+    setJobError("");
+    setJobNotice("");
     setToolboxView(module);
     setDestination("toolbox");
     setPaletteOpen(false);
+  }
+
+  async function handleLanScan(subnet: string) {
+    setLanScanning(true);
+    setLanError("");
+    try {
+      setLanReport(await lanDiscover(subnet));
+    } catch (error) {
+      setLanError(`Discovery failed. ${describeError(error)}`);
+    } finally {
+      setLanScanning(false);
+    }
   }
 
   async function handleGlobalSearch(query: string) {
@@ -488,6 +609,12 @@ function App() {
       if (event.event === "stderr" && event.stderr !== null) appendJobLine(`stderr: ${event.stderr}`);
       if (event.event === "exit") {
         flushJobLines();
+        if (activeJobTool === "nuclei") {
+          void jobOutput(event.jobId, 5_000)
+            .then((text) => nucleiParseJsonl(text))
+            .then(setNucleiFindings)
+            .catch(() => undefined);
+        }
         setJobStatus((current) =>
           current === "cancelled" ? "cancelled" : event.exit === 0 ? "exited" : "failed",
         );
@@ -598,6 +725,30 @@ function App() {
       detail: "Profiles, live output, history and export",
       icon: "network",
       run: () => handleOpenModule("nmap"),
+    },
+    {
+      id: "run-lan",
+      group: "Run",
+      label: "Open Local Network",
+      detail: "Private subnet discovery and host inventory",
+      icon: "wifi",
+      run: () => handleOpenModule("lan"),
+    },
+    {
+      id: "run-nuclei",
+      group: "Run",
+      label: "Open Nuclei",
+      detail: "One target, severity filter and JSONL findings",
+      icon: "search",
+      run: () => handleOpenModule("nuclei"),
+    },
+    {
+      id: "run-arsenal",
+      group: "Run",
+      label: "Open Arsenal",
+      detail: "SearchSploit search and reviewed import",
+      icon: "folder",
+      run: () => handleOpenModule("arsenal"),
     },
     {
       id: "project-scratch",
@@ -775,7 +926,47 @@ function App() {
           ) : null}
           {destination === "lab" ? <LabPage safetyMode={mode} /> : null}
           {destination === "toolbox" ? (
-            toolboxView === "terminal" ? (
+            toolboxView === "lan" ? (
+              <LocalNetworkPage
+                report={lanReport}
+                scanning={lanScanning}
+                error={lanError}
+                onScan={(subnet) => {
+                  void handleLanScan(subnet);
+                }}
+                onBack={() => setToolboxView("overview")}
+              />
+            ) : toolboxView === "nuclei" ? (
+              <NucleiPage
+                findings={activeJobTool === "nuclei" ? nucleiFindings : []}
+                lines={activeJobTool === "nuclei" ? jobLines : []}
+                running={activeJobTool === "nuclei" && jobStatus === "running"}
+                error={jobError}
+                notice={jobNotice}
+                onRun={(target, severities) => {
+                  void handleRunNuclei(target, severities);
+                }}
+                onCancel={() => {
+                  if (activeJobTool === "nuclei") void handleCancelJob();
+                }}
+                onBack={() => setToolboxView("overview")}
+              />
+            ) : toolboxView === "arsenal" ? (
+              <ArsenalPage
+                results={arsenalResults}
+                entries={arsenalEntries}
+                searching={arsenalSearching}
+                error={arsenalError}
+                notice={arsenalNotice}
+                onSearch={(query) => {
+                  void handleArsenalSearch(query);
+                }}
+                onImport={(hit) => {
+                  void handleArsenalImport(hit);
+                }}
+                onBack={() => setToolboxView("overview")}
+              />
+            ) : toolboxView === "terminal" ? (
               <ErrorBoundary>
                 <Suspense
                   fallback={
@@ -791,9 +982,9 @@ function App() {
               <NmapPage
                 profiles={nmapProfiles}
                 jobs={jobs}
-                activeJobId={activeJobId}
-                activeLines={jobLines}
-                activeStatus={jobStatus}
+                activeJobId={activeJobTool === "nmap" ? activeJobId : null}
+                activeLines={activeJobTool === "nmap" ? jobLines : []}
+                activeStatus={activeJobTool === "nmap" ? jobStatus : null}
                 error={jobError}
                 notice={jobNotice}
                 onRun={(profileId, target, extraArgs) => {

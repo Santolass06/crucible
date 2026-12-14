@@ -379,3 +379,119 @@ export async function nmapPlan(profileId: string, target: string, extraArgs: str
   }
   return invoke<NmapPlan>("nmap_plan", { profileId, target, extraArgs });
 }
+
+export type LanHost = {
+  ip: string;
+  mac: string | null;
+  hostname: string | null;
+  vendor: string | null;
+  sources: string[];
+};
+
+export type LanReport = {
+  subnet: string;
+  hosts: LanHost[];
+  notes: string[];
+};
+
+export type NucleiFinding = {
+  templateId: string;
+  name: string;
+  severity: "info" | "low" | "medium" | "high" | "critical" | "unknown";
+  host: string;
+  matchedAt: string;
+  description: string;
+  references: string[];
+  timestamp: string;
+};
+
+export type NucleiPlan = {
+  target: string;
+  args: string[];
+};
+
+export type ExploitSearchHit = {
+  id: string;
+  title: string;
+  path: string;
+  kind: string;
+  platform: string;
+  date: string;
+  cve: string[];
+};
+
+export type ArsenalEntry = {
+  id: string;
+  title: string;
+  path: string;
+  source: string;
+  cve: string[];
+  importedAt: number;
+  notes: string;
+};
+
+export async function lanDiscover(subnet: string): Promise<LanReport> {
+  if (!isTauri()) {
+    return {
+      subnet,
+      hosts: [
+        { ip: "192.168.1.1", mac: "02:00:00:00:00:01", hostname: "router.lan", vendor: "Demo", sources: ["nmap", "arp"] },
+        { ip: "192.168.1.42", mac: null, hostname: "camera.lan", vendor: null, sources: ["nmap"] },
+      ],
+      notes: ["Demo backend: no live discovery was performed."],
+    };
+  }
+  return invoke<LanReport>("lan_discover", { subnet });
+}
+
+export async function nucleiPlan(target: string, severities: string[]): Promise<NucleiPlan> {
+  if (!isTauri()) {
+    return {
+      target,
+      args: ["-jsonl", "-silent", "-severity", severities.join(","), "-u", target],
+    };
+  }
+  return invoke<NucleiPlan>("nuclei_plan", { target, severities });
+}
+
+export async function nucleiParseJsonl(text: string): Promise<NucleiFinding[]> {
+  if (!isTauri()) return [];
+  return invoke<NucleiFinding[]>("nuclei_parse_jsonl", { text });
+}
+
+export async function arsenalSearch(query: string): Promise<ExploitSearchHit[]> {
+  if (!isTauri()) {
+    return [
+      {
+        id: "demo-1",
+        title: "Demo camera auth bypass",
+        path: "exploits/hardware/webapps/demo-camera.txt",
+        kind: "webapps",
+        platform: "hardware",
+        date: "2020-01-01",
+        cve: ["CVE-0000-0000"],
+      },
+    ].filter((hit) => hit.title.toLowerCase().includes(query.toLowerCase()));
+  }
+  return invoke<ExploitSearchHit[]>("arsenal_search", { query });
+}
+
+export async function arsenalList(): Promise<ArsenalEntry[]> {
+  if (!isTauri()) return [];
+  return invoke<ArsenalEntry[]>("arsenal_list");
+}
+
+export async function arsenalImport(hit: ExploitSearchHit): Promise<ArsenalEntry> {
+  if (!isTauri()) {
+    return {
+      id: hit.id,
+      title: hit.title,
+      path: hit.path,
+      source: "searchsploit",
+      cve: [...hit.cve],
+      importedAt: Date.now(),
+      notes: "",
+    };
+  }
+  return invoke<ArsenalEntry>("arsenal_import", { hit });
+}

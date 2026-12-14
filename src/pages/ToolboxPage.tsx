@@ -12,10 +12,10 @@ type ToolboxPageProps = {
   refreshing: boolean;
   onRefresh: () => void;
   onNavigate: (destination: Destination) => void;
-  onOpenModule: (module: "terminal" | "nmap") => void;
+  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal") => void;
 };
 
-type WorkbenchModule = "terminal" | "nmap";
+type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal";
 
 type ModuleCard = {
   name: string;
@@ -39,6 +39,27 @@ const MODULES: ModuleCard[] = [
     description: "Profiles, target scope, live output, ports, metrics, and XML or text export.",
     icon: "network",
     open: "nmap",
+  },
+  {
+    name: "Local Network",
+    milestone: "M2",
+    description: "Private subnet discovery, ARP merge and a host inventory with evidence.",
+    icon: "network",
+    open: "lan",
+  },
+  {
+    name: "Nuclei",
+    milestone: "M2",
+    description: "One authorized target, severity filter, JSONL findings and evidence.",
+    icon: "search",
+    open: "nuclei",
+  },
+  {
+    name: "Arsenal",
+    milestone: "M2",
+    description: "Read-only SearchSploit search and reviewed import; no exploit execution.",
+    icon: "folder",
+    open: "arsenal",
   },
   {
     name: "Home audit",

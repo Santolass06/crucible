@@ -48,10 +48,10 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | MAC changer | WiFi → MAC | Change/restore on a fake interface; shared adapter only if the probe allows it | planned |
 | Handshakes | Drawer → Handshakes | Import, verify, rename, export; cracked state persists | planned |
 | Hashcrack | Handshakes → Crack / Drawer | Hash type detection; hashcat fixture; cancel; result stored | planned |
-| Local network | Drawer → Local network | Fake `nmap -sn`/neigh fixtures; device/port/OS evidence | planned |
+| Local network | Toolbox → Local Network | Private subnet guard; Nmap XML + ARP fixtures; real loopback discovery | done |
 | Nmap | Toolbox → Nmap | 13 plan/policy tests; real localhost job; XML parse; cancel path; screenshot | done |
-| Nuclei | Drawer → Nuclei | JSONL fixture; severity groups; finding evidence; export | planned |
-| SearchSploit | Drawer → SearchSploit | JSON fixture; import to Arsenal | planned |
+| Nuclei | Toolbox → Nuclei | Severity/argv plan; JSONL parser; real page; template manager M2B | done |
+| SearchSploit | Toolbox → Arsenal | JSON fixture; reviewed import to Arsenal | done |
 | Hydra | Drawer → Hydra | Arg validation; fake run; cancel | planned |
 | Cameradar | Local network → Camera | Static binary detection; fake output; export | planned |
 | Metasploit (normal) | Drawer → Metasploit | Raw `msfconsole`, curated presets, live module browser, user module install, `msfvenom`, sessions; no app module filter | planned |
@@ -69,7 +69,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Teaching result card | CVE/Lab result | Expected vs observed, confidence, evidence hash, remediation, replay | planned |
 | CVE evidence | CVE Pack → result | Levels: minimal, standard (default), full, custom; global default + per-run override; full is local 0600 with warning | planned |
 | Nuclei templates | CVE Pack / Nuclei | Vendored/pinned templates; single user-downloaded template with digest, banned-string check and uncurated badge | planned |
-| Arsenal | Drawer → Arsenal | Template variables validate; malformed template rejected; fake run | planned |
+| Arsenal | Toolbox → Arsenal | JSON store 0600; dedupe/import validation; no execution | done |
 | Wordlists | Drawer → Wordlists | Download fixture, import, normalize, generate, preview | planned |
 | GeoMac | Drawer → GeoMac | Pins render; Apple WLoc fixture; KML/CSV export | planned |
 
