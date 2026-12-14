@@ -29,7 +29,8 @@ type ArsenalPageProps = {
 
 function importedIso(importedAt: number): string | undefined {
   if (!Number.isFinite(importedAt) || importedAt <= 0) return undefined;
-  return new Date(importedAt).toISOString();
+  const date = new Date(importedAt);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 export function ArsenalPage({

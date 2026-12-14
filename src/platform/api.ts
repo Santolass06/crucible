@@ -318,6 +318,11 @@ export async function jobOutput(jobId: string, tail?: number): Promise<string> {
   return invoke<string>("job_output", { jobId, tail });
 }
 
+export async function jobStdout(jobId: string, limit?: number): Promise<string> {
+  if (!isTauri()) return "";
+  return invoke<string>("job_stdout", { jobId, limit });
+}
+
 export async function exportJob(jobId: string, format: "xml" | "text"): Promise<string> {
   if (!isTauri()) {
     const job = demoState.jobs.find((candidate) => candidate.id === jobId);

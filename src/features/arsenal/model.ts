@@ -39,7 +39,8 @@ export function isImported(path: string, entries: readonly ArsenalEntry[]): bool
 
 export function formatImportedAt(importedAt: number): string {
   if (!Number.isFinite(importedAt) || importedAt <= 0) return EMPTY_VALUE;
-  return IMPORTED_AT_FORMAT.format(new Date(importedAt));
+  const date = new Date(importedAt);
+  return Number.isNaN(date.getTime()) ? EMPTY_VALUE : IMPORTED_AT_FORMAT.format(date);
 }
 
 export function shortPath(path: string, maxLength = 56): string {

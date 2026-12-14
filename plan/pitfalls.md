@@ -81,3 +81,7 @@
 | Search indexes passwords or tokens | `search_does_not_index_secret_arguments`; `--password`, tokens and hydra `-p` are redacted |
 | A UTF-8 boundary breaks job log tail | `tail_handles_a_multibyte_window_boundary` |
 | A fast job exits before `activeJobId` is set | App reloads job output/status after `run_job` returns; log sink is persisted before the UI event |
+| Nuclei findings are parsed from the job event log, not raw stdout | `nuclei_findings_survive_a_long_stdout_line`; raw `<job>.stdout` is 0600 and separate from JSONL |
+| Nuclei target carries URL userinfo or hand-built flags | `plan_rejects_userinfo_and_enforces_job_argv`; `run_job` calls `validate_job_args` |
+| LAN XML expands internal entities or accepts off-subnet hosts | `xml_entities_and_out_of_scope_hosts_are_rejected`; DTD entities rejected and `filter_hosts` applied |
+| Arsenal timestamp overflows the UI date formatter | `store_rejects_out_of_range_imported_at`; frontend invalid-date guard and page ErrorBoundary |

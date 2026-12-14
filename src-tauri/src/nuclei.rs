@@ -40,6 +40,8 @@ pub fn plan(target: &str, severities: &[String]) -> Result<NucleiPlan, AppError>
     let args = vec![
         "-jsonl".to_string(),
         "-silent".to_string(),
+        "-no-interactsh".to_string(),
+        "-disable-update-check".to_string(),
         "-severity".to_string(),
         severities.join(","),
         "-u".to_string(),
@@ -54,6 +56,65 @@ pub fn plan(target: &str, severities: &[String]) -> Result<NucleiPlan, AppError>
 #[tauri::command]
 pub fn nuclei_plan(target: String, severities: Vec<String>) -> Result<NucleiPlan, AppError> {
     plan(&target, &severities)
+}
+
+pub fn validate_job_args(args: &[String]) -> Result<(), AppError> {
+    let mut jsonl = false;
+    let mut silent = false;
+    let mut no_interactsh = false;
+    let mut no_update = false;
+    let mut severity = false;
+    let mut target = false;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-jsonl" => {
+                jsonl = true;
+                index += 1;
+            }
+            "-silent" => {
+                silent = true;
+                index += 1;
+            }
+            "-no-interactsh" => {
+                no_interactsh = true;
+                index += 1;
+            }
+            "-disable-update-check" => {
+                no_update = true;
+                index += 1;
+            }
+            "-severity" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| AppError::invalid("-severity requires a value"))?;
+                let parts: Vec<String> = value.split(',').map(str::to_string).collect();
+                selected_severities(&parts)?;
+                severity = true;
+                index += 2;
+            }
+            "-u" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| AppError::invalid("-u requires a target"))?;
+                validate_target(value)?;
+                target = true;
+                index += 2;
+            }
+            _ => {
+                return Err(AppError::invalid(format!(
+                    "unsupported Nuclei argument: {}",
+                    args[index]
+                )));
+            }
+        }
+    }
+    if !jsonl || !silent || !no_interactsh || !no_update || !severity || !target {
+        return Err(AppError::invalid(
+            "Nuclei jobs must use the Crucible plan flags",
+        ));
+    }
+    Ok(())
 }
 
 pub fn parse_jsonl(text: &str) -> Vec<NucleiFinding> {
@@ -151,10 +212,12 @@ fn authority(target: &str) -> Result<&str, AppError> {
 }
 
 fn validate_authority(authority: &str) -> Result<(), AppError> {
-    let host_port = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    let (host, port) = split_host_port(host_port)?;
+    if authority.contains('@') {
+        return Err(AppError::invalid(
+            "target must not contain URL userinfo or credentials",
+        ));
+    }
+    let (host, port) = split_host_port(authority)?;
     validate_host(host)?;
     if let Some(port) = port {
         validate_port(port)?;

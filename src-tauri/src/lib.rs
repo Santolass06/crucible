@@ -150,6 +150,18 @@ fn job_output(
 }
 
 #[tauri::command]
+fn job_stdout(
+    store: State<'_, Store>,
+    job_id: String,
+    limit: Option<usize>,
+) -> Result<String, AppError> {
+    store
+        .get_job(&job_id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown job: {job_id}")))?;
+    jobs::read_job_stdout(store.inner(), &job_id, limit.unwrap_or(8 * 1024 * 1024))
+}
+
+#[tauri::command]
 fn export_job(store: State<'_, Store>, job_id: String, format: String) -> Result<String, AppError> {
     let record = store
         .get_job(&job_id)?
@@ -208,6 +220,7 @@ pub fn run() {
             set_active_project,
             list_jobs,
             job_output,
+            job_stdout,
             export_job,
             search,
             search_reindex,

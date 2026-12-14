@@ -17,6 +17,7 @@ use crate::tools::resolve_binary;
 
 const APP_DIRECTORY: &str = "crucible";
 const STORE_FILE: &str = "arsenal.json";
+const MAX_IMPORTED_AT_MS: i64 = 253_402_300_799_000;
 const SOURCE_SEARCHSPLOIT: &str = "searchsploit";
 const STORE_VERSION: u32 = 1;
 const MAX_STORE_BYTES: u64 = 32 * 1024 * 1024;
@@ -329,8 +330,10 @@ fn normalize_entry(mut entry: ArsenalEntry) -> Result<ArsenalEntry, AppError> {
     entry.id = hit_id(&entry.id, &entry.path)?;
     entry.source = normalize_source(&entry.source)?;
     entry.cve = normalize_cves(&entry.cve)?;
-    if entry.imported_at <= 0 {
-        return Err(AppError::invalid("imported_at must be positive"));
+    if entry.imported_at <= 0 || entry.imported_at > MAX_IMPORTED_AT_MS {
+        return Err(AppError::invalid(
+            "imported_at is outside the supported range",
+        ));
     }
     if entry.notes.chars().count() > MAX_NOTES_CHARS || entry.notes.contains('\0') {
         return Err(AppError::invalid(format!(

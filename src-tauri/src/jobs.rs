@@ -12,7 +12,7 @@ pub use crate::runner::{JobEvent, JobEventKind, JobEventSink};
 use crate::storage::{JobRecord, JobStatus, Store, now_millis};
 
 pub const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
-const MAX_LOG_FIELD_CHARS: usize = 8192;
+const MAX_LOG_FIELD_CHARS: usize = 8 * 1024;
 const MAX_LOG_JOB_ID_CHARS: usize = 128;
 
 impl JobRecord {
@@ -146,6 +146,39 @@ fn write_private_file(target: &Path, bytes: &[u8]) -> Result<(), AppError> {
     result
 }
 
+pub fn read_job_stdout(store: &Store, job_id: &str, limit: usize) -> Result<String, AppError> {
+    let path = store.job_stdout_path(job_id);
+    if let Ok(metadata) = fs::metadata(&path) {
+        if metadata.len() > 32 * 1024 * 1024 {
+            return Err(AppError::new("job stdout exceeds 32 MiB"));
+        }
+        let text = fs::read_to_string(path)?;
+        return Ok(text.chars().take(limit).collect());
+    }
+    let path = store.job_output_path(job_id);
+    let metadata = fs::metadata(&path)
+        .map_err(|error| AppError::new(format!("job output is unavailable: {error}")))?;
+    if metadata.len() > 32 * 1024 * 1024 {
+        return Err(AppError::new("job log exceeds 32 MiB"));
+    }
+    let log = fs::read_to_string(path)?;
+    let mut output = String::new();
+    for line in log.lines() {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(stdout) = event.get("stdout").and_then(|value| value.as_str()) else {
+            continue;
+        };
+        output.push_str(stdout);
+        output.push('\n');
+        if output.len() >= limit {
+            break;
+        }
+    }
+    Ok(output.chars().take(limit).collect())
+}
+
 pub fn read_job_tail(store: &Store, job_id: &str, tail: Option<usize>) -> Result<String, AppError> {
     let path = store.job_output_path(job_id);
     let mut file = File::open(&path)
@@ -199,10 +232,19 @@ struct LogState {
     truncated: bool,
 }
 
+struct StdoutState {
+    writer: BufWriter<File>,
+    pending: usize,
+    written: u64,
+    limit: u64,
+    finished: bool,
+}
+
 pub struct JobLogSink {
     store: Store,
     record: JobRecord,
     log: Mutex<LogState>,
+    stdout: Mutex<StdoutState>,
 }
 
 impl JobLogSink {
@@ -212,6 +254,7 @@ impl JobLogSink {
 
     fn with_limit(store: Store, record: JobRecord, limit: u64) -> Result<Self, AppError> {
         let file = store.open_job_log(&record.id)?;
+        let stdout = store.open_job_stdout(&record.id)?;
         Ok(Self {
             store,
             record,
@@ -222,6 +265,13 @@ impl JobLogSink {
                 limit,
                 finished: false,
                 truncated: false,
+            }),
+            stdout: Mutex::new(StdoutState {
+                writer: BufWriter::new(stdout),
+                pending: 0,
+                written: 0,
+                limit,
+                finished: false,
             }),
         })
     }
@@ -272,6 +322,36 @@ impl JobLogSink {
         if log.finished || log.pending >= LOG_FLUSH_BYTES {
             log.writer.flush()?;
             log.pending = 0;
+        }
+        if let Some(text) = event.stdout.as_deref() {
+            let mut out = self
+                .stdout
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if out.written.saturating_add(text.len() as u64) <= out.limit {
+                out.writer.write_all(text.as_bytes())?;
+                out.writer.write_all(b"\n")?;
+                out.written = out.written.saturating_add(text.len() as u64 + 1);
+                out.pending = out.pending.saturating_add(text.len() + 1);
+            }
+            if event.event == JobEventKind::Exit {
+                out.finished = true;
+            }
+            if out.finished || out.pending >= LOG_FLUSH_BYTES {
+                out.writer.flush()?;
+                out.pending = 0;
+            }
+        } else {
+            let mut out = self
+                .stdout
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if event.event == JobEventKind::Exit {
+                out.finished = true;
+            }
+            if out.finished {
+                out.writer.flush()?;
+            }
         }
         Ok(())
     }

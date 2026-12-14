@@ -213,3 +213,55 @@ fn search_does_not_index_secret_arguments() {
     assert!(!hits.is_empty());
     assert!(hits.iter().all(|hit| !hit.snippet.contains("supersecret")));
 }
+
+#[test]
+fn raw_job_stdout_survives_the_event_log() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let store = Store::open(directory.path().join("crucible.sqlite3")).expect("store");
+    let record = JobRecord::new("scratch", "nuclei", vec!["-jsonl".to_string()], None);
+    store.insert_job(&record).expect("insert job");
+    let sink = JobLogSink::new(store.clone(), record.clone()).expect("log sink");
+    let payload = "x".repeat(20_000);
+    sink.emit(event(&record.id, 0, JobEventKind::Started, None));
+    sink.emit(event(&record.id, 1, JobEventKind::Stdout, Some(&payload)));
+    let mut exit = event(&record.id, 2, JobEventKind::Exit, None);
+    exit.exit = Some(0);
+    sink.emit(exit);
+    drop(sink);
+
+    let stdout = crucible_lib::jobs::read_job_stdout(&store, &record.id, 8 * 1024 * 1024)
+        .expect("job stdout");
+    assert_eq!(stdout.trim_end(), payload);
+}
+
+#[test]
+fn nuclei_findings_survive_a_long_stdout_line() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let store = Store::open(directory.path().join("crucible.sqlite3")).expect("store");
+    let record = JobRecord::new("scratch", "nuclei", vec!["-jsonl".to_string()], None);
+    store.insert_job(&record).expect("insert job");
+    let sink = JobLogSink::new(store.clone(), record.clone()).expect("log sink");
+    let finding = serde_json::json!({
+        "template-id": "long-finding",
+        "info": { "name": "long", "severity": "high", "description": "x".repeat(10_000) },
+        "host": "http://127.0.0.1",
+        "matched-at": "http://127.0.0.1/",
+        "timestamp": "2026-12-14T00:00:00Z"
+    });
+    sink.emit(event(
+        &record.id,
+        0,
+        JobEventKind::Stdout,
+        Some(&finding.to_string()),
+    ));
+    let mut exit = event(&record.id, 1, JobEventKind::Exit, None);
+    exit.exit = Some(0);
+    sink.emit(exit);
+    drop(sink);
+
+    let stdout = crucible_lib::jobs::read_job_stdout(&store, &record.id, 8 * 1024 * 1024)
+        .expect("raw stdout");
+    let findings = crucible_lib::nuclei::parse_jsonl(&stdout);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].template_id, "long-finding");
+}

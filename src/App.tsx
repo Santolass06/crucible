@@ -39,6 +39,7 @@ import {
   exportJob,
   getSettings,
   jobOutput,
+  jobStdout,
   lanDiscover,
   listJobs,
   listProjects,
@@ -395,9 +396,9 @@ function App() {
           const record = list.find((job) => job.id === jobId);
           if (record && record.status !== "running") {
             setJobStatus(record.status);
-            void jobOutput(jobId, 5_000)
+            void jobStdout(jobId, 8 * 1024 * 1024)
               .then((text) => nucleiParseJsonl(text))
-              .then(setNucleiFindings)
+              .then((findings) => setNucleiFindings(findings.slice(0, 500)))
               .catch(() => undefined);
           }
         })
@@ -469,9 +470,9 @@ function App() {
     setJobStatus(job?.status ?? null);
     setJobLines([]);
     if (job?.tool === "nuclei") {
-      void jobOutput(jobId, 5_000)
+      void jobStdout(jobId, 8 * 1024 * 1024)
         .then((text) => nucleiParseJsonl(text))
-        .then(setNucleiFindings)
+        .then((findings) => setNucleiFindings(findings.slice(0, 500)))
         .catch(() => undefined);
     }
     setToolboxView("nmap");
@@ -610,9 +611,9 @@ function App() {
       if (event.event === "exit") {
         flushJobLines();
         if (activeJobTool === "nuclei") {
-          void jobOutput(event.jobId, 5_000)
+          void jobStdout(event.jobId, 8 * 1024 * 1024)
             .then((text) => nucleiParseJsonl(text))
-            .then(setNucleiFindings)
+            .then((findings) => setNucleiFindings(findings.slice(0, 500)))
             .catch(() => undefined);
         }
         setJobStatus((current) =>
@@ -891,6 +892,7 @@ function App() {
         ) : null}
 
         <main className="page-scroll" id="main" tabIndex={-1}>
+          <ErrorBoundary>
           {destination === "home" ? (
             <HomePage
               info={info}
@@ -1023,6 +1025,7 @@ function App() {
               }}
             />
           ) : null}
+          </ErrorBoundary>
         </main>
 
         <footer className="statusbar">

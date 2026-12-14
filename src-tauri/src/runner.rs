@@ -441,6 +441,9 @@ pub async fn run_job(
     if spec.tool == "nmap" {
         crate::nmap::validate_job_args(&spec.args)?;
     }
+    if spec.tool == "nuclei" {
+        crate::nuclei::validate_job_args(&spec.args)?;
+    }
     let binary = tools::resolve_binary(&spec.tool)?;
     let project_id = project_id.unwrap_or_else(|| "scratch".to_string());
     let project = store

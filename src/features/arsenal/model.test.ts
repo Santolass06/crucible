@@ -126,3 +126,10 @@ describe("validateQuery", () => {
     );
   });
 });
+
+describe("formatImportedAt bounds", () => {
+  it("renders an invalid or far-future timestamp as an em dash", () => {
+    expect(formatImportedAt(Number.MAX_SAFE_INTEGER)).toBe("—");
+    expect(formatImportedAt(Number.NaN)).toBe("—");
+  });
+});

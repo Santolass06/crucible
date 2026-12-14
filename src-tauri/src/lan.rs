@@ -111,10 +111,16 @@ pub fn parse_nmap_xml(xml: &str) -> Result<Vec<LanHost>, AppError> {
             "Nmap XML must be at most {MAX_XML_BYTES} bytes"
         )));
     }
+    if xml.contains("<!ENTITY") || (xml.contains("<!DOCTYPE") && xml.contains('[')) {
+        return Err(AppError::invalid(
+            "Nmap XML with entity declarations is not accepted",
+        ));
+    }
     let document = roxmltree::Document::parse_with_options(
         xml,
         roxmltree::ParsingOptions {
             allow_dtd: true,
+            nodes_limit: 100_000,
             ..roxmltree::ParsingOptions::default()
         },
     )
@@ -339,6 +345,18 @@ fn absorb(existing: &mut LanHost, other: LanHost) {
     }
 }
 
+pub fn filter_hosts(hosts: Vec<LanHost>, network: Ipv4Addr, prefix: u8) -> Vec<LanHost> {
+    hosts
+        .into_iter()
+        .filter(|host| {
+            host.ip
+                .parse::<Ipv4Addr>()
+                .map(|ip| within_subnet(ip, network, prefix))
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
 pub async fn discover(subnet: &str) -> Result<LanReport, AppError> {
     let (network, prefix) = validate_subnet(subnet)?;
     let target = format!("{network}/{prefix}");
@@ -355,10 +373,17 @@ pub async fn discover(subnet: &str) -> Result<LanReport, AppError> {
                     let xml = String::from_utf8_lossy(&captured.stdout);
                     match parse_nmap_xml(&xml) {
                         Ok(hosts) => {
-                            if hosts.is_empty() {
+                            let before = hosts.len();
+                            nmap_hosts = filter_hosts(hosts, network, prefix);
+                            if nmap_hosts.is_empty() {
                                 notes.push(format!("nmap found no hosts on {target}"));
                             }
-                            nmap_hosts = hosts;
+                            if nmap_hosts.len() < before {
+                                notes.push(
+                                    "Nmap returned hosts outside the authorized subnet; they were ignored."
+                                        .to_string(),
+                                );
+                            }
                         }
                         Err(error) => notes.push(format!(
                             "nmap output could not be parsed: {}",

@@ -1,7 +1,8 @@
 use std::net::Ipv4Addr;
 
 use crucible_lib::lan::{
-    LanHost, LanReport, discover, merge_hosts, parse_arp, parse_nmap_xml, validate_subnet,
+    LanHost, LanReport, discover, filter_hosts, merge_hosts, parse_arp, parse_nmap_xml,
+    validate_subnet,
 };
 
 fn host(
@@ -317,4 +318,14 @@ async fn discover_rejects_invalid_subnets_before_looking_for_nmap() {
             "discovery accepted invalid subnet {subnet:?}"
         );
     }
+}
+
+#[test]
+fn xml_entities_and_out_of_scope_hosts_are_rejected() {
+    let entity = r#"<!DOCTYPE nmaprun [<!ENTITY x "boom">]><nmaprun><host><status state="up"/><address addrtype="ipv4" addr="192.168.1.2"/></host></nmaprun>"#;
+    assert!(parse_nmap_xml(entity).is_err());
+
+    let xml = r#"<nmaprun><host><status state="up"/><address addrtype="ipv4" addr="203.0.113.9"/></host></nmaprun>"#;
+    let hosts = parse_nmap_xml(xml).expect("xml");
+    assert!(filter_hosts(hosts, "192.168.1.0".parse().expect("network"), 24).is_empty());
 }

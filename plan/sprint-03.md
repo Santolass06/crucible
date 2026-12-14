@@ -114,9 +114,9 @@ Frontend Arsenal: `src/pages/ArsenalPage.tsx`, `src/pages/arsenal.css`.
 
 ## Proof log
 
-- Rust: 57 lib + 10 Arsenal + 9 LAN + 14 Nuclei + 13 Nmap + 13 storage +
+- Rust: 57 lib + 10 Arsenal + 10 LAN + 15 Nuclei + 13 Nmap + 13 storage +
   10 terminal + 6 jobs + 2 helper integration tests; clippy zero warnings.
-- Frontend: 105 Vitest tests (LAN/Nuclei/Arsenal models and existing suites).
+- Frontend: 106 Vitest tests (LAN/Nuclei/Arsenal models and existing suites).
 - LAN: real `nmap -sn` against `127.0.0.1/32` returned one host; production
   screenshot `docs/screenshots/m2a-lan.png`.
 - Nuclei: target/severity argv plan tests; JSONL fixture with malformed,
@@ -128,3 +128,8 @@ Frontend Arsenal: `src/pages/ArsenalPage.tsx`, `src/pages/arsenal.css`.
   states, not by a live binary.
 - `scripts/test.sh` green; CI run `49300960771` green in 3m47s on commit
   `8cacde3`; CI runs the same gate.
+- Audit follow-up: Nuclei findings now come from raw `<job>.stdout`, not the
+  event JSONL; URL userinfo is rejected; `run_job` validates Nuclei plan flags
+  and adds `-no-interactsh`/`-disable-update-check`; LAN rejects DTD entities,
+  limits XML nodes and filters hosts outside the authorized subnet; Arsenal
+  bounds `imported_at` and the shell has a page ErrorBoundary.

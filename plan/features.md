@@ -50,7 +50,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Hashcrack | Handshakes → Crack / Drawer | Hash type detection; hashcat fixture; cancel; result stored | planned |
 | Local network | Toolbox → Local Network | Private subnet guard; Nmap XML + ARP fixtures; real loopback discovery | done |
 | Nmap | Toolbox → Nmap | 13 plan/policy tests; real localhost job; XML parse; cancel path; screenshot | done |
-| Nuclei | Toolbox → Nuclei | Severity/argv plan; JSONL parser; real page; template manager M2B | done |
+| Nuclei | Toolbox → Nuclei | Severity/argv plan; raw stdout findings; backend plan validation | done |
 | SearchSploit | Toolbox → Arsenal | JSON fixture; reviewed import to Arsenal | done |
 | Hydra | Drawer → Hydra | Arg validation; fake run; cancel | planned |
 | Cameradar | Local network → Camera | Static binary detection; fake output; export | planned |

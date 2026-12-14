@@ -276,9 +276,26 @@ impl Store {
             .join(format!("{}.jsonl", safe_file_stem(job_id)))
     }
 
+    pub fn job_stdout_path(&self, job_id: &str) -> PathBuf {
+        self.jobs_dir
+            .join(format!("{}.stdout", safe_file_stem(job_id)))
+    }
+
     pub fn open_job_log(&self, job_id: &str) -> Result<File, AppError> {
         create_private_dir(&self.jobs_dir)?;
         let path = self.job_output_path(job_id);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        Ok(file)
+    }
+
+    pub fn open_job_stdout(&self, job_id: &str) -> Result<File, AppError> {
+        create_private_dir(&self.jobs_dir)?;
+        let path = self.job_stdout_path(job_id);
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)

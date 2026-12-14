@@ -404,3 +404,16 @@ async fn search_rejects_unusable_queries_before_resolving_searchsploit() {
     assert!(search("-h").await.is_err());
     assert!(search(&"q".repeat(257)).await.is_err());
 }
+
+#[test]
+fn store_rejects_out_of_range_imported_at() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("arsenal.json");
+    std::fs::write(
+        &path,
+        r#"{"version":1,"entries":[{"id":"x","title":"x","path":"x","source":"searchsploit","cve":[],"importedAt":9223372036854775807,"notes":""}]}"#,
+    )
+    .expect("write store");
+    let result = ArsenalStore::open(&path).and_then(|store| store.list());
+    assert!(result.is_err());
+}

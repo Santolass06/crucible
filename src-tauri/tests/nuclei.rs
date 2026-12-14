@@ -1,4 +1,4 @@
-use crucible_lib::nuclei::{NucleiPlan, parse_jsonl, plan};
+use crucible_lib::nuclei::{NucleiPlan, parse_jsonl, plan, validate_job_args};
 
 const NEWEST_LINE: &str = r#"{"template-id":"cve-2026-0002","info":{"name":"Newest finding","severity":"HIGH","description":"newest description","reference":"https://ref.example/2"},"host":"https://target.example","matched_at":"https://target.example/b","timestamp":"2026-12-14T09:00:00Z"}"#;
 const OLDEST_LINE: &str = r#"{"template-id":"cve-2026-0001","info":{"name":"Oldest finding","severity":"medium","description":"oldest description","reference":["https://ref.example/1"]},"host":"https://target.example","matched-at":"https://target.example/a","timestamp":"2026-12-01T09:00:00Z"}"#;
@@ -16,6 +16,8 @@ fn default_args(target: &str) -> Vec<String> {
     vec![
         "-jsonl".to_string(),
         "-silent".to_string(),
+        "-no-interactsh".to_string(),
+        "-disable-update-check".to_string(),
         "-severity".to_string(),
         "info,low,medium,high,critical".to_string(),
         "-u".to_string(),
@@ -28,7 +30,6 @@ fn plan_accepts_urls_hosts_and_ip_addresses() {
     let targets = [
         "https://example.com",
         "http://example.com/path?query=1#fragment",
-        "https://user:pass@example.com:8443/app",
         "http://93.184.216.34",
         "example.com",
         "example.com:8080",
@@ -332,5 +333,22 @@ fn findings_and_plans_serialize_camel_case_for_the_frontend() {
     let value = serde_json::to_value(&planned).expect("serialize plan");
     assert_eq!(value["target"], "https://example.com");
     assert!(value["args"].is_array());
-    assert_eq!(value["args"].as_array().map(Vec::len), Some(6));
+    assert_eq!(value["args"].as_array().map(Vec::len), Some(8));
+}
+
+#[test]
+fn plan_rejects_userinfo_and_enforces_job_argv() {
+    assert!(plan("https://user:pass@example.com:8443/app", &[]).is_err());
+    let planned = plan("https://example.com", &[]).expect("plan");
+    validate_job_args(&planned.args).expect("planned args");
+    assert!(
+        validate_job_args(&[
+            "-t".to_string(),
+            "template.yaml".to_string(),
+            "-u".to_string(),
+            "https://example.com".to_string(),
+        ])
+        .is_err()
+    );
+    assert!(validate_job_args(&["-jsonl".to_string(), "-silent".to_string()]).is_err());
 }
