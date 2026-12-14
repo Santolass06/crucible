@@ -32,7 +32,7 @@ export default [
     },
   },
   {
-    files: ["src/platform/effects.ts"],
+    files: ["src/platform/effects.ts", "src/platform/terminal-effects.ts"],
     rules: {
       "no-restricted-syntax": "off",
     },

@@ -6,14 +6,25 @@ mod command;
 mod doctor;
 mod error;
 pub mod helper;
+pub mod jobs;
+pub mod nmap;
 mod runner;
 mod settings;
+pub mod storage;
+pub mod terminal;
 mod tools;
 
-use serde::Serialize;
-use settings::SettingsStore;
+use std::fs;
+use std::sync::Arc;
 
+use serde::Serialize;
+use settings::{Settings, SettingsStore};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::error::AppError;
 use crate::runner::JobRunner;
+use crate::storage::{JobRecord, Project, SearchHit, Store};
+use crate::terminal::{TerminalEvent, TerminalEventSink, TerminalManager};
 
 #[derive(Debug, Serialize)]
 pub struct AppInfo {
@@ -37,9 +48,151 @@ fn app_info() -> AppInfo {
     }
 }
 
+struct TauriTerminalSink {
+    app: AppHandle,
+}
+
+impl TauriTerminalSink {
+    fn new(app: AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl TerminalEventSink for TauriTerminalSink {
+    fn emit(&self, event: TerminalEvent) {
+        if let Err(error) = self.app.emit("terminal-event", event) {
+            eprintln!("failed to emit terminal event: {error}");
+        }
+    }
+}
+
+#[tauri::command]
+fn terminal_open(
+    app: AppHandle,
+    manager: State<'_, TerminalManager>,
+    cols: u16,
+    rows: u16,
+) -> Result<String, AppError> {
+    manager.open(cols, rows, Arc::new(TauriTerminalSink::new(app)))
+}
+
+#[tauri::command]
+fn terminal_write(
+    manager: State<'_, TerminalManager>,
+    session_id: String,
+    data: String,
+) -> Result<(), AppError> {
+    manager.write(&session_id, &data)
+}
+
+#[tauri::command]
+fn terminal_resize(
+    manager: State<'_, TerminalManager>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), AppError> {
+    manager.resize(&session_id, cols, rows)
+}
+
+#[tauri::command]
+fn terminal_close(manager: State<'_, TerminalManager>, session_id: String) -> Result<(), AppError> {
+    manager.close(&session_id)
+}
+
+#[tauri::command]
+fn list_projects(store: State<'_, Store>) -> Result<Vec<Project>, AppError> {
+    store.list_projects()
+}
+
+#[tauri::command]
+fn create_project(
+    store: State<'_, Store>,
+    name: String,
+    scope: String,
+) -> Result<Project, AppError> {
+    store.create_project(&name, &scope)
+}
+
+#[tauri::command]
+fn set_active_project(
+    store: State<'_, Store>,
+    settings: State<'_, SettingsStore>,
+    project_id: String,
+) -> Result<Settings, AppError> {
+    store
+        .get_project(&project_id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown project: {project_id}")))?;
+    settings::set_active_project(settings, project_id)
+}
+
+#[tauri::command]
+fn list_jobs(
+    store: State<'_, Store>,
+    project_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<JobRecord>, AppError> {
+    store.list_jobs(project_id.as_deref(), limit.unwrap_or(20))
+}
+
+#[tauri::command]
+fn job_output(
+    store: State<'_, Store>,
+    job_id: String,
+    tail: Option<usize>,
+) -> Result<String, AppError> {
+    store
+        .get_job(&job_id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown job: {job_id}")))?;
+    let path = store.job_output_path(&job_id);
+    let metadata = fs::metadata(&path)
+        .map_err(|error| AppError::new(format!("job output is unavailable: {error}")))?;
+    if metadata.len() > 8 * 1024 * 1024 {
+        return Err(AppError::new("job output exceeds 8 MiB"));
+    }
+    let text = fs::read_to_string(path)?;
+    let Some(tail) = tail else {
+        return Ok(text);
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(tail.min(5_000));
+    Ok(lines[start..].join("\n"))
+}
+
+#[tauri::command]
+fn export_job(store: State<'_, Store>, job_id: String, format: String) -> Result<String, AppError> {
+    let record = store
+        .get_job(&job_id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown job: {job_id}")))?;
+    jobs::export_job(store.inner(), &record, &format).map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+fn search(
+    store: State<'_, Store>,
+    query: String,
+    project_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<SearchHit>, AppError> {
+    store.search(&query, project_id.as_deref(), limit.unwrap_or(20))
+}
+
+#[tauri::command]
+async fn search_reindex(store: State<'_, Store>) -> Result<usize, AppError> {
+    let reports = tools::detect_all().await;
+    store.reindex_tools(&reports)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let result = tauri::Builder::default()
+    let app = match tauri::Builder::default()
+        .setup(|app| {
+            let store =
+                Store::open_default().map_err(|error| std::io::Error::other(error.message))?;
+            app.manage(store);
+            app.manage(TerminalManager::new());
+            Ok(())
+        })
         .manage(SettingsStore::open_default())
         .manage(JobRunner::default())
         .invoke_handler(tauri::generate_handler![
@@ -48,14 +201,36 @@ pub fn run() {
             settings::set_safety_mode,
             settings::accept_terms,
             doctor::doctor,
+            nmap::nmap_profiles,
+            nmap::nmap_plan,
+            terminal_open,
+            terminal_write,
+            terminal_resize,
+            terminal_close,
+            list_projects,
+            create_project,
+            set_active_project,
+            list_jobs,
+            job_output,
+            export_job,
+            search,
+            search_reindex,
             runner::run_job,
             runner::cancel_job
         ])
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("failed to start Crucible: {error}");
-        std::process::exit(1);
-    }
+        .build(tauri::generate_context!())
+    {
+        Ok(app) => app,
+        Err(error) => {
+            eprintln!("failed to start Crucible: {error}");
+            std::process::exit(1);
+        }
+    };
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            app_handle.state::<TerminalManager>().close_all();
+        }
+    });
 }
 
 #[cfg(test)]

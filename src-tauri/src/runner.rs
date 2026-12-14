@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use nix::sys::signal::Signal;
 use serde::{Deserialize, Serialize};
@@ -16,6 +15,8 @@ use tokio::time::timeout;
 
 use crate::command::{sanitize_environment, signal_group, signal_process};
 use crate::error::AppError;
+use crate::jobs::JobLogSink;
+use crate::storage::{JobRecord, JobStatus, Store};
 use crate::tools;
 
 pub const JOB_EVENT: &str = "job-event";
@@ -105,6 +106,7 @@ pub enum JobEventKind {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobEvent {
     pub job_id: String,
     pub seq: u64,
@@ -132,6 +134,24 @@ impl JobEventSink for TauriJobEventSink {
     fn emit(&self, event: JobEvent) {
         if let Err(error) = self.app.emit(JOB_EVENT, event) {
             eprintln!("failed to emit job event: {error}");
+        }
+    }
+}
+
+struct CompositeSink {
+    sinks: Vec<Arc<dyn JobEventSink>>,
+}
+
+impl CompositeSink {
+    fn new(sinks: Vec<Arc<dyn JobEventSink>>) -> Self {
+        Self { sinks }
+    }
+}
+
+impl JobEventSink for CompositeSink {
+    fn emit(&self, event: JobEvent) {
+        for sink in &self.sinks {
+            sink.emit(event.clone());
         }
     }
 }
@@ -409,35 +429,54 @@ async fn cancel_control(control: &JobControl) -> Result<(), AppError> {
     }
 }
 
-fn next_job_id() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or_default();
-    format!("{millis:x}-{}-{counter}", std::process::id())
-}
-
 #[tauri::command]
 pub async fn run_job(
     app: AppHandle,
     runner: State<'_, JobRunner>,
+    store: State<'_, Store>,
     spec: JobSpec,
+    project_id: Option<String>,
 ) -> Result<String, AppError> {
     spec.validate()?;
     let binary = tools::resolve_binary(&spec.tool)?;
-    let job_id = next_job_id();
-    let sink: Arc<dyn JobEventSink> = Arc::new(TauriJobEventSink::new(app));
-    runner.spawn(&job_id, &binary, &spec, sink)?;
-    Ok(job_id)
+    let project_id = project_id.unwrap_or_else(|| "scratch".to_string());
+    let project = store
+        .get_project(&project_id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown project: {project_id}")))?;
+    let record = JobRecord::new(
+        project.id,
+        spec.tool.clone(),
+        spec.args.clone(),
+        spec.cwd.as_ref().map(|path| path.display().to_string()),
+    );
+    store.insert_job(&record)?;
+    let log_sink: Arc<dyn JobEventSink> =
+        match JobLogSink::new(store.inner().clone(), record.clone()) {
+            Ok(sink) => Arc::new(sink),
+            Err(error) => {
+                let _ = store.finish_job(&record.id, JobStatus::Failed, None);
+                return Err(error);
+            }
+        };
+    let tauri_sink: Arc<dyn JobEventSink> = Arc::new(TauriJobEventSink::new(app));
+    let sink: Arc<dyn JobEventSink> = Arc::new(CompositeSink::new(vec![tauri_sink, log_sink]));
+    if let Err(error) = runner.spawn(&record.id, &binary, &spec, sink) {
+        let _ = store.finish_job(&record.id, JobStatus::Failed, None);
+        return Err(error);
+    }
+    Ok(record.id)
 }
 
 #[tauri::command]
-pub async fn cancel_job(runner: State<'_, JobRunner>, job_id: String) -> Result<(), AppError> {
+pub async fn cancel_job(
+    runner: State<'_, JobRunner>,
+    store: State<'_, Store>,
+    job_id: String,
+) -> Result<(), AppError> {
     let control = runner
         .control(&job_id)
         .ok_or_else(|| AppError::new(format!("unknown job: {job_id}")))?;
+    store.mark_cancelled(&job_id)?;
     cancel_control(&control).await
 }
 
@@ -602,6 +641,29 @@ mod tests {
             line.len()
         );
         assert!(line.ends_with("[truncated]"));
+    }
+
+    #[tokio::test]
+    async fn cancellation_marks_the_persisted_job_cancelled() {
+        let store = Store::open_in_memory().expect("store");
+        let record = JobRecord::new("scratch", "sleep", vec!["30".to_string()], None);
+        store.insert_job(&record).expect("insert job");
+        let sink = Arc::new(JobLogSink::new(store.clone(), record.clone()).expect("log sink"));
+        let runner = JobRunner::default();
+        let binary = which::which("sleep").expect("sleep binary");
+        let mut job = spec("sleep", 30_000);
+        job.args = vec!["30".to_string()];
+
+        runner
+            .spawn(&record.id, &binary, &job, sink)
+            .expect("spawn job");
+        let control = runner.control(&record.id).expect("job control");
+        store.mark_cancelled(&record.id).expect("mark cancelled");
+        cancel_control(&control).await.expect("cancel job");
+
+        let stored = store.get_job(&record.id).expect("read job").expect("job");
+        assert_eq!(stored.status, JobStatus::Cancelled);
+        assert!(stored.finished_at.is_some());
     }
 
     #[tokio::test]

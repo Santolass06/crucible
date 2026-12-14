@@ -14,6 +14,7 @@ export type Settings = {
   safety_mode: SafetyMode;
   terms_accepted_version: string | null;
   theme: "dark" | "light";
+  active_project_id: string | null;
 };
 
 export type ToolReport = {
@@ -40,6 +41,68 @@ export type DoctorReport = {
   disk_free_gb: number;
   stale_netns: boolean;
   notes: string[];
+};
+
+export type Project = {
+  id: string;
+  name: string;
+  scope: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type JobStatus = "running" | "exited" | "cancelled" | "failed";
+
+export type JobRecord = {
+  id: string;
+  projectId: string;
+  tool: string;
+  args: string[];
+  cwd: string | null;
+  status: JobStatus;
+  exitCode: number | null;
+  startedAt: number;
+  finishedAt: number | null;
+  outputPath: string | null;
+};
+
+export type JobSpec = {
+  tool: string;
+  args: string[];
+  cwd?: string | null;
+  timeout_ms?: number;
+};
+
+export type SearchHit = {
+  kind: "project" | "tool" | "job";
+  id: string;
+  title: string;
+  snippet: string;
+  projectId: string | null;
+};
+
+export type NmapProfile = {
+  id: string;
+  name: string;
+  description: string;
+  rootRequired: boolean;
+  args: string[];
+};
+
+export type NmapPlan = {
+  profileId: string;
+  args: string[];
+  outputPath: string;
+  rootRequired: boolean;
+  warning: string | null;
+};
+
+export type TerminalEvent = {
+  sessionId: string;
+  kind: "data" | "exit" | "error";
+  data?: string;
+  code?: number;
+  message?: string;
 };
 
 const DEMO_TERMS_VERSION = "2026-12-14";
@@ -78,12 +141,43 @@ const DEMO_ADAPTERS: Adapter[] = [
   },
 ];
 
-const demoState: { settings: Settings } = {
+const DEMO_PROJECTS: Project[] = [
+  { id: "scratch", name: "Scratch", scope: "", createdAt: 0, updatedAt: 0 },
+];
+
+const DEMO_NMAP_PROFILES: NmapProfile[] = [
+  {
+    id: "discovery",
+    name: "Discovery",
+    description: "Host discovery without a port scan.",
+    rootRequired: false,
+    args: ["-sn"],
+  },
+  {
+    id: "quick",
+    name: "Quick ports",
+    description: "Top ports with a fast timing template.",
+    rootRequired: false,
+    args: ["-T4", "-F"],
+  },
+  {
+    id: "service",
+    name: "Service versions",
+    description: "TCP connect scan with light version detection.",
+    rootRequired: false,
+    args: ["-sT", "-sV", "--version-light"],
+  },
+];
+
+const demoState: { settings: Settings; projects: Project[]; jobs: JobRecord[] } = {
   settings: {
     safety_mode: "safe",
     terms_accepted_version: null,
     theme: "dark",
+    active_project_id: null,
   },
+  projects: DEMO_PROJECTS.map((project) => ({ ...project })),
+  jobs: [],
 };
 
 function cloneTools(tools: ToolReport[]): ToolReport[] {
@@ -145,4 +239,143 @@ export async function doctor(): Promise<DoctorReport> {
     };
   }
   return invoke<DoctorReport>("doctor");
+}
+
+export async function listProjects(): Promise<Project[]> {
+  if (!isTauri()) return demoState.projects.map((project) => ({ ...project }));
+  return invoke<Project[]>("list_projects");
+}
+
+export async function createProject(name: string, scope: string): Promise<Project> {
+  if (!isTauri()) {
+    const now = Date.now();
+    const project: Project = {
+      id: `project-${now.toString(36)}`,
+      name,
+      scope,
+      createdAt: now,
+      updatedAt: now,
+    };
+    demoState.projects.push(project);
+    return project;
+  }
+  return invoke<Project>("create_project", { name, scope });
+}
+
+export async function setActiveProject(projectId: string): Promise<Settings> {
+  if (!isTauri()) {
+    demoState.settings.active_project_id = projectId;
+    return { ...demoState.settings };
+  }
+  return invoke<Settings>("set_active_project", { projectId });
+}
+
+export async function runJob(spec: JobSpec, projectId?: string): Promise<string> {
+  if (!isTauri()) {
+    const now = Date.now();
+    const id = `demo-job-${demoState.jobs.length + 1}`;
+    demoState.jobs.unshift({
+      id,
+      projectId: projectId ?? demoState.settings.active_project_id ?? "scratch",
+      tool: spec.tool,
+      args: [...spec.args],
+      cwd: spec.cwd ?? null,
+      status: "exited",
+      exitCode: 0,
+      startedAt: now,
+      finishedAt: now,
+      outputPath: null,
+    });
+    return id;
+  }
+  return invoke<string>("run_job", { spec, projectId });
+}
+
+export async function cancelJob(jobId: string): Promise<void> {
+  if (!isTauri()) {
+    const job = demoState.jobs.find((candidate) => candidate.id === jobId);
+    if (job) {
+      job.status = "cancelled";
+      job.finishedAt = Date.now();
+    }
+    return;
+  }
+  await invoke("cancel_job", { jobId });
+}
+
+export async function listJobs(projectId?: string, limit = 20): Promise<JobRecord[]> {
+  if (!isTauri()) {
+    return demoState.jobs
+      .filter((job) => !projectId || job.projectId === projectId)
+      .slice(0, limit)
+      .map((job) => ({ ...job, args: [...job.args] }));
+  }
+  return invoke<JobRecord[]>("list_jobs", { projectId, limit });
+}
+
+export async function jobOutput(jobId: string, tail?: number): Promise<string> {
+  if (!isTauri()) return "";
+  return invoke<string>("job_output", { jobId, tail });
+}
+
+export async function exportJob(jobId: string, format: "xml" | "text"): Promise<string> {
+  if (!isTauri()) {
+    const job = demoState.jobs.find((candidate) => candidate.id === jobId);
+    return job?.outputPath ?? `/tmp/crucible-demo-${jobId}.${format}`;
+  }
+  return invoke<string>("export_job", { jobId, format });
+}
+
+export async function search(query: string, projectId?: string, limit = 20): Promise<SearchHit[]> {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  if (!isTauri()) {
+    const hits: SearchHit[] = [];
+    for (const project of demoState.projects) {
+      if (`${project.name} ${project.scope}`.toLowerCase().includes(needle)) {
+        hits.push({ kind: "project", id: project.id, title: project.name, snippet: project.scope, projectId: project.id });
+      }
+    }
+    for (const tool of DEMO_TOOLS) {
+      if (`${tool.id} ${tool.binary} ${tool.version ?? ""}`.toLowerCase().includes(needle)) {
+        hits.push({ kind: "tool", id: tool.id, title: tool.id, snippet: `${tool.binary} ${tool.version ?? ""}`.trim(), projectId: null });
+      }
+    }
+    for (const job of demoState.jobs) {
+      if (`${job.tool} ${job.args.join(" ")}`.toLowerCase().includes(needle)) {
+        hits.push({ kind: "job", id: job.id, title: `${job.tool} ${job.args.join(" ")}`, snippet: job.status, projectId: job.projectId });
+      }
+    }
+    return hits.slice(0, limit);
+  }
+  return invoke<SearchHit[]>("search", { query, projectId, limit });
+}
+
+export async function searchReindex(): Promise<number> {
+  if (!isTauri()) return DEMO_TOOLS.length + demoState.projects.length + demoState.jobs.length;
+  return invoke<number>("search_reindex");
+}
+
+export async function nmapProfiles(): Promise<NmapProfile[]> {
+  if (!isTauri()) return DEMO_NMAP_PROFILES.map((profile) => ({ ...profile, args: [...profile.args] }));
+  return invoke<NmapProfile[]>("nmap_profiles");
+}
+
+export async function nmapPlan(profileId: string, target: string, extraArgs: string[]): Promise<NmapPlan> {
+  if (!isTauri()) {
+    const profile = DEMO_NMAP_PROFILES.find((candidate) => candidate.id === profileId);
+    if (!profile) throw new Error(`unknown Nmap profile: ${profileId}`);
+    if (!target || target.startsWith("-") || /\s/.test(target)) {
+      throw new Error("target must be one host, address or CIDR without spaces");
+    }
+    const outputPath = `/tmp/crucible-demo-nmap-${Date.now()}.xml`;
+    return {
+      profileId,
+      args: [...profile.args, ...extraArgs, target, "-oX", outputPath],
+      outputPath,
+      rootRequired: profile.rootRequired,
+      warning: extraArgs.some((argument) => argument.startsWith("--script")) ? "Nmap scripts execute code." : null,
+    };
+  }
+  return invoke<NmapPlan>("nmap_plan", { profileId, target, extraArgs });
 }

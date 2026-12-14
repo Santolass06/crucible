@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { BrandLockup, BrandMark } from "./components/Brand";
 import { CommandPalette, type CommandAction } from "./components/CommandPalette";
 import { ErrorBanner } from "./components/ErrorBanner";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Icon } from "./components/Icon";
 import { DESTINATIONS, type Destination } from "./components/navigation";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
@@ -14,22 +15,41 @@ import {
   SAFETY_TONES,
 } from "./components/safety";
 import { TermsGate } from "./components/TermsGate";
+import { searchHitActions } from "./features/search/actions";
 import { HomePage } from "./pages/HomePage";
 import { LabPage } from "./pages/LabPage";
+import { NmapPage } from "./pages/NmapPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ToolboxPage } from "./pages/ToolboxPage";
 import type { SafetyMode } from "./features/safety/model";
-import { useAppShell } from "./platform/effects";
+import { useAppShell, useJobEvents } from "./platform/effects";
 import {
   acceptTerms,
   appInfo as loadAppInfo,
+  cancelJob,
+  createProject,
   doctor as loadDoctor,
+  exportJob,
   getSettings,
+  jobOutput,
+  listJobs,
+  listProjects,
+  nmapPlan,
+  nmapProfiles as loadNmapProfiles,
+  runJob,
+  search,
+  searchReindex,
+  setActiveProject,
   setSafetyMode,
   type Adapter,
   type AppInfo,
   type DoctorReport,
+  type JobRecord,
+  type JobStatus,
+  type NmapProfile,
+  type Project,
+  type SearchHit,
   type Settings,
   type ToolReport,
 } from "./platform/api";
@@ -59,6 +79,35 @@ function storeTheme(theme: "dark" | "light") {
   }
 }
 
+const MAX_JOB_LINES = 2_000;
+
+const TerminalPage = lazy(() =>
+  import("./pages/TerminalPage").then((module) => ({ default: module.TerminalPage })),
+);
+
+const SCRATCH_PROJECT: Project = {
+  id: "scratch",
+  name: "Scratch",
+  scope: "",
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+function parseJobLog(text: string): string[] {
+  const lines: string[] = [];
+  for (const raw of text.split("\n")) {
+    if (!raw.trim()) continue;
+    try {
+      const event = JSON.parse(raw) as { event?: string; stdout?: string | null; stderr?: string | null };
+      if (event.event === "stdout" && typeof event.stdout === "string") lines.push(event.stdout);
+      if (event.event === "stderr" && typeof event.stderr === "string") lines.push(`stderr: ${event.stderr}`);
+    } catch {
+      lines.push(raw);
+    }
+  }
+  return lines.slice(-MAX_JOB_LINES);
+}
+
 function App() {
   const [destination, setDestination] = useState<Destination>("home");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -77,7 +126,18 @@ function App() {
   const [safetySaving, setSafetySaving] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [termsError, setTermsError] = useState("");
-  const [projectName, setProjectName] = useState("Scratch");
+  const [projects, setProjects] = useState<Project[]>([SCRATCH_PROJECT]);
+  const [activeProjectId, setActiveProjectId] = useState("scratch");
+  const [jobs, setJobs] = useState<JobRecord[]>([]);
+  const [nmapProfiles, setNmapProfiles] = useState<NmapProfile[]>([]);
+  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap">("overview");
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [jobLines, setJobLines] = useState<string[]>([]);
+  const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
+  const [jobError, setJobError] = useState("");
+  const [jobNotice, setJobNotice] = useState("");
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
   const bootedRef = useRef(false);
   const refreshingRef = useRef(false);
@@ -87,11 +147,15 @@ function App() {
     setBootError("");
     setLoadError("");
     setTermsError("");
-    const [infoResult, settingsResult, doctorResult] = await Promise.allSettled([
-      loadAppInfo(),
-      getSettings(),
-      loadDoctor(),
-    ]);
+    const [infoResult, settingsResult, doctorResult, projectsResult, jobsResult, profilesResult] =
+      await Promise.allSettled([
+        loadAppInfo(),
+        getSettings(),
+        loadDoctor(),
+        listProjects(),
+        listJobs(undefined, 50),
+        loadNmapProfiles(),
+      ]);
 
     if (infoResult.status === "rejected") {
       setBootError(`app_info failed: ${describeError(infoResult.reason)}`);
@@ -108,16 +172,45 @@ function App() {
     setSettings(settingsResult.value);
     setTheme(readStoredTheme() ?? settingsResult.value.theme);
 
+    const nextProjects =
+      projectsResult.status === "fulfilled" && projectsResult.value.length > 0
+        ? projectsResult.value
+        : [SCRATCH_PROJECT];
+    setProjects(nextProjects);
+    const requestedProject = settingsResult.value.active_project_id;
+    const activeProject =
+      nextProjects.find((project) => project.id === requestedProject) ?? nextProjects[0] ?? SCRATCH_PROJECT;
+    setActiveProjectId(activeProject.id);
+    if (requestedProject && requestedProject !== activeProject.id) {
+      void setActiveProject(activeProject.id).catch(() => undefined);
+    }
+
+    setJobs(jobsResult.status === "fulfilled" ? jobsResult.value : []);
+    setNmapProfiles(profilesResult.status === "fulfilled" ? profilesResult.value : []);
+
+    const failures: string[] = [];
     if (doctorResult.status === "fulfilled") {
       setTools(doctorResult.value.tools);
       setAdapters(doctorResult.value.adapters);
       setReport(doctorResult.value);
-      setLoadError("");
     } else {
       setTools([]);
       setAdapters([]);
       setReport(null);
-      setLoadError(`doctor: ${describeError(doctorResult.reason)}`);
+      failures.push(`doctor: ${describeError(doctorResult.reason)}`);
+    }
+    if (projectsResult.status === "rejected") {
+      failures.push(`list_projects: ${describeError(projectsResult.reason)}`);
+    }
+    if (jobsResult.status === "rejected") {
+      failures.push(`list_jobs: ${describeError(jobsResult.reason)}`);
+    }
+    if (profilesResult.status === "rejected") {
+      failures.push(`nmap_profiles: ${describeError(profilesResult.reason)}`);
+    }
+    setLoadError(failures.join(" · "));
+    if (doctorResult.status === "fulfilled") {
+      void searchReindex().catch(() => undefined);
     }
     setBooting(false);
   }
@@ -134,11 +227,135 @@ function App() {
       setAdapters(report.adapters);
       setReport(report);
       setNotice("Doctor refreshed. Toolchain, helper, adapters, and disk are current.");
+      void refreshJobs();
+      void searchReindex().catch(() => undefined);
     } catch (error) {
       setActionError(`Doctor refresh failed: ${describeError(error)}`);
     } finally {
       refreshingRef.current = false;
       setRefreshing(false);
+    }
+  }
+
+  async function refreshJobs() {
+    try {
+      setJobs(await listJobs(undefined, 50));
+    } catch (error) {
+      setJobError(`Job history failed: ${describeError(error)}`);
+    }
+  }
+
+  function appendJobLine(line: string) {
+    setJobLines((current) => {
+      const next = [...current, line];
+      return next.length > MAX_JOB_LINES ? next.slice(-MAX_JOB_LINES) : next;
+    });
+  }
+
+  async function handleSelectProject(projectId: string) {
+    setActiveProjectId(projectId);
+    setSettings((current) => (current ? { ...current, active_project_id: projectId } : current));
+    try {
+      setSettings(await setActiveProject(projectId));
+      setNotice(`Project switched to ${projects.find((project) => project.id === projectId)?.name ?? projectId}.`);
+    } catch (error) {
+      setActionError(`Project was not saved. ${describeError(error)}`);
+    }
+  }
+
+  async function handleCreateProject(name: string, scope: string) {
+    setActionError("");
+    try {
+      const project = await createProject(name, scope);
+      setProjects((current) => [...current, project]);
+      await handleSelectProject(project.id);
+      setNotice(`Project “${project.name}” created.`);
+    } catch (error) {
+      setActionError(`Project was not created. ${describeError(error)}`);
+    }
+  }
+
+  async function handleRunNmap(profileId: string, target: string, extraArgs: string[]) {
+    setJobError("");
+    setJobNotice("");
+    try {
+      const plan = await nmapPlan(profileId, target, extraArgs);
+      if (plan.rootRequired) {
+        setJobError("This Nmap profile needs root and is not available in M1.");
+        return;
+      }
+      const jobId = await runJob(
+        { tool: "nmap", args: plan.args, timeout_ms: 900_000 },
+        activeProjectId,
+      );
+      setActiveJobId(jobId);
+      setJobLines([]);
+      setJobStatus("running");
+      setJobNotice(`Nmap ${profileId} started against ${target}.`);
+      setToolboxView("nmap");
+      setDestination("toolbox");
+      void refreshJobs();
+    } catch (error) {
+      setJobError(`Nmap did not start. ${describeError(error)}`);
+    }
+  }
+
+  async function handleCancelJob() {
+    if (!activeJobId) return;
+    setJobStatus("cancelled");
+    setJobNotice("Cancellation requested.");
+    try {
+      await cancelJob(activeJobId);
+    } catch (error) {
+      setJobError(`Cancellation failed. ${describeError(error)}`);
+    }
+  }
+
+  async function handleExportJob(format: "xml" | "text") {
+    if (!activeJobId) {
+      setJobError("There is no active job to export.");
+      return;
+    }
+    try {
+      const path = await exportJob(activeJobId, format);
+      setJobNotice(`${format.toUpperCase()} exported to ${path}.`);
+    } catch (error) {
+      setJobError(`Export failed. ${describeError(error)}`);
+    }
+  }
+
+  function handleOpenJob(jobId: string) {
+    const job = jobs.find((candidate) => candidate.id === jobId);
+    setActiveJobId(jobId);
+    setJobStatus(job?.status ?? null);
+    setJobLines([]);
+    setToolboxView("nmap");
+    setDestination("toolbox");
+    void jobOutput(jobId, MAX_JOB_LINES)
+      .then((text) => setJobLines(parseJobLog(text)))
+      .catch((error) => setJobError(`Job output failed: ${describeError(error)}`));
+  }
+
+  function handleOpenModule(module: "terminal" | "nmap") {
+    setToolboxView(module);
+    setDestination("toolbox");
+    setPaletteOpen(false);
+  }
+
+  async function handleGlobalSearch(query: string) {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setSearchHits([]);
+      return;
+    }
+    setSearching(true);
+    setSearchHits([]);
+    try {
+      setSearchHits(await search(trimmed, undefined, 12));
+    } catch (error) {
+      setActionError(`Search failed. ${describeError(error)}`);
+    } finally {
+      setSearching(false);
     }
   }
 
@@ -185,25 +402,14 @@ function App() {
   }
 
   function openPalette() {
+    setSearchHits([]);
+    setSearching(false);
     setPaletteOpen(true);
   }
 
   function closePalette() {
     setPaletteOpen(false);
     paletteTriggerRef.current?.focus();
-  }
-
-  function switchToScratch() {
-    setProjectName("Scratch");
-    setNotice("Scratch is the active project.");
-  }
-
-  function runGlobalSearch(query: string) {
-    setNotice(
-      query
-        ? `Global search is not indexed yet. “${query}” was not searched.`
-        : "Global search arrives with the local index in M1.",
-    );
   }
 
   function handleGlobalKeydown(event: KeyboardEvent) {
@@ -236,6 +442,24 @@ function App() {
 
   const destinationSpec = DESTINATIONS.find((item) => item.id === destination) ?? DESTINATIONS[0];
   const termsReady = info !== null && settings !== null && settings.terms_accepted_version === info.terms_version;
+
+  useJobEvents((event) => {
+    if (event.jobId === activeJobId) {
+      if (event.event === "started") setJobStatus("running");
+      if (event.event === "stdout" && event.stdout !== null) appendJobLine(event.stdout);
+      if (event.event === "stderr" && event.stderr !== null) appendJobLine(`stderr: ${event.stderr}`);
+      if (event.event === "exit") {
+        setJobStatus((current) =>
+          current === "cancelled" ? "cancelled" : event.exit === 0 ? "exited" : "failed",
+        );
+        setJobNotice(`Job finished with exit code ${event.exit ?? "unknown"}.`);
+        void refreshJobs();
+        void searchReindex().catch(() => undefined);
+      }
+    } else if (event.event === "exit") {
+      void refreshJobs();
+    }
+  });
 
   useAppShell({
     theme,
@@ -296,6 +520,20 @@ function App() {
 
   const mode = settings.safety_mode;
   const installed = tools.filter((tool) => tool.installed).length;
+  const activeProject = projects.find((project) => project.id === activeProjectId) ?? SCRATCH_PROJECT;
+  const searchActions = searchHitActions(searchHits, {
+    onProject: (projectId) => {
+      void handleSelectProject(projectId);
+      navigate("projects");
+    },
+    onTool: () => {
+      setToolboxView("overview");
+      navigate("toolbox");
+    },
+    onJob: (jobId) => {
+      handleOpenJob(jobId);
+    },
+  });
 
   const paletteActions: CommandAction[] = [
     ...DESTINATIONS.map((item) => ({
@@ -308,12 +546,30 @@ function App() {
       run: () => navigate(item.id),
     })),
     {
+      id: "run-terminal",
+      group: "Run",
+      label: "Open Terminal",
+      detail: "Local PTY shell in the Toolbox",
+      icon: "terminal",
+      run: () => handleOpenModule("terminal"),
+    },
+    {
+      id: "run-nmap",
+      group: "Run",
+      label: "Open Nmap",
+      detail: "Profiles, live output, history and export",
+      icon: "network",
+      run: () => handleOpenModule("nmap"),
+    },
+    {
       id: "project-scratch",
       group: "Project",
       label: "Switch to Scratch",
-      detail: projectName === "Scratch" ? "Scratch is active" : "Implicit project with no saved scope",
+      detail: activeProjectId === "scratch" ? "Scratch is active" : "Implicit project with no saved scope",
       icon: "folder",
-      run: switchToScratch,
+      run: () => {
+        void handleSelectProject("scratch");
+      },
     },
     ...SAFETY_MODES.map((nextMode) => ({
       id: `safety-${nextMode}`,
@@ -348,7 +604,10 @@ function App() {
               aria-keyshortcuts={`Control+${index + 1}`}
               aria-label={item.label}
               title={`${item.label} (${item.shortcut})`}
-              onClick={() => navigate(item.id)}
+              onClick={() => {
+                if (item.id === "toolbox") setToolboxView("overview");
+                navigate(item.id);
+              }}
             >
               <Icon name={item.icon} size={18} />
               <span className="nav-label">{item.label}</span>
@@ -367,8 +626,11 @@ function App() {
         <header className="topbar">
           <div className="topbar-context">
             <ProjectSwitcher
-              projectName={projectName}
-              onScratch={switchToScratch}
+              projects={projects}
+              activeProjectId={activeProjectId}
+              onSelect={(projectId) => {
+                void handleSelectProject(projectId);
+              }}
               onManage={() => navigate("projects")}
             />
             <span className="crumb-separator">/</span>
@@ -447,28 +709,78 @@ function App() {
               tools={tools}
               adapters={adapters}
               report={report}
+              jobs={jobs}
               refreshing={refreshing}
               onRefresh={() => {
                 void refreshReadings();
               }}
               onNavigate={navigate}
               onOpenPalette={openPalette}
+              onOpenNmap={() => handleOpenModule("nmap")}
+              onOpenTerminal={() => handleOpenModule("terminal")}
+              onOpenJob={handleOpenJob}
             />
           ) : null}
           {destination === "projects" ? (
-            <ProjectsPage projectName={projectName} onNavigate={navigate} />
-          ) : null}
-          {destination === "lab" ? <LabPage safetyMode={mode} /> : null}
-          {destination === "toolbox" ? (
-            <ToolboxPage
-              tools={tools}
-              adapters={adapters}
-              refreshing={refreshing}
-              onRefresh={() => {
-                void refreshReadings();
+            <ProjectsPage
+              projects={projects}
+              activeProjectId={activeProjectId}
+              error={loadError}
+              onCreate={(name, scope) => {
+                void handleCreateProject(name, scope);
+              }}
+              onSelect={(projectId) => {
+                void handleSelectProject(projectId);
               }}
               onNavigate={navigate}
             />
+          ) : null}
+          {destination === "lab" ? <LabPage safetyMode={mode} /> : null}
+          {destination === "toolbox" ? (
+            toolboxView === "terminal" ? (
+              <ErrorBoundary>
+                <Suspense
+                  fallback={
+                    <div className="page">
+                      <p className="muted-note">Loading terminal…</p>
+                    </div>
+                  }
+                >
+                  <TerminalPage onBack={() => setToolboxView("overview")} />
+                </Suspense>
+              </ErrorBoundary>
+            ) : toolboxView === "nmap" ? (
+              <NmapPage
+                profiles={nmapProfiles}
+                jobs={jobs}
+                activeJobId={activeJobId}
+                activeLines={jobLines}
+                activeStatus={jobStatus}
+                error={jobError}
+                notice={jobNotice}
+                onRun={(profileId, target, extraArgs) => {
+                  void handleRunNmap(profileId, target, extraArgs);
+                }}
+                onCancel={() => {
+                  void handleCancelJob();
+                }}
+                onExport={(format) => {
+                  void handleExportJob(format);
+                }}
+                onBack={() => setToolboxView("overview")}
+              />
+            ) : (
+              <ToolboxPage
+                tools={tools}
+                adapters={adapters}
+                refreshing={refreshing}
+                onRefresh={() => {
+                  void refreshReadings();
+                }}
+                onNavigate={navigate}
+                onOpenModule={handleOpenModule}
+              />
+            )
           ) : null}
           {destination === "settings" ? (
             <SettingsPage
@@ -485,7 +797,7 @@ function App() {
         </main>
 
         <footer className="statusbar">
-          <span>Project: {projectName}</span>
+          <span>Project: {activeProject.name}</span>
           <span>Safety: {SAFETY_LABELS[mode]}</span>
           <span>
             {installed}/{tools.length} tools
@@ -500,7 +812,15 @@ function App() {
       </div>
 
       {paletteOpen ? (
-        <CommandPalette actions={paletteActions} onClose={closePalette} onGlobalSearch={runGlobalSearch} />
+        <CommandPalette
+          actions={paletteActions}
+          searchHits={searchActions}
+          searching={searching}
+          onClose={closePalette}
+          onGlobalSearch={(query) => {
+            void handleGlobalSearch(query);
+          }}
+        />
       ) : null}
     </div>
   );

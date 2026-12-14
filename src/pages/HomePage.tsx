@@ -1,8 +1,16 @@
-import type { Adapter, AppInfo, DoctorReport, Settings, ToolReport } from "../platform/api";
+import type {
+  Adapter,
+  AppInfo,
+  DoctorReport,
+  JobRecord,
+  JobStatus,
+  Settings,
+  ToolReport,
+} from "../platform/api";
 import type { Tone } from "../components/Badge";
 import { Badge } from "../components/Badge";
 import { EmptyState } from "../components/EmptyState";
-import { Icon } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import type { Destination } from "../components/navigation";
 import { PageHeader } from "../components/PageHeader";
 import {
@@ -23,14 +31,76 @@ type HomePageProps = {
   tools: ToolReport[];
   adapters: Adapter[];
   report: DoctorReport | null;
+  jobs: JobRecord[];
   refreshing: boolean;
   onRefresh: () => void;
   onNavigate: (destination: Destination) => void;
   onOpenPalette: () => void;
+  onOpenNmap: () => void;
+  onOpenTerminal: () => void;
+  onOpenJob: (jobId: string) => void;
 };
+
+const JOB_STATUS: Record<JobStatus, { label: string; tone: Tone; icon: IconName }> = {
+  running: { label: "Running", tone: "info", icon: "activity" },
+  exited: { label: "Exited", tone: "safe", icon: "circle-check" },
+  cancelled: { label: "Cancelled", tone: "neutral", icon: "x" },
+  failed: { label: "Failed", tone: "danger", icon: "octagon-alert" },
+};
+
+const ABSOLUTE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "short",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const RELATIVE_TIME_FORMAT = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+const WEEK_MS = 604_800_000;
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+function formatAbsoluteTime(timestamp: number): string {
+  return ABSOLUTE_TIME_FORMAT.format(new Date(timestamp));
+}
+
+function formatJobTime(timestamp: number, now: number): string {
+  const delta = timestamp - now;
+  const magnitude = Math.abs(delta);
+  if (magnitude < MINUTE_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / 1000), "second");
+  if (magnitude < HOUR_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / MINUTE_MS), "minute");
+  if (magnitude < DAY_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / HOUR_MS), "hour");
+  if (magnitude < WEEK_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / DAY_MS), "day");
+  return formatAbsoluteTime(timestamp);
+}
+
+function summarizeArgs(args: string[]): string {
+  const joined = args.join(" ").trim();
+  if (!joined) return "No arguments";
+  return joined.length > 56 ? `${joined.slice(0, 55)}…` : joined;
+}
+
+function jobIcon(tool: string): IconName {
+  return tool.toLowerCase().includes("nmap") ? "network" : "terminal";
+}
+
+function exitLabel(exitCode: number | null): string {
+  return exitCode === null ? "exit —" : `exit ${exitCode}`;
+}
+
+function jobStatus(status: JobStatus, exitCode: number | null): { label: string; tone: Tone; icon: IconName } {
+  const spec = JOB_STATUS[status];
+  if (status === "exited" && exitCode !== null && exitCode !== 0) {
+    return { label: spec.label, tone: "warn", icon: "triangle-alert" };
+  }
+  return spec;
 }
 
 export function HomePage({
@@ -39,10 +109,14 @@ export function HomePage({
   tools,
   adapters,
   report,
+  jobs,
   refreshing,
   onRefresh,
   onNavigate,
   onOpenPalette,
+  onOpenNmap,
+  onOpenTerminal,
+  onOpenJob,
 }: HomePageProps) {
   const installed = tools.filter((tool) => tool.installed).length;
   const requiredMissing = tools.filter((tool) => tool.required && !tool.installed);
@@ -57,6 +131,8 @@ export function HomePage({
   const adapterTone: Tone = externalAdapters.length > 0 ? "info" : "warn";
   const helperTone: Tone = report ? (helperReady ? "safe" : "warn") : "neutral";
   const diskTone: Tone = disk === null ? "neutral" : disk < 10 ? "danger" : disk < 25 ? "warn" : "safe";
+  const recentJobs = [...jobs].sort((left, right) => right.startedAt - left.startedAt).slice(0, 5);
+  const now = Date.now();
 
   const nextAction =
     requiredMissing.length > 0
@@ -157,6 +233,89 @@ export function HomePage({
           value={disk === null ? "—" : `${disk.toFixed(1)} GB`}
           detail="Evidence and lab storage"
         />
+      </div>
+
+      <div className="home-grid">
+        <Section
+          title="Recent activity"
+          description="The last five jobs from local history, newest first."
+          actions={<Badge tone={jobs.length > 0 ? "info" : "neutral"}>{plural(jobs.length, "job")}</Badge>}
+        >
+          {recentJobs.length === 0 ? (
+            <EmptyState
+              icon="activity"
+              title="No jobs yet"
+              description="Nmap runs and terminal jobs appear here after a run. Start with a validated Nmap profile."
+              action={
+                <button type="button" className="btn btn-sm" onClick={onOpenNmap}>
+                  <Icon name="network" size={14} />
+                  Open Nmap
+                </button>
+              }
+            />
+          ) : (
+            <div className="pilot-list">
+              {recentJobs.map((job) => {
+                const status = jobStatus(job.status, job.exitCode);
+                return (
+                  <button
+                    key={job.id}
+                    type="button"
+                    className="pilot-row menu-item"
+                    aria-label={`Open ${job.tool} job ${summarizeArgs(job.args)}`}
+                    onClick={() => onOpenJob(job.id)}
+                  >
+                    <Icon name={jobIcon(job.tool)} size={18} />
+                    <span className="pilot-copy">
+                      <strong>
+                        {job.tool}
+                        <span className="mono"> {summarizeArgs(job.args)}</span>
+                      </strong>
+                      <span>
+                        <time
+                          dateTime={new Date(job.startedAt).toISOString()}
+                          title={formatAbsoluteTime(job.startedAt)}
+                        >
+                          {formatJobTime(job.startedAt, now)}
+                        </time>
+                        {" · "}
+                        <span className="mono">{exitLabel(job.exitCode)}</span>
+                      </span>
+                    </span>
+                    <Badge tone={status.tone} icon={status.icon}>
+                      {status.label}
+                    </Badge>
+                    <Icon name="arrow-right" size={14} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Section>
+
+        <Section
+          title="Quick actions"
+          description="Open a local surface without leaving the dashboard."
+        >
+          <div className="pilot-list">
+            <button type="button" className="pilot-row menu-item" aria-label="Open Terminal" onClick={onOpenTerminal}>
+              <Icon name="terminal" size={18} />
+              <span className="pilot-copy">
+                <strong>Terminal</strong>
+                <span>Local PTY shell as your user. Closing a tab reaps the child.</span>
+              </span>
+              <Icon name="arrow-right" size={14} />
+            </button>
+            <button type="button" className="pilot-row menu-item" aria-label="Open Nmap" onClick={onOpenNmap}>
+              <Icon name="network" size={18} />
+              <span className="pilot-copy">
+                <strong>Nmap</strong>
+                <span>Profiles with a validated target, live output, cancel, and export.</span>
+              </span>
+              <Icon name="arrow-right" size={14} />
+            </button>
+          </div>
+        </Section>
       </div>
 
       <div className="home-grid">

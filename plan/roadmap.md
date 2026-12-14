@@ -63,6 +63,36 @@ Proof:
 - Every CVE entry passes schema and false-positive tests.
 - A destructive variant is blocked with the mode off and enabled with it on.
 
+## M2.5 — Home Network Audit (thin slice 8–10 days; full 3–4 weeks)
+
+Deliverables:
+
+- Project-scoped **Home Network Audit** preset: scope, discovery, review,
+  findings and report. It is not a fourth Safety Mode; the audit level is a
+  recipe bounded by the global mode.
+- Hard scope guard: RFC1918 only, `/24` cap, default-route/gateway validation,
+  ownership attestation, rate limits, link-loss abort. No public/CGNAT/neighbour
+  targets, no attack-all, no credential dictionary.
+- Device inventory: ARP/neigh, `nmap -sn`, mDNS/SSDP, OUI, HTTP/TLS, UPnP,
+  ONVIF/RTSP/SMB fingerprints; fragile-device gentle mode.
+- Curated CVE/config findings with `confirmed`/`likely`/`unknown`, evidence,
+  remediation and patched/ambiguous fixtures. First wave 8–12 entries; thin
+  slice 4.
+- Markdown/JSON audit report with coverage, limits and redaction; retest.
+- Data model: `audits`, `audit_devices`, `audit_observations`, `audit_checks`,
+  `audit_findings`, `audit_events`; reuse jobs/search/CVE pack.
+
+Proof:
+
+- `/24` fixture audit finishes under 10 minutes; no out-of-scope connection.
+- Vulnerable/patched/ambiguous fixtures produce confirmed/safe-or-unknown/unknown.
+- Share export contains no MAC, serial or hostname; local evidence stays 0600.
+- Scope, rate, link-loss and Safety Mode gating tests; real screenshot.
+
+See `plan/home-audit.md`. The thin slice (Safe, 3 fingerprint families, 4
+entries) ships first; intrusive default-credential attempts remain advisory
+until the owner answers Q3.
+
 ## M3 — WiFi attack path and isolation (7–10 days)
 
 Deliverables:

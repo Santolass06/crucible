@@ -24,35 +24,58 @@ function actionMatches(action: CommandAction, needle: string): boolean {
 
 type CommandPaletteProps = {
   actions: CommandAction[];
+  searchHits: CommandAction[];
+  searching: boolean;
   onClose: () => void;
   onGlobalSearch: (query: string) => void;
 };
 
-export function CommandPalette({ actions, onClose, onGlobalSearch }: CommandPaletteProps) {
+export function CommandPalette({
+  actions,
+  searchHits,
+  searching,
+  onClose,
+  onGlobalSearch,
+}: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  const needle = query.trim().toLowerCase();
+  const trimmedQuery = query.trim();
+  const needle = trimmedQuery.toLowerCase();
   const filtered = actions.filter((action) => actionMatches(action, needle));
 
   const searchAction: CommandAction = {
     id: "global-search",
     group: "Search",
-    label: needle ? `Search everything for “${query.trim()}”` : "Search everything",
-    detail: "Projects, targets, runs, findings, evidence · M1",
+    label: needle ? `Search everything for “${trimmedQuery}”` : "Search everything",
+    detail: "Projects, tools, and jobs in the local index · M1",
     icon: "search",
-    run: () => onGlobalSearch(query.trim()),
+    run: () => onGlobalSearch(trimmedQuery),
   };
 
-  const results = [...filtered, searchAction];
+  const hits = searchHits.map((hit) => ({ ...hit, group: "Search results" }));
+  const results = [...filtered, ...hits, searchAction];
   const safeIndex = Math.min(activeIndex, results.length - 1);
   const active = results[safeIndex];
+  const noResults =
+    searchedQuery !== null &&
+    searchedQuery.length > 0 &&
+    searchedQuery === trimmedQuery &&
+    !searching &&
+    searchHits.length === 0;
 
   function runResult(index: number) {
     const result = results[index];
     if (!result) return;
+    if (result === searchAction) {
+      setSearchedQuery(trimmedQuery);
+      result.run();
+      inputRef.current?.focus();
+      return;
+    }
     onClose();
     void result.run();
   }
@@ -122,9 +145,18 @@ export function CommandPalette({ actions, onClose, onGlobalSearch }: CommandPale
             <Icon name="x" size={14} />
           </button>
         </div>
+        {searching ? (
+          <p className="palette-empty" role="status">
+            Searching…
+          </p>
+        ) : noResults ? (
+          <p className="palette-empty" role="status">
+            No results for “{searchedQuery}” in projects, tools, or jobs.
+          </p>
+        ) : null}
         <div id="palette-results" className="palette-results" role="listbox" aria-label="Commands">
           {needle && filtered.length === 0 ? (
-            <p className="palette-empty">No commands match “{query.trim()}”. Global search is not indexed yet.</p>
+            <p className="palette-empty">No commands match “{trimmedQuery}”. Search the local index instead.</p>
           ) : null}
           {results.map((result, index) => {
             const showGroup = result.group !== previousGroup;

@@ -9,20 +9,20 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Feature | User path | Proof | Status |
 |---|---|---|---|
 | First-run setup | Launch → Setup | Terms gate, first run, doctor output | done |
-| Toolchain manager | Toolchain | Read-only detection and versions; install is M1 | building |
+| Toolchain manager | Toolchain | Read-only detection and versions; install is M2 | building |
 | Doctor | Toolchain → Doctor | Tools, adapters, helper, disk, stale namespace, notes | done |
 | App update | Settings → About | Signed release check, changelog, checksum; user confirms; no silent install | planned |
 | Uninstall / cleanup | Settings → Data | Default keeps user data; explicit “delete everything” removes projects/evidence/labs/cache/config; system tools only if marked | planned |
 | Doctor | Toolchain → Doctor | Adapter, caps, polkit, OpenCL, BLE, disk checks with fixture results | planned |
-| Dashboard | Home | Scratch, Safety badge, tools/adapters/helper/disk, Doctor, next action | done |
-| Projects | Projects | Scratch context and placeholder; full projects M1 | building |
-| Quick run / Scratch | Any tool, no setup | Implicit Scratch project; activity log, history, search; no project wizard; promote items to a project later | planned |
-| Global search | Ctrl+Shift+P | Command palette navigation/actions; global index M1 | building |
+| Dashboard | Home | Scratch, Safety badge, tools/adapters/helper/disk, Doctor, recent jobs, quick actions | done |
+| Projects | Projects | Scratch + create/list/select; targets/evidence M2 | building |
+| Quick run / Scratch | Any tool, no setup | Scratch job history and search; promote items to a project later | building |
+| Global search | Ctrl+Shift+P | FTS5 over projects/tools/jobs; palette results | done |
 | Teaching review bundle | Project → Export → Review | Read-only HTML + JSON, no executable lab content, redaction by default, teacher/mentor view | planned |
-| Command palette | Ctrl+Shift+P | Navigation, Scratch, Safety Mode actions, global-search placeholder | done |
-| Terminal | Drawer → Terminal | `echo` round trip, resize, cancel, shell exit | planned |
+| Command palette | Ctrl+Shift+P | Navigation, Scratch, Safety Mode, Terminal/Nmap, FTS search results | done |
+| Terminal | Toolbox → Terminal | 9 PTY tests; real xterm screenshot; resize and close kills child | done |
 | Logs | Drawer → Logs | Default metadata audit; configurable full audit (command/output), local 0600, warning; filters/export redact secrets | planned |
-| Settings | Settings | Theme, Safety Mode, terms status, data paths; evidence/audit M1 | done |
+| Settings | Settings | Theme, Safety Mode, terms status, data paths; evidence/audit M2 | done |
 | About/licenses | Drawer → About | Renders upstream commit, GPL-3.0, third-party notices | planned |
 | Terms gate | First run | Blocks until `terms_accepted_version` matches `TERMS.md`; tested | done |
 | Quality gate | `scripts/test.sh` | Guards, ESLint, Vitest, build, Rust fmt/clippy/test, Lean | done |
@@ -36,6 +36,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
+| Home Network Audit | Toolbox → Home audit | M2.5 design in `plan/home-audit.md`; scope guard, inventory, CVE matching, fixtures | planned |
 | Attack adapter selection | Settings → Interfaces | USB adapter detected; internal `wlo1` cannot be selected for injection | planned |
 | Isolated monitor mode | WiFi → Monitor | External wiphy move; target-only rfkill; `wlo1` default route unchanged; kill -9 recovery | planned |
 | Shared adapter mode | WiFi → Shared adapter | Static + monitor + injection probe; action matrix; label “may disconnect”; restore primary link | planned |
@@ -48,7 +49,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Handshakes | Drawer → Handshakes | Import, verify, rename, export; cracked state persists | planned |
 | Hashcrack | Handshakes → Crack / Drawer | Hash type detection; hashcat fixture; cancel; result stored | planned |
 | Local network | Drawer → Local network | Fake `nmap -sn`/neigh fixtures; device/port/OS evidence | planned |
-| Nmap | Drawer → Nmap | Live fake nmap, metrics, cancel, XML/text export | planned |
+| Nmap | Toolbox → Nmap | 11 plan tests; real localhost job; XML parse; cancel path; screenshot | done |
 | Nuclei | Drawer → Nuclei | JSONL fixture; severity groups; finding evidence; export | planned |
 | SearchSploit | Drawer → SearchSploit | JSON fixture; import to Arsenal | planned |
 | Hydra | Drawer → Hydra | Arg validation; fake run; cancel | planned |

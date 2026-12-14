@@ -29,7 +29,7 @@
 | Evidence level silently changes or stores too much | Evidence test covers minimal/standard/full/custom, global and per-run override, 0600 for full, warning, no upload |
 | Full audit silently stores command output or targets | Audit test covers default metadata and explicit full level, 0600, warning, no upload |
 | Search leaks redacted evidence or full text | Search test indexes only the selected evidence level; redacted fields never appear in results or snippets |
-| `useEffect` in React product code | ESLint `no-restricted-syntax` for `useEffect`; only `src/platform/effects.ts` is exempt |
+| `useEffect` in React product code | ESLint `no-restricted-syntax` for `useEffect`; only `src/platform/effects.ts` and `src/platform/terminal-effects.ts` are exempt |
 | Fixed waits (`sleep`, `setTimeout`, `thread::sleep`) | Guard rejects them in product code; tests wait on events with one shared patience helper |
 | Unbounded process output or log growth | Ring-buffer test caps lines; JSONL rotates at a configured size |
 | Rust panic on bad tool output (`unwrap`) | `clippy::unwrap_used` and `expect_used` denied in product code; parsers return `Result` |
@@ -69,3 +69,7 @@
 | Settings are world-readable or live in a shared directory | `settings_write_uses_private_permissions` and `settings_reject_group_or_world_writable_directories` |
 | The Tauri CSP is disabled or the unused opener plugin returns | `check_csp` guard |
 | A background shell job makes tests ignore SIGINT and wait for SIGKILL | `check_test_signal` guard requires `env --default-signal=INT` in both test scripts |
+| Tauri `freezePrototype` breaks xterm 6 key enumeration | `check_csp` rejects `freezePrototype`; CSP and no-remote-content remain the boundary |
+| Cancelling a job after the sink records `failed` leaves the wrong status | `cancel_job` marks `cancelled` before signalling; `cancellation_marks_the_persisted_job_cancelled` |
+| Exporting an XML path outside the reports directory | `export_job` canonicalises and requires the reports prefix; `xml_export_copies_only_from_the_reports_directory` |
+| Screenshots with a personal home path | proof scripts use `XDG_DATA_HOME`/`XDG_STATE_HOME` under `/tmp`; inspect OCR for the username before committing |

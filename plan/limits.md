@@ -194,8 +194,11 @@ guarantee.
   generic `run`.
 - A tool that calls `setsid` can escape the runner's process-group cancel. The
   runner records this as a known limitation until a pidfd-based sweep lands.
-- A chatty tool can still emit one IPC event per line. Batching and a per-job
-  ring buffer land with the runner UI in M1.
+- A chatty tool can still emit one IPC event per line. The UI caps display at
+  2,000 lines; batching and a per-job ring buffer are a follow-up.
+- Tauri `freezePrototype` is disabled because xterm 6 writes to its key enum at
+  module load and WebKit rejects that when prototypes are frozen. Strict CSP,
+  no remote content and React text rendering remain the boundary.
 - `which` still honors `PATH` before the owner/mode check. A same-user PATH
   entry can shadow a tool at the same privilege; system installs are preferred,
   and the privileged helper no longer executes tools.

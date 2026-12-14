@@ -88,13 +88,18 @@ def check_markdown_links(root):
 
 def check_use_effect(root):
     errors = []
-    allowed = (root / "src/platform/effects.ts").resolve()
+    allowed = {
+        (root / "src/platform/effects.ts").resolve(),
+        (root / "src/platform/terminal-effects.ts").resolve(),
+    }
     for path in iter_files(root / "src", {".ts", ".tsx"}):
-        if path.resolve() == allowed:
+        if path.resolve() in allowed:
             continue
         for number, line in enumerate(read(path).splitlines(), 1):
             if re.search(r"\buseEffect\s*\(", line):
-                errors.append(f"{rel(path, root)}:{number}: useEffect is banned outside src/platform/effects.ts")
+                errors.append(
+                    f"{rel(path, root)}:{number}: useEffect is banned outside src/platform/effects.ts and src/platform/terminal-effects.ts"
+                )
     return errors
 
 
@@ -288,6 +293,21 @@ def check_helper_no_generic_run(root):
     return errors
 
 
+def check_terminal_shell(root):
+    path = root / "src-tauri/src/terminal.rs"
+    if not path.is_file():
+        return []
+    text = read(path)
+    if "CommandBuilder::new" not in text:
+        return []
+    errors = []
+    if "SHELL" not in text:
+        errors.append("src-tauri/src/terminal.rs: shell must come from $SHELL")
+    if "/bin/bash" not in text:
+        errors.append("src-tauri/src/terminal.rs: shell fallback must be /bin/bash")
+    return errors
+
+
 def check_test_signal(root):
     errors = []
     for name in ("scripts/test.sh", "scripts/test-fast.sh"):
@@ -314,9 +334,14 @@ def check_csp(root):
         except json.JSONDecodeError as exc:
             errors.append(f"src-tauri/tauri.conf.json: invalid JSON: {exc}")
             data = {}
-        csp = data.get("app", {}).get("security", {}).get("csp")
+        security = data.get("app", {}).get("security", {})
+        csp = security.get("csp")
         if not isinstance(csp, str) or "default-src 'self'" not in csp:
             errors.append("src-tauri/tauri.conf.json: strict CSP is missing")
+        if security.get("freezePrototype"):
+            errors.append(
+                "src-tauri/tauri.conf.json: freezePrototype breaks xterm 6 and must stay off"
+            )
     capabilities = root / "src-tauri/capabilities/default.json"
     if capabilities.is_file():
         try:
@@ -362,6 +387,7 @@ CHECKS = (
     check_no_comments,
     check_single_doctor_source,
     check_helper_no_generic_run,
+    check_terminal_shell,
     check_test_signal,
     check_ci_gate,
     check_csp,

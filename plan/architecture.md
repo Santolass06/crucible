@@ -56,6 +56,10 @@ Modules:
 
 - `runner` — spawn an argv array, stream stdout/stderr as events, cancel by
   process group, enforce timeouts, never invoke a shell.
+- `terminal` — local PTY sessions, base64 output events, resize, close/reap;
+  user shell only, no root.
+- `jobs` — JSONL job logs and a persistent sink; `storage` owns SQLite projects,
+  jobs, FTS5 search and private paths.
 - `privilege` — locate/verify `crucible-helper`, build JSON requests, stream
   responses, map errors.
 - `tools` — manifest, detection, version parsing, install methods, doctor.

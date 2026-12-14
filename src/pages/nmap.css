@@ -1,0 +1,325 @@
+.nmap-page {
+  max-width: 1560px;
+}
+
+.nmap-back-icon {
+  transform: scaleX(-1);
+}
+
+.nmap-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nmap-form-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.9fr) minmax(220px, 1fr) minmax(260px, 1.3fr);
+  gap: 10px 12px;
+}
+
+.nmap-field-hint {
+  color: var(--cr-text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.45;
+}
+
+.nmap-field-hint code {
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.6875rem;
+}
+
+.nmap-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--cr-border-subtle);
+  border-left: 2px solid var(--cr-accent);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-canvas);
+}
+
+.nmap-profile.is-root {
+  border-left-color: var(--cr-warn);
+}
+
+.nmap-profile-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nmap-profile-name {
+  color: var(--cr-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.nmap-profile p {
+  margin: 0;
+  color: var(--cr-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.nmap-profile-args {
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.nmap-profile .nmap-root-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: var(--cr-warn);
+}
+
+.nmap-root-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nmap-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nmap-form-note {
+  flex: 1;
+  min-width: 240px;
+}
+
+.nmap-metrics {
+  align-items: stretch;
+}
+
+.nmap-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.nmap-workbench > .panel {
+  min-width: 0;
+}
+
+.nmap-console-panel {
+  overflow: hidden;
+}
+
+.nmap-console {
+  height: clamp(300px, 44vh, 560px);
+  padding: 10px 12px;
+  overflow: auto;
+  background: var(--cr-sunken);
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.75rem;
+  font-variant-ligatures: none;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+
+.nmap-console:focus-visible {
+  outline-offset: -2px;
+}
+
+.nmap-console-line {
+  min-height: 1.55em;
+  border-radius: 2px;
+}
+
+.nmap-console-line.is-stderr {
+  margin: 0 -4px;
+  padding: 0 4px;
+  background: var(--cr-danger-muted);
+  color: var(--cr-danger-muted-text);
+}
+
+.nmap-console-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cr-text-muted);
+}
+
+.nmap-console-waiting::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cr-info);
+  animation: nmap-pulse 1.4s var(--cr-ease-standard) infinite;
+}
+
+.nmap-console-body {
+  padding: 14px;
+}
+
+@keyframes nmap-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.nmap-job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nmap-job {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--cr-border-subtle);
+  border-left: 2px solid transparent;
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-canvas);
+}
+
+.nmap-job.is-active {
+  border-left-color: var(--cr-accent);
+}
+
+.nmap-job-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nmap-job-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.nmap-job-active {
+  color: var(--cr-accent);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nmap-job-tool {
+  color: var(--cr-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.nmap-job-args {
+  overflow: hidden;
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nmap-job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  color: var(--cr-text-muted);
+  font-size: 0.6875rem;
+}
+
+.nmap-job-started {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nmap-job-started svg {
+  flex: none;
+}
+
+.nmap-job-exit {
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  white-space: nowrap;
+}
+
+.nmap-export-note {
+  margin: 10px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--cr-border-subtle);
+  color: var(--cr-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1280px) {
+  .nmap-form-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .nmap-field-args {
+    grid-column: 1 / -1;
+  }
+
+  .nmap-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nmap-console {
+    height: clamp(280px, 40vh, 460px);
+  }
+}
+
+@media (max-width: 960px) {
+  .nmap-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nmap-field-args {
+    grid-column: auto;
+  }
+
+  .nmap-form-note {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .nmap-console {
+    height: min(52vh, 420px);
+    min-height: 240px;
+  }
+
+  .nmap-job-args {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nmap-console-waiting::before {
+    animation: none;
+  }
+}

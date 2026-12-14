@@ -12,47 +12,84 @@ type ToolboxPageProps = {
   refreshing: boolean;
   onRefresh: () => void;
   onNavigate: (destination: Destination) => void;
+  onOpenModule: (module: "terminal" | "nmap") => void;
 };
 
-const MODULES: Array<{ name: string; milestone: string; description: string; icon: IconName }> = [
+type WorkbenchModule = "terminal" | "nmap";
+
+type ModuleCard = {
+  name: string;
+  milestone: string;
+  description: string;
+  icon: IconName;
+  open: WorkbenchModule | null;
+};
+
+const MODULES: ModuleCard[] = [
+  {
+    name: "Terminal",
+    milestone: "M1",
+    description: "Local PTY shell with tabs, resize, copy and paste. Closing a tab ends the session; no root shell in M1.",
+    icon: "terminal",
+    open: "terminal",
+  },
   {
     name: "Nmap",
     milestone: "M1",
     description: "Profiles, target scope, live output, ports, metrics, and XML or text export.",
     icon: "network",
+    open: "nmap",
+  },
+  {
+    name: "Home audit",
+    milestone: "M2.5",
+    description: "Guided inventory of routers, cameras and IoT devices, with CVE matching and remediation. Safe first; intrusive per device.",
+    icon: "home",
+    open: null,
   },
   {
     name: "WiFi",
     milestone: "M3",
     description: "Monitor mode, handshake capture, deauth, and WPS on the external adapter.",
     icon: "wifi",
+    open: null,
   },
   {
     name: "BLE",
     milestone: "M5",
     description: "Advertisement scan, GATT explorer, Fast Pair model lookup, and WhisperPair checks.",
     icon: "bluetooth",
+    open: null,
   },
   {
     name: "Metasploit",
     milestone: "M4",
     description: "Raw msfconsole, curated presets, module browser, sessions, and user modules.",
     icon: "terminal",
+    open: null,
   },
 ];
 
-export function ToolboxPage({ tools, adapters, refreshing, onRefresh, onNavigate }: ToolboxPageProps) {
+export function ToolboxPage({
+  tools,
+  adapters,
+  refreshing,
+  onRefresh,
+  onNavigate,
+  onOpenModule,
+}: ToolboxPageProps) {
   const installed = tools.filter((tool) => tool.installed).length;
   const requiredMissing = tools.filter((tool) => tool.required && !tool.installed).length;
   const external = adapters.filter((adapter) => !adapter.internal).length;
   const toolsTone = requiredMissing > 0 ? "danger" : tools.length > 0 && installed === tools.length ? "safe" : "neutral";
+  const availableModules = MODULES.filter((module) => module.open !== null).length;
 
   return (
     <div className="page">
       <PageHeader
         eyebrow="Local toolchain"
         title="Toolbox"
-        description="Read-only detection of native Linux tools and adapters. Installation and live runners arrive in later milestones."
+        description="Read-only detection of native Linux tools and adapters. Terminal and Nmap run locally; installation and the remaining runners arrive in later milestones."
         actions={
           <>
             <button type="button" className="btn" onClick={() => onNavigate("home")}>
@@ -134,21 +171,38 @@ export function ToolboxPage({ tools, adapters, refreshing, onRefresh, onNavigate
 
       <Section
         title="Workbench modules"
-        description="Planned tool surfaces. These are placeholders, not disabled controls."
-        actions={<Badge tone="lab">Roadmap</Badge>}
+        description="Terminal and Nmap run locally in M1. WiFi, BLE, and Metasploit remain roadmap surfaces."
+        actions={<Badge tone="accent">{availableModules} available</Badge>}
       >
         <div className="module-grid">
-          {MODULES.map((module) => (
-            <article className="module-card" key={module.name}>
-              <header>
-                <Icon name={module.icon} size={18} />
-                <h3>{module.name}</h3>
-                <Badge tone="neutral">{module.milestone}</Badge>
-              </header>
-              <p>{module.description}</p>
-              <footer>Not in this build</footer>
-            </article>
-          ))}
+          {MODULES.map((module) => {
+            const open = module.open;
+            return (
+              <article className="module-card" key={module.name}>
+                <header>
+                  <Icon name={module.icon} size={18} />
+                  <h3>{module.name}</h3>
+                  <Badge tone={open ? "accent" : "neutral"}>{module.milestone}</Badge>
+                </header>
+                <p>{module.description}</p>
+                <footer>
+                  {open ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label={`Open ${module.name}`}
+                      onClick={() => onOpenModule(open)}
+                    >
+                      Open
+                      <Icon name="arrow-right" size={13} />
+                    </button>
+                  ) : (
+                    <span>Roadmap · not in this build</span>
+                  )}
+                </footer>
+              </article>
+            );
+          })}
         </div>
       </Section>
     </div>

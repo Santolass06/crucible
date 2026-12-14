@@ -14,6 +14,7 @@ use crate::error::AppError;
 pub const TERMS_VERSION: &str = "2026-12-14";
 
 const MAX_TERMS_VERSION_LENGTH: usize = 64;
+const MAX_PROJECT_ID_LENGTH: usize = 64;
 const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 const TEMP_FILE_ATTEMPTS: u32 = 32;
 
@@ -40,6 +41,7 @@ pub struct Settings {
     pub safety_mode: SafetyMode,
     pub terms_accepted_version: Option<String>,
     pub theme: Theme,
+    pub active_project_id: Option<String>,
 }
 
 pub struct SettingsStore {
@@ -117,6 +119,32 @@ pub fn accept_terms(
         settings.terms_accepted_version = Some(version);
         settings
     })
+}
+
+pub fn set_active_project(
+    state: State<'_, SettingsStore>,
+    project_id: String,
+) -> Result<Settings, AppError> {
+    let project_id = project_id.trim().to_string();
+    validate_project_id(&project_id)?;
+    state.update(|mut settings| {
+        settings.active_project_id = Some(project_id);
+        settings
+    })
+}
+
+fn validate_project_id(project_id: &str) -> Result<(), AppError> {
+    if project_id.is_empty()
+        || project_id.chars().count() > MAX_PROJECT_ID_LENGTH
+        || !project_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+    {
+        return Err(AppError::invalid(
+            "project id must be 1 to 64 ASCII alphanumeric, dash or underscore characters",
+        ));
+    }
+    Ok(())
 }
 
 fn accepted_version(version: Option<String>) -> Result<String, AppError> {
@@ -283,6 +311,7 @@ mod tests {
             safety_mode: SafetyMode::Intrusive,
             terms_accepted_version: Some(TERMS_VERSION.to_string()),
             theme: Theme::Light,
+            active_project_id: Some("scratch".to_string()),
         };
 
         write_settings_atomic(&path, &settings).expect("atomic write");
@@ -293,6 +322,7 @@ mod tests {
             safety_mode: SafetyMode::Destructive,
             terms_accepted_version: None,
             theme: Theme::Dark,
+            active_project_id: None,
         };
         write_settings_atomic(&path, &replacement).expect("atomic replace");
         assert_eq!(
@@ -365,6 +395,17 @@ mod tests {
         assert_eq!(settings.safety_mode, SafetyMode::Safe);
         assert_eq!(settings.terms_accepted_version, None);
         assert_eq!(settings.theme, Theme::Dark);
+        assert_eq!(settings.active_project_id, None);
+    }
+
+    #[test]
+    fn project_id_validation_rejects_unsafe_values() {
+        assert!(validate_project_id("scratch").is_ok());
+        assert!(validate_project_id("project-2026_01").is_ok());
+        assert!(validate_project_id("").is_err());
+        assert!(validate_project_id("../escape").is_err());
+        assert!(validate_project_id("with space").is_err());
+        assert!(validate_project_id(&"a".repeat(65)).is_err());
     }
 
     #[test]
