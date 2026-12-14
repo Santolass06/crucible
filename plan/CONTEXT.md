@@ -88,6 +88,7 @@ manager and diagnostics, and no VNC.
 - `research/upstream/lab-cves.md` — 8 Tier 1, 12 Tier 2, 43 Tier 3/elective labs,
   containment and licensing.
 - `plan/cve-selection.md` — installed-base-over-recency policy.
+- `research/urban-hack-sentinel-analysis.md` — reuse/reject audit and contracts.
 - `research/learning-platforms-analysis.md` — 10 learning ideas, 5 to avoid,
   learning loop and teacher workflow.
 - `research/ui-ux-patterns.md` — 15 patterns, 10 anti-patterns, IA, keyboard,

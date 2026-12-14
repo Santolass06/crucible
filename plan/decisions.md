@@ -163,6 +163,19 @@ own network. The distinction is about our code, not the user's tool: Crucible
 does not implement its own remote-command channel, and the lab is the teaching
 surface. Both profiles run the installed framework with fixed argv.
 
+## ADR-020 — Reuse Urban Hack Sentinel contracts, not its engine
+
+Status: accepted.
+
+Adopt the default-deny authorize gateway, probe-backed capability report,
+persisted job model with one terminal event, dual-hash evidence bundle,
+retention only for logs/full evidence, tool integrity manifest, executable-only
+content registry, dry-run plan, per-adapter radio lock, local-only wardriving,
+passive Fast Pair lookup and teaching result card. Reject the chroot stack,
+in-process plugin manager, MSF RPC wrapper, HID/account-key code, attack-all
+fan-out, speculative detectors, MQTT/CoAP fuzzing and uploads. See
+`plan/urban-reuse.md`.
+
 ## ADR-019 — Five-destination UI and Graphite Ledger visual system
 
 Status: accepted.

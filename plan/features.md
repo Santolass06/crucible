@@ -61,6 +61,9 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | CVE pack loader | Drawer → CVE Pack | Pack version, SHA-256 and Ed25519 signature verified; bad/old pack rejected | planned |
 | CVE list filter | Drawer → CVE Pack | Entries with no variant for the current mode are absent; tested for safe/lab/destructive | planned |
 | CVE runner | CVE Pack → entry | Visible variants run per mode; local fixtures give different results | planned |
+| Dry-run plan | Any active action | Shows target, argv, side effects and required mode; no fake success | planned |
+| Radio lock | WiFi/BLE | One owner per adapter; concurrent requests serialize; cancel releases | planned |
+| Teaching result card | CVE/Lab result | Expected vs observed, confidence, evidence hash, remediation, replay | planned |
 | CVE evidence | CVE Pack → result | Levels: minimal, standard (default), full, custom; global default + per-run override; full is local 0600 with warning | planned |
 | Nuclei templates | CVE Pack / Nuclei | Vendored/pinned templates; single user-downloaded template with digest, banned-string check and uncurated badge | planned |
 | Arsenal | Drawer → Arsenal | Template variables validate; malformed template rejected; fake run | planned |
