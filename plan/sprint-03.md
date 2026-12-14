@@ -114,8 +114,8 @@ Frontend Arsenal: `src/pages/ArsenalPage.tsx`, `src/pages/arsenal.css`.
 
 ## Proof log
 
-- Rust: 57 lib + 10 Arsenal + 10 LAN + 15 Nuclei + 13 Nmap + 13 storage +
-  10 terminal + 6 jobs + 2 helper integration tests; clippy zero warnings.
+- Rust: 57 lib + 11 Arsenal + 10 LAN + 15 Nuclei + 13 Nmap + 13 storage +
+  10 terminal + 8 jobs + 2 helper integration tests; clippy zero warnings.
 - Frontend: 106 Vitest tests (LAN/Nuclei/Arsenal models and existing suites).
 - LAN: real `nmap -sn` against `127.0.0.1/32` returned one host; production
   screenshot `docs/screenshots/m2a-lan.png`.
