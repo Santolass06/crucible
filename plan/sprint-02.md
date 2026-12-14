@@ -1,6 +1,6 @@
 # Sprint 02 — M1 terminal, Nmap, jobs, search
 
-Status: in progress
+Status: done
 Mode: gate-driven, parallel workstreams with fixed interfaces
 
 ## Goal
@@ -204,7 +204,8 @@ Frontend search/projects/dashboard: `src/pages/ProjectsPage.tsx`,
 - Search: FTS5 over projects, tools and jobs; punctuation-safe queries.
 - Jobs: `JobLogSink` JSONL, SQLite status, cancellation preserved before signal.
 - Projects: Scratch seeded; create/list/select; active project in settings.
-- Gate: `scripts/test.sh` green; CI runs the same script.
+- Gate: `scripts/test.sh` green; CI run `49287287228` green in 3m49s on
+  commit `8b74cec`; CI runs the same script.
 - `freezePrototype` is off: xterm 6 assigns a key enum at module load and WebKit
   rejects it when prototypes are frozen. Strict CSP and no remote content remain.
 - Known gaps: root Nmap profiles are blocked; full project targets/evidence are
