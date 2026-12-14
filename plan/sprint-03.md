@@ -1,6 +1,6 @@
 # Sprint 03 — M2A local network, Nuclei, SearchSploit/Arsenal
 
-Status: in progress
+Status: done (security audit follow-up tracked)
 Mode: gate-driven, parallel backend modules, coordinator-owned shell
 
 ## Goal
@@ -126,4 +126,5 @@ Frontend Arsenal: `src/pages/ArsenalPage.tsx`, `src/pages/arsenal.css`.
 - No live external scan in tests. Nuclei and SearchSploit are absent on the
   reference host; their execution paths are covered by plans/parsers and error
   states, not by a live binary.
-- `scripts/test.sh` green; CI runs the same gate.
+- `scripts/test.sh` green; CI run `49300960771` green in 3m47s on commit
+  `8cacde3`; CI runs the same gate.
