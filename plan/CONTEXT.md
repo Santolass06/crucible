@@ -3,12 +3,14 @@
 ## Where we are
 
 Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
-detailed plan is closed (Topics 0–12). Sprint 01 / M0 is implemented and the gate is green: shell, settings, Safety
-Mode, tool registry, Doctor, adapter inventory, runner, helper self-check, tests
-and CI. A hardening pass measured and fixed the hot path: Doctor is 77-89x faster cold
-and about 800x warm, the `airodump-ng` probe is 1231x faster, and the fast test
-loop is 1.3-1.8 s; the remaining limits are recorded in `plan/limits.md`. M1 is next. Mutation tooling is a follow-up: Tauri scratch
-builds make mutants unviable.
+detailed plan is closed (Topics 0–12). M0, M1 and M2A are implemented and
+CI-green: shell, settings, Safety Mode, tool registry, Doctor, adapters, runner,
+helper self-check, PTY terminal, Nmap jobs/export, SQLite projects/jobs/search,
+LAN discovery, Nuclei parser and SearchSploit/Arsenal. A hardening pass made
+Doctor 77-89x faster cold and about 800x warm; the fast test loop is 1.3-1.8 s.
+M2B is the CVE pack loader and first curated entries; the Home Network Audit is
+M2.5 and designed in `plan/home-audit.md`. Mutation tooling remains a follow-up:
+Tauri scratch builds make mutants unviable.
 
 ## What this is
 
