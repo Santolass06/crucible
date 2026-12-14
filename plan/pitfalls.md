@@ -1,0 +1,62 @@
+# Pitfalls and the checks that lock them
+
+| Pitfall | Check |
+|---|---|
+| Building a shell string and passing it to a runner | `Runner` accepts only `Vec<String>`; guard rejects `Command::new("sh")`, `bash -c`, and template concatenation in product code; test a target containing `; rm -rf` |
+| Using the internal interface without the Shared adapter opt-in and probe | Tests reject internal injection unless shared mode is enabled; capability matrix hides unproven actions; restore test verifies the primary link |
+| A shared-adapter action appears without a proven capability | Matrix test covers managed/monitor/injection/AP and asserts unproven actions are hidden |
+| Shared adapter leaves the primary link down or monitor on | Kill/probe cleanup test restores type, NM, rfkill and removes the transient monitor interface |
+| Moving a WiFi netdev with `ip link set ... netns` | Unit test asserts the helper uses `iw phy ... set netns name`; the netdev move is rejected for cfg80211 interfaces |
+| Changing global rfkill or regulatory domain for the whole machine | Helper test asserts rfkill is targeted to the attack wiphy and the previous regulatory domain is restored; watchdog test |
+| `airmon-ng check kill` or a global `pkill` | Guard rejects both; WPS engine test asserts only the isolated interface is touched |
+| Killing host `wpa_supplicant`/`NetworkManager` | Guard rejects `airmon-ng check kill`, `pkill wpa_supplicant`, `killall wpa_supplicant`; WPS engine test asserts no global kill |
+| Leaving monitor mode or a stale namespace after a crash | Kill -9 recovery test restores the phy, sets managed mode, and verifies the internal default route |
+| Root-owned capture files | Helper integration test asserts output files are owned by `PKEXEC_UID` |
+| Ambient capabilities wider than needed | Helper test asserts only `NET_RAW`/`NET_ADMIN`/`NET_BIND_SERVICE`; unknown capability rejected |
+| A destructive variant that runs while Safety Mode is below destructive | Runtime and UI tests assert the variant is filtered out; content guard requires `mode: destructive` and a warning |
+| A destructive-only CVE shown in Safe mode | UI test asserts the entry is absent, not disabled; list filter is a pure function tested across all three modes |
+| Safety Mode copy implies it gates the lab, Metasploit or user modules | Copy test checks the “normal app” label; Lab and MSF pages state they are separate surfaces |
+| Lowering Safety Mode stops or hides a lab | Lab lifecycle test asserts labs continue until Stop/Reset on the Lab page |
+| A destructive variant with no warning | Content guard rejects it; the UI shows a persistent Safety Mode badge |
+| A CVE check that flags a patched service | Every entry has a vulnerable and a patched fixture; false-positive evidence is mandatory |
+| A check says Safe from a timeout, WAF or version-only evidence | Result test requires confirmed negative evidence for `safe`; otherwise `unknown`/`likely` |
+| BLE lab features running without Safety Mode | State-machine test blocks account-key/HFP paths when the global mode is off; default scan is passive |
+| Account keys persisted without explicit level B/C | Test asserts A writes nothing; B/C encrypt locally, never log/upload, and offer delete |
+| HFP upload happens silently | Test asserts A/B never upload; C requires explicit per-run action, TLS and a user-provided endpoint |
+| Terms acceptance missing or stale | First-run test blocks the app until `terms_accepted_version` matches `TERMS.md`; a new version re-prompts once |
+| Secrets in logs or reports | Redaction test injects a password/PSK/API key and asserts it is absent from JSONL and export |
+| Safety Mode audit leaks targets or command output | Audit test checks only timestamp, modes, user, job IDs and tool names are present |
+| Evidence level silently changes or stores too much | Evidence test covers minimal/standard/full/custom, global and per-run override, 0600 for full, warning, no upload |
+| Full audit silently stores command output or targets | Audit test covers default metadata and explicit full level, 0600, warning, no upload |
+| Search leaks redacted evidence or full text | Search test indexes only the selected evidence level; redacted fields never appear in results or snippets |
+| `useEffect` in React product code | ESLint `no-restricted-syntax` for `useEffect`; only `src/platform/effects.ts` is exempt |
+| Fixed waits (`sleep`, `setTimeout`, `thread::sleep`) | Guard rejects them in product code; tests wait on events with one shared patience helper |
+| Unbounded process output or log growth | Ring-buffer test caps lines; JSONL rotates at a configured size |
+| Rust panic on bad tool output (`unwrap`) | `clippy::unwrap_used` and `expect_used` denied in product code; parsers return `Result` |
+| Cross-imports from frontend to backend | Boundary guard fails `src/` importing `src-tauri/`; Rust module graph check |
+| Missing licence/attribution after copying content | Guard checks `LICENSE`, `THIRD-PARTY-NOTICES.md`, and every `content/` entry has a source/reference |
+| Downloaded static tool with no checksum | Installer test rejects a wrong SHA-256 and a non-HTTPS URL |
+| Interface renamed between boots | Adapter identity stores MAC and phy path; test renames the netdev and still selects the adapter |
+| Wordlist or capture path with spaces/quotes | Runner and storage tests use paths with spaces, quotes, and Unicode |
+| VNC creeping back into scope | `plan/features.md` has VNC dropped; guard rejects a `vnc` feature flag |
+| Live scanning in CI | CI uses fake binaries and local fixtures; guard checks no test starts `nmap`/`nuclei`/`msf` against a non-loopback address |
+| Missing proof for a feature | `scripts/guards.py` checks every feature row names a test; a feature without a test fails |
+| A Lean model drifts from the implementation | Differential test feeds the same random inputs to the compiled model and the real function; mismatch fails |
+| Mutation survivors are ignored | Sprint gate reports survivors per changed module; each is killed or accepted with a reason |
+| A lab target outside the lab network | Lab runner test rejects public IPs, host interfaces and the default route; exploit target guard test |
+| A lab container reaching the host or LAN | Integration test asserts the `--internal` network has no route; no published port except loopback |
+| A lab container with a host mount, Docker socket, host network or privileged flag | Lab runner test rejects each flag; `lab.yaml` schema denies them |
+| A persistence demo surviving reset on the host or target | Test writes a marker inside the target, resets, asserts it is gone; host paths deny writes |
+| A DoS lab exhausting the host | cgroup test asserts CPU/memory/PID limits and host responsiveness |
+| A proprietary image redistributed with the app | License guard checks `sources.lock`; proprietary images are user-supplied |
+| A lab that the host cannot run appears and fails at start | Catalog filter test hides wrong-arch/insufficient-RAM entries; installable runtime shows a requirement and install link |
+| A `.crucible` package escapes or executes on the host | Import test rejects zip traversal, zip bombs, host mounts, Docker socket, privileged, host network, external target, unpinned image, bad checksum and invalid signature; exploit runs in the attacker container |
+| An advanced lab silently escapes the isolated profile | Default test rejects every advanced flag; advanced test requires global opt-in, `requires_advanced`, explicit package trust and shows the host-integrated badge |
+| A package starts automatically after import | Import test asserts install only; Start is an explicit action |
+| A downloaded Nuclei template bypasses review | User-template test checks digest, source, banned strings, methods, confirmation and uncurated badge |
+| A CVE pack update is unsigned or silently applied | Update test rejects bad signature, digest mismatch, old app and silent background install |
+| A lab shell or container surviving reset | Reset test checks containers, network, volumes, ports and child processes |
+| QEMU used as the tool execution engine | Boundary test rejects QEMU outside the optional lab backend |
+| A lab MSF session escaping the lab target guard | Lab profile test refuses a public IP or host interface; normal MSF has no such guard by design |
+| A user MSF module installed or executed without an explicit action | Install test requires a chosen folder/zip, shows the module path and a warning, and never auto-runs; after install the app does not claim to filter it |
+| A lab session lost after reset | Session-store test keeps the transcript and code; reset deletes target state only, replay gets a new run id |

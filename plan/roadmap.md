@@ -1,0 +1,201 @@
+# Roadmap
+
+The order is dependency-driven: the runner, privilege boundary, and isolation
+model come before any module that can touch a network. CVE content is authored
+alongside the modules that run it, not as a final dump.
+
+## M0 — Foundation and hardware inventory (3–5 days)
+
+Deliverables:
+
+- Tauri shell, drawer navigation, Material 3 theme, settings, logging.
+- Terms gate accepted once, stored as `terms_accepted_version`.
+- Global Safety Mode setting (`safe`, `intrusive`, `destructive`), off by
+  default, persistent badge and audit.
+- Rust `Runner` (argv-only, streaming, cancel), `crucible-helper` with allowlist,
+  polkit/sudo integration, tool registry, doctor.
+- Adapter inventory: internal vs external, driver, phy, monitor/injection test.
+- Network namespace lifecycle skeleton: create, move external phy, enter, stop,
+  restore, verify internal link.
+- `scripts/test.sh`, guards, first-run setup.
+
+Proof:
+
+- `crucible-helper` rejects shell metacharacters and unknown tools in tests.
+- The external adapter moves into the namespace and back; `wlo1` keeps its
+  default route and connectivity through the whole test.
+- The app opens from the launcher, shows the detected tools, and runs a
+  harmless `nmap -sT` against localhost.
+
+## M1 — Terminal, Dashboard, Nmap (4–6 days)
+
+Deliverables:
+
+- xterm.js terminal with PTY, tabs, copy/paste, resize, host shell; explicit
+  root-shell path through the helper or an external terminal.
+- Dashboard: toolchain, interfaces, capture count, recent activity, quick actions.
+- Nmap: profiles, custom flags, live output, metrics, cancel, history, XML/text
+  export, root-only flags clearly marked.
+
+Proof:
+
+- Nmap against localhost and a lab host, cancel mid-scan, save and parse XML.
+- Terminal survives resize and shell exit; closing the tab kills the child.
+- A screenshot of the real window on Omarchy.
+
+## M2 — Local network, Nuclei, SearchSploit, CVE pack loader (5–7 days)
+
+Deliverables:
+
+- Host discovery (`nmap -sn`, neighbour table, mDNS/SSDP/NetBIOS fallbacks),
+  device detail, port list, OS/service evidence.
+- Nuclei target list, severity filter, JSONL findings, evidence, export.
+- SearchSploit query and import into Arsenal.
+- CVE pack schema with safe/destructive variants, loader, UI, local fixtures,
+  first curated entries. Destructive variants are inert when the global mode is
+  off.
+
+Proof:
+
+- A local test network with mock hosts is discovered; no live external scan.
+- Nuclei runs against a deliberately vulnerable local fixture and a patched one;
+  findings differ as expected.
+- Every CVE entry passes schema and false-positive tests.
+- A destructive variant is blocked with the mode off and enabled with it on.
+
+## M3 — WiFi attack path and isolation (7–10 days)
+
+Deliverables:
+
+- Interface assignment per function (scan, capture, deauth, WPS), safe mode.
+- Monitor mode in the attack namespace; channel control; regulatory domain.
+- Scan/AP list, capture with airodump CSV/PCAP, handshake verification,
+  deauth with explicit target, WPS engine port, MAC changer.
+- Handshake storage, import/export, aircrack-ng and hashcat cracking,
+  wordlist picker.
+- Cleanup and crash recovery: no monitor interface, no stale namespace, no
+  host WiFi interruption.
+
+Proof:
+
+- `research/upstream/network-isolation.md` test matrix: enable monitor, capture for a
+  bounded time, deauth a lab AP, stop, restore, verify `wlo1` connectivity.
+- A handshake captured in a lab is cracked with a known wordlist.
+- A guard fails if code tries to put `wlo1` into monitor mode.
+
+## M4 — Metasploit, Arsenal, Hydra, Cameradar, reports (5–7 days)
+
+Deliverables:
+
+- MSF normal profile: raw `msfconsole`, curated presets, live module browser,
+  user module install, `msfvenom`, sessions. Lab profile adds guided exercises,
+  a disposable target, walkthrough and reset.
+- Arsenal database with template variables, validation, confirmation, logs.
+- Hydra dialog and Cameradar scan.
+- Report/export pipeline: Markdown/JSON evidence bundle with redaction.
+
+Proof:
+
+- `msfvenom` payload generated and verified; console starts/stops cleanly.
+- An Arsenal template with `{IP}`/`{PORT}` runs against a local fixture; a
+  malformed template is rejected.
+- Report contains the evidence and no secrets when redaction is on.
+
+## M4B — Lab foundation and pilots (3–4 weeks)
+
+Deliverables:
+
+- Rootless Podman lab runner: create `--internal` network, start/stop/reset,
+  per-target resource limits, target guard, orphan cleanup.
+- Lab UI with catalog, destructive badge, terminal, code viewer, progress.
+- Tier 1 containers: Log4Shell, Spring4Shell, PHP2Shell, Vite, React2Shell,
+  Jenkins, Shellshock, vsftpd.
+- Three pilots: reflected XSS, SQL injection, stack overflow.
+- Tracks, tiers, recommended paths; `content/lab/<slug>/` schema, walkthrough,
+  patch, detect, expected results.
+- Content license policy (SEED link-only; no CC BY-NC-SA content in GPL).
+
+Proof:
+
+- Target starts in under three minutes; exploit works; patched control fails.
+- Reset removes containers, network, volumes and ports.
+- A lab container cannot reach the host default route or a public IP.
+- A DoS lab is contained by cgroups; the host stays responsive.
+- The lab runner rejects a public target or a host interface.
+
+## M5 — BLE / WhisperPair and GeoMac (4–6 weeks)
+
+Deliverables:
+
+- BLE scanner with advertisement history, GATT explorer, Fast Pair model
+  database, WhisperPair verification.
+- Global Safety Mode unlocks the full chain, account-key writes, and HFP
+  capture. A `LabSession` limits it to one named device at a time. Keys are
+  never persisted or exported.
+- GeoMac: map, pin filters, Apple WLoc lookup, KML/CSV export, manual import.
+
+Proof:
+
+- BLE scan against a known device; advertisement data parsed and stored.
+- WhisperPair passive/firmware verification reports evidence; the active chain
+  is blocked when Safety Mode is below destructive.
+- The protocol engine passes against a Fast Pair simulator and fails closed
+  when the model public key is missing.
+- GeoMac pins appear on the map and export to KML/CSV.
+
+## M5B — Lab exploit library (4–6 weeks)
+
+Deliverables:
+
+- Remaining concept web labs: stored/DOM XSS, CSRF, SSRF, auth/IDOR,
+  deserialization.
+- Tier 2 containers: Next.js, Tomcat partial PUT, Struts2, OFBiz, GitLab (heavy),
+  TeamCity, WebLogic, SambaCry, Heartbleed, Erlang SSH, WordPress, Tomcat
+  Tribes.
+- Annotated exploit code, vulnerable/patched source diff, detection signature.
+- Lab authoring: create, test, export `.crucible`, import with validation and
+  signature, attacker container, review/replay.
+- Capability gates: RAM/CPU/architecture, user-supplied media, licensing.
+
+Proof:
+
+- Each lab has vulnerable and patched fixtures; the patched run fails.
+- Heavy labs are hidden on hosts that cannot run them.
+- No proprietary image is redistributed; user-supplied paths are documented.
+
+## Sprint gate
+
+Every sprint closes with `scripts/test.sh`, `scripts/models.sh` and the mutation
+report on the diff. Survivors are killed or accepted with a reason; the release
+proof bundle is archived.
+
+## M6 — Packaging and release (3–4 days)
+
+Deliverables:
+
+- Arch package, desktop file, icon, polkit/sudo setup, optional udev rule.
+- pt-PT and en UI catalogs; English source strings.
+- Docs: install, first run, adapter isolation, CVE pack authoring, safety.
+- Screenshots, license audit, release notes.
+
+Proof:
+
+- Clean install on the reference host, launch from the app launcher, run the
+  doctor, and complete the first-run flow.
+- `scripts/test.sh` green from a clean checkout.
+- `LICENSE`, `THIRD-PARTY-NOTICES.md`, and upstream provenance present.
+
+## Estimates
+
+| Scope | Milestones | Focused effort |
+|---|---|---|
+| First usable | M0–M1 | ~1.5–2 weeks |
+| Core pentest | M0–M3 | ~3–4 weeks |
+| Core + lab foundation | M0–M4B | ~7–10 weeks |
+| With BLE | M0–M5 | ~9–13 weeks |
+| Full lab + BLE | M0–M5B | ~13–19 weeks |
+| Release | M0–M6 | ~14–20 weeks |
+| VM/radio lab (optional) | M6B | +4–8 weeks |
+
+Estimates assume the owner is available for hardware tests (monitor mode,
+injection, BLE) and that package installation is allowed.
