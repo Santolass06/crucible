@@ -1,6 +1,6 @@
 # Sprint 05 — M2.5 Home Network Audit (thin slice)
 
-Status: done (gate-green; CI pending final push)
+Status: done (gate-green; CI 49343671569 green on a9ce011)
 Mode: gate-driven; backend and content first, UI last
 
 ## Goal
@@ -122,6 +122,7 @@ KEV, first/last seen and optional retest reference.
 
 - Gate: `scripts/test.sh` green: guards self-test, ESLint, Vitest, build, Rust
   fmt/clippy/test, Lean model. **196 Rust + 133 frontend tests**.
+- CI: run 49343671569 green in 3m11s on `a9ce011`.
 - Content: eight entries × vulnerable/patched/ambiguous fixtures:
   `every_curated_entry_classifies_vulnerable_patched_and_ambiguous_fixtures`.
   The four new home entries cover a camera read, a camera capability read, a
