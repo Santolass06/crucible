@@ -99,6 +99,17 @@ impl SettingsStore {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_test(mode: SafetyMode) -> Self {
+        Self::new(
+            None,
+            Settings {
+                safety_mode: mode,
+                ..Settings::default()
+            },
+        )
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Settings>, AppError> {
         self.settings
             .lock()

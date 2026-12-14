@@ -235,7 +235,7 @@ fn sanitize_text(value: &str, limit: usize) -> Option<String> {
     }
 }
 
-fn normalize_mac(value: &str) -> Option<String> {
+pub(crate) fn normalize_mac(value: &str) -> Option<String> {
     let value = value.trim();
     if value.len() > MAX_MAC_CHARS || value.len() != 17 {
         return None;

@@ -384,6 +384,43 @@ M2B ships HTTP only. HTTPS, SMB, RDP, ONVIF, RTSP, WiFi, BLE and MSF probes are
 later modules; they reuse this loader and result contract rather than inventing
 a second content format.
 
+## Home audit
+
+The Home Network Audit is a project-scoped preset, not a fourth Safety Mode. The
+audit level is `safe`, `intrusive` or `destructive` and is capped by the global
+Safety Mode; the current thin slice accepts `safe` only. The attestation is one
+per audit and unlocks nothing.
+
+One Rust module owns scope. `audit_scope` reports up interfaces with an RFC1918
+`/24`–`/32` IPv4 address and the default gateway; `audit_start` and `audit_scan`
+re-resolve the subnet from the live host. The API never accepts a user-supplied
+interface, host list or gateway. Loopback, public, CGNAT, link-local, multicast,
+tunnel/VPN and virtual interfaces are rejected, the gateway must be a usable host
+inside the subnet, and a wider subnet is refused. Every target is checked against
+the resolved `AuditScope` before a socket opens.
+
+The pipeline is explicit: discovery (`nmap -sn -n`, ARP/neighbour, gateway and
+self), dedupe by non-randomized MAC then IP, a review step where unknown devices
+stay passive, bounded fingerprints (HTTP GET `/`, RTSP `OPTIONS`, one SSDP
+`M-SEARCH` plus in-scope UPnP description, TCP 23/445), and safe curated checks
+whose device class and `audit.fingerprintAny` match the observation. The existing
+CVE engine supplies baseline + probe, no redirects, no body storage and the live
+Safety Mode recheck. Findings are created only for confirmed vulnerable
+behaviour or a direct config observation (Telnet, UPnP WAN mapping, plaintext
+HTTP). A timeout or ambiguous banner is a check result, never a finding.
+
+Schema v3 adds `audits`, `audit_devices`, `audit_observations`, `audit_checks`,
+`audit_findings` and `audit_events` with cascading delete and a unique finding
+source key. Reports are Markdown or JSON, generated under the private reports
+directory with `create_new` and `0600`. The share export omits MAC, hostname and
+UPnP friendly names at build time; the local report keeps them. No audit data is
+uploaded.
+
+The thin slice omits mDNS, TLS certificate inspection, ONVIF, SMB, retest,
+audit search indexing, `jobs.audit_id`/`audit_stage` and the Lean state model.
+The full M2.5 adds those plus intrusive variants, 8–12 entries and the complete
+fixture/link-loss matrix.
+
 ## Arsenal
 
 Entries are JSON with `name`, `description`, `command`, `args`, `variables`,

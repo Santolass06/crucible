@@ -3,17 +3,22 @@
 ## Where we are
 
 Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
-detailed plan is closed (Topics 0–12). M0, M1, M2A and M2B are implemented and
-gate-green: shell, settings, Safety Mode, tool registry, Doctor, adapters, runner,
-helper self-check, PTY terminal, Nmap jobs/export, SQLite projects/jobs/search,
-LAN discovery, Nuclei parser, SearchSploit/Arsenal, and the embedded CVE pack
-with five behavioral HTTP checks, mode filtering, a backend Safety Mode gate,
-redacted evidence and local history. The gate is 168 Rust and 129 frontend tests;
-CI run 49323641404 is green on `4ea481c`; the pack digest and screenshot are in
-`plan/sprint-04.md`. The Home Network Audit
-is M2.5 and designed in `plan/home-audit.md`. Mutation tooling remains a
-follow-up: Tauri scratch builds make mutants unviable. Downloaded CVE packs, signature/update verification
-and HTTPS/SMB/RDP/ONVIF probes are not implemented.
+detailed plan is closed (Topics 0–12). M0, M1, M2A, M2B and the M2.5 Home
+Network Audit thin slice are implemented and gate-green: shell, settings, Safety
+Mode, tool registry, Doctor, adapters, runner, helper self-check, PTY terminal,
+Nmap jobs/export, SQLite projects/jobs/search, LAN discovery, Nuclei parser,
+SearchSploit/Arsenal, the embedded CVE pack with eight behavioral HTTP checks,
+mode filtering, a backend Safety Mode gate, redacted evidence and local history,
+and the Safe home audit with scope guard, attestation, deduped inventory,
+HTTP/RTSP/UPnP fingerprints, findings and redacted Markdown/JSON reports. The
+gate is 196 Rust and 133 frontend tests; the M2.5 proof is in `plan/sprint-05.md`
+with screenshots `docs/screenshots/m2.5-audit.png` and
+`docs/screenshots/m2.5-audit-scope.png` and report
+`docs/proof/m2.5-audit-report.md`. CI is pending the final M2.5 push. Mutation
+tooling remains a follow-up: Tauri scratch builds make mutants unviable.
+Downloaded CVE packs, signature/update verification and HTTPS/SMB/RDP/ONVIF
+probes are not implemented. Intrusive/destructive home-audit content, mDNS/TLS/
+ONVIF/SMB fingerprints, audit search indexing and retest lineage remain.
 
 ## What this is
 
@@ -116,6 +121,9 @@ manager and diagnostics, and no VNC.
   CVE-2022-27255 crash probe, SMBGhost crash probe), and their exact warnings.
 - M0 implementation is complete; helper installation and polkit wiring are
   still open.
-- M2B content is safe-only. Intrusive/destructive entries need reviewed fixtures
-  before shipping; the engine and UI already support the modes.
-- The next product milestone is M2.5 Home Network Audit.
+- Content is safe-only in M2B and the M2.5 thin slice. Intrusive/destructive
+  entries need reviewed fixtures and warnings before shipping; the engine and
+  UI already support the modes.
+- The next product milestone is the full M2.5: ONVIF/RTSP/SMB fingerprints,
+  8–12 home entries, intrusive variants, retest, the Lean guard model and the
+  link-loss integration test. M3 WiFi isolation follows.

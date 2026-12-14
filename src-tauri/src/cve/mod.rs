@@ -174,6 +174,22 @@ pub struct Cvss {
     pub source: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AuditExposure {
+    #[default]
+    Lan,
+    UpnpExposed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase", default)]
+pub struct AuditMeta {
+    pub fingerprint_any: Vec<String>,
+    pub exposure: AuditExposure,
+    pub fragile: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Affected {
@@ -289,6 +305,8 @@ pub struct CveEntry {
     pub published: String,
     pub module: Module,
     pub device_class: DeviceClass,
+    #[serde(default)]
+    pub audit: AuditMeta,
     pub affected: Affected,
     pub market: Market,
     pub evidence: EvidenceKind,
@@ -626,10 +644,15 @@ impl CveEntry {
         if !self.cvss.score.is_finite() || !(0.0..=10.0).contains(&self.cvss.score) {
             return Err(self.fail("CVSS score must be between 0 and 10"));
         }
-        if !matches!(self.cvss.version.as_str(), "3.0" | "3.1") {
-            return Err(self.fail("CVSS version must be 3.0 or 3.1"));
+        if !matches!(self.cvss.version.as_str(), "3.0" | "3.1" | "4.0") {
+            return Err(self.fail("CVSS version must be 3.0, 3.1 or 4.0"));
         }
-        if !self.cvss.vector.starts_with("CVSS:3.") || self.cvss.vector.len() > 128 {
+        let vector_prefix = if self.cvss.version == "4.0" {
+            "CVSS:4.0/"
+        } else {
+            "CVSS:3."
+        };
+        if !self.cvss.vector.starts_with(vector_prefix) || self.cvss.vector.len() > 128 {
             return Err(self.fail("CVSS vector is invalid"));
         }
         validate_text("CVSS source", &self.cvss.source, 1, 80, false).map_err(wrapped)?;
@@ -646,6 +669,12 @@ impl CveEntry {
             .map_err(wrapped)?;
         if let Some(fixed) = &self.affected.fixed {
             validate_text("fixed version", fixed, 1, 200, false).map_err(wrapped)?;
+        }
+        if self.audit.fingerprint_any.len() > 8 {
+            return Err(self.fail("audit fingerprintAny must contain at most 8 items"));
+        }
+        for fingerprint in &self.audit.fingerprint_any {
+            validate_text("audit fingerprint", fingerprint, 1, 64, false).map_err(wrapped)?;
         }
         validate_text("prevalence", &self.market.prevalence, 1, 1000, false).map_err(wrapped)?;
         if self.market.prevalence_score > 5 {

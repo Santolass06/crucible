@@ -36,7 +36,10 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
-| Home Network Audit | Toolbox → Home audit | M2.5 design in `plan/home-audit.md`; scope guard, inventory, CVE matching, fixtures | planned |
+| Home Network Audit | Toolbox → Home audit | Scope guard, attestation, discovery/dedupe, HTTP/RTSP/UPnP fingerprints, safe curated checks, findings and report; synthetic /24 real-app run in `plan/sprint-05.md` | done (thin slice) |
+| Home audit inventory | Home audit → Review | Gateway/self/unknown flags; randomized MAC is not identity; unknown devices passive until selected; `selected_device_clones_are_marked_included` | done (thin slice) |
+| Home audit report | Home audit → Report | Markdown/JSON; coverage and limits; share export redacts MAC/hostname/friendly name; `report_files_are_written_private` | done (thin slice) |
+| Home audit full matrix | Home audit | ONVIF/RTSP/SMB fingerprints, 8–12 entries, intrusive per-device variants, retest, link-loss integration, Lean model | planned |
 | Attack adapter selection | Settings → Interfaces | USB adapter detected; internal `wlo1` cannot be selected for injection | planned |
 | Isolated monitor mode | WiFi → Monitor | External wiphy move; target-only rfkill; `wlo1` default route unchanged; kill -9 recovery | planned |
 | Shared adapter mode | WiFi → Shared adapter | Static + monitor + injection probe; action matrix; label “may disconnect”; restore primary link | planned |
@@ -61,10 +64,10 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
-| CVE pack loader | Toolbox → CVE pack | Embedded `index.json`; builder `--check`; Rust validation; digest; five curated entries | done |
+| CVE pack loader | Toolbox → CVE pack | Embedded `index.json`; builder `--check`; Rust validation; digest; eight curated entries | done |
 | CVE pack signed update | Settings → CVE pack update | Signature/digest/old-app rejection and explicit install; no silent update | planned |
 | CVE list filter | Toolbox → CVE pack | `filtered` hides entries/variants by Safe/Intrusive/Destructive; mode gate blocks before a socket | done |
-| CVE runner | Toolbox → CVE pack → entry | Five entries × vulnerable/patched/ambiguous fixtures; real HTTP engine; no redirects | done |
+| CVE runner | Toolbox → CVE pack → entry | Eight entries × vulnerable/patched/ambiguous fixtures; real HTTP engine; no redirects | done |
 | Dry-run plan | Any active action | Shows target, argv, side effects and required mode; no fake success | planned |
 | Radio lock | WiFi/BLE | One owner per adapter; concurrent requests serialize; cancel releases | planned |
 | Teaching result card | CVE/Lab result | Expected vs observed, confidence, evidence hash, remediation, replay | planned |

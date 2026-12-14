@@ -4,8 +4,9 @@ A native Linux security workbench for authorized personal testing, learning, and
 small-team education. Crucible is not a phone app port; it is an independent
 desktop product built around four surfaces:
 
-1. **Toolkit and CVE Pack** — real devices, authorized targets, safe/intrusive/
-   destructive verification variants gated by a global Safety Mode.
+1. **Toolkit, CVE Pack and Home Audit** — real devices, authorized targets,
+   safe/intrusive/destructive verification variants gated by a global Safety
+   Mode, and a guided private-network inventory with evidence and reports.
 2. **Lab** — disposable local targets with full exploit code, interactive
    shells, destructive exercises, guided and free play, review and replay.
 3. **Lab authoring and sharing** — create a lab, test it, export a signed
@@ -13,10 +14,12 @@ desktop product built around four surfaces:
 4. **Metasploit** — the installed `msfconsole` as a standard tool, with curated
    presets, module browser, `msfvenom`, sessions, and explicit user modules.
 
-Status: **Sprint 04 / M2B complete**. The shell, terminal, Nmap, local network,
-Nuclei, Arsenal and CVE pack are implemented; the Home Network Audit (M2.5) is
-next. See [`plan/sprint-04.md`](plan/sprint-04.md),
-[`plan/CONTEXT.md`](plan/CONTEXT.md) and [`plan/roadmap.md`](plan/roadmap.md).
+Status: **Sprint 05 / M2.5 thin slice complete**. The shell, terminal, Nmap,
+local network, Nuclei, Arsenal, CVE pack and the Safe Home Network Audit are
+implemented. The full M2.5 (ONVIF/RTSP/SMB, more entries, intrusive variants,
+retest) is next. See [`plan/sprint-05.md`](plan/sprint-05.md),
+[`plan/sprint-04.md`](plan/sprint-04.md), [`plan/CONTEXT.md`](plan/CONTEXT.md)
+and [`plan/roadmap.md`](plan/roadmap.md).
 
 ## Stack
 

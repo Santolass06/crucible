@@ -101,3 +101,17 @@
 | Baseline metadata is shown as probe evidence after a probe failure | `record_response` writes body metadata only for the probe; timeout tests assert baseline-only evidence |
 | Lowering Safety Mode between baseline and probe still sends the probe | `lowering_the_mode_between_baseline_and_probe_stops_the_probe`; result is `skipped/mode_changed` after one request |
 | A stale mode refresh shows above-mode variants | `refreshCve` sequence guard and `setCvePack(null)` before reload; `cve_run` still rejects |
+| A selected device is persisted with the stale `included` value after a scan | `selected_device_clones_are_marked_included`; the scan marks every selected clone included before persisting |
+| An audit target is outside the resolved RFC1918 subnet | `contains_excludes_network_and_broadcast_for_normal_prefixes`, `audits_only_accept_private_narrow_scopes_and_contained_gateways`, and the per-device scope check in `scan_device_with_result` |
+| A public, CGNAT, link-local, loopback or VPN interface is audited | `only_private_narrow_non_loopback_interfaces_are_valid`; `scope::probe` rejects virtual/tunnel names, non-RFC1918, `/23`+ and loopback |
+| A gateway outside the subnet or not a usable host is accepted | `a_gateway_outside_the_subnet_invalidates_the_candidate`, `audits_only_accept_private_narrow_scopes_and_contained_gateways` |
+| A randomized MAC is used as a stable identity | `randomized_macs_are_not_identity`; dedupe falls back to IP for locally administered MACs |
+| A device outside the audit or a non-member id is checked | `audit_rows_require_known_devices_and_valid_ids`; `audit_scan` rejects unknown/out-of-scope ids before a task starts |
+| The audit level exceeds the global Safety Mode | `auditLevelAllowed` frontend tests; `audit_start` and `audit_scan` compare ranks in Rust and refuse before a socket |
+| An intrusive/destructive home-audit option silently runs in the thin slice | `safe_audits_never_select_intrusive_or_destructive_variants`; `audit_start`/`audit_scan` accept `safe` only |
+| A UPnP description uses an external entity or an off-link LOCATION | `parses_upnp_description_and_detects_wan_mapping`, `parses_ssdp_and_rejects_off_link_locations`; no redirects, same-source host and in-scope IPv4 only |
+| A share report leaks MAC, hostname or friendly name | `share_markdown_redacts_identifiers_and_local_keeps_them`, `json_report_carries_findings_and_redacts_identifiers` |
+| A report file is group/world-readable or overwritten | `report_files_are_written_private`; `write_report_file` uses `create_new` and `0600` under the private reports directory |
+| A vulnerable/patched/ambiguous fixture changes result with a new home entry | `every_curated_entry_classifies_vulnerable_patched_and_ambiguous_fixtures` runs all eight entries through all three fixtures |
+| Link loss leaves the audit running | `link_changes_detected`; the scan checks the interface/gateway before each batch and after the run, keeps partial rows and never auto-resumes |
+| A pending audit is started twice | `the_audit_gate_is_single_flight` |

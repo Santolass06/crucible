@@ -51,10 +51,12 @@ SEVERITY_RANK = {name: index for index, name in enumerate(reversed(SEVERITIES))}
 PACK_KEYS = {"schema", "packVersion", "minAppVersion", "publishedAt", "sourcesFetchedAt", "license"}
 ENTRY_KEYS = {
     "id", "title", "severity", "cvss", "kev", "kevAdded", "published", "module",
-    "deviceClass", "affected", "market", "evidence", "remediation", "falsePositive",
-    "patchedControl", "references", "variants", "fixtures",
+    "deviceClass", "audit", "affected", "market", "evidence", "remediation",
+    "falsePositive", "patchedControl", "references", "variants", "fixtures",
 }
 CVSS_KEYS = {"version", "score", "vector", "source"}
+AUDIT_KEYS = {"fingerprintAny", "exposure", "fragile"}
+AUDIT_EXPOSURES = ("lan", "upnp-exposed")
 AFFECTED_KEYS = {"vendor", "product", "versions", "fixed"}
 MARKET_KEYS = {
     "wave", "installedBase", "stillSupported", "prevalence", "prevalenceScore",
@@ -392,12 +394,14 @@ def load_sources(root):
         else:
             for key in unknown_keys(cvss, CVSS_KEYS):
                 errors.append(f"{label}: unknown cvss field {key}")
-            if cvss.get("version") not in ("3.0", "3.1"):
+            version = cvss.get("version")
+            if version not in ("3.0", "3.1", "4.0"):
                 errors.append(f"{label}: cvss version is invalid")
             score = cvss.get("score")
             if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
                 errors.append(f"{label}: cvss score is invalid")
-            if not isinstance(cvss.get("vector"), str) or not cvss["vector"].startswith("CVSS:3."):
+            prefix = "CVSS:4.0/" if version == "4.0" else "CVSS:3."
+            if not isinstance(cvss.get("vector"), str) or not cvss["vector"].startswith(prefix):
                 errors.append(f"{label}: cvss vector is invalid")
             if not is_text(cvss.get("source"), 1, 80):
                 errors.append(f"{label}: cvss source is invalid")
@@ -413,6 +417,24 @@ def load_sources(root):
             errors.append(f"{label}: module is invalid")
         if entry.get("deviceClass") not in DEVICE_CLASSES:
             errors.append(f"{label}: deviceClass is invalid")
+        audit = entry.get("audit")
+        if audit is not None:
+            if not isinstance(audit, dict):
+                errors.append(f"{label}: audit must be an object")
+            else:
+                for key in unknown_keys(audit, AUDIT_KEYS):
+                    errors.append(f"{label}: unknown audit field {key}")
+                fingerprints = audit.get("fingerprintAny", [])
+                if not isinstance(fingerprints, list) or len(fingerprints) > 8:
+                    errors.append(f"{label}: audit fingerprintAny must be a list of at most 8 items")
+                else:
+                    for fingerprint in fingerprints:
+                        if not is_text(fingerprint, 1, 64):
+                            errors.append(f"{label}: audit fingerprint is invalid")
+                if audit.get("exposure", "lan") not in AUDIT_EXPOSURES:
+                    errors.append(f"{label}: audit exposure is invalid")
+                if not isinstance(audit.get("fragile", False), bool):
+                    errors.append(f"{label}: audit fragile must be a boolean")
         affected = entry.get("affected")
         if not isinstance(affected, dict):
             errors.append(f"{label}: affected must be an object")

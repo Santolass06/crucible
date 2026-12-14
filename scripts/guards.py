@@ -396,6 +396,7 @@ def self_test():
             "id": "TEST", "title": "Test", "severity": "high",
             "cvss": {"version": "3.1", "score": 8.0, "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "source": "test"},
             "kev": False, "published": "2026-01-01", "module": "web", "deviceClass": "web",
+            "audit": {"fingerprintAny": [str(index) for index in range(9)], "exposure": "lan", "fragile": True},
             "affected": {"vendor": "t", "product": "t", "versions": "t", "fixed": "t"},
             "market": {"wave": "widely-used-catalog", "installedBase": "low", "stillSupported": "true", "prevalence": "test", "prevalenceScore": 1, "qualityScore": 1, "rankScore": 3},
             "evidence": "behavioral", "remediation": "test", "falsePositive": "test control text", "patchedControl": "test control text",
@@ -412,7 +413,14 @@ def self_test():
         (root / "TERMS.md").write_text("authorized testing. Lab and Destructive Mode.\n")
         (root / "THIRD-PARTY-NOTICES.md").write_text("notices\n")
         errors = run(root)
-        expected = ("useEffect", "shell process", "destructive variant needs", "personal identifier found", "path is unsafe")
+        expected = (
+            "useEffect",
+            "shell process",
+            "destructive variant needs",
+            "personal identifier found",
+            "path is unsafe",
+            "audit fingerprintAny",
+        )
         for needle in expected:
             if not any(needle in error for error in errors):
                 raise AssertionError(f"self-test did not catch {needle}")

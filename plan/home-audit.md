@@ -1,6 +1,13 @@
 # Home Network Audit — research and design
 
-Status: proposed M2.5; research and plan only, no implementation. Date: 2026-12-14. Examples are generic; no household, host, MAC or SSID data.
+Status: M2.5 thin slice implemented in `plan/sprint-05.md`; the full M2.5 remains.
+Date: 2026-12-14. Examples are generic; no household, host, MAC or SSID data.
+
+Thin-slice implementation notes: Safe only; scope guard and attestation; Nmap +
+ARP + SSDP discovery; HTTP/RTSP/UPnP fingerprints; four home entries (Hikvision,
+AVTECH, Dasan GPON, ASUS); findings and redacted Markdown/JSON reports. mDNS, TLS,
+ONVIF, SMB, retest, audit search indexing, intrusive/destructive content, the
+Lean guard model and the link-loss integration test are not in this slice.
 
 ## Research read
 

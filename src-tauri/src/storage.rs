@@ -16,7 +16,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -63,6 +63,106 @@ CREATE INDEX IF NOT EXISTS jobs_started_idx ON jobs(started_at DESC);
 CREATE INDEX IF NOT EXISTS jobs_project_started_idx ON jobs(project_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS projects_created_idx ON projects(created_at ASC);
 CREATE INDEX IF NOT EXISTS cve_runs_started_idx ON cve_runs(started_at DESC);
+CREATE TABLE IF NOT EXISTS audits (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    interface TEXT NOT NULL,
+    subnet TEXT NOT NULL,
+    gateway TEXT,
+    level TEXT NOT NULL,
+    global_mode_start TEXT NOT NULL,
+    global_mode_end TEXT,
+    status TEXT NOT NULL,
+    abort_reason TEXT,
+    attestation_at INTEGER NOT NULL,
+    pack_version TEXT NOT NULL,
+    app_version TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS audit_devices (
+    id TEXT PRIMARY KEY,
+    audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+    ip TEXT NOT NULL,
+    mac TEXT,
+    randomized_mac INTEGER NOT NULL,
+    oui TEXT,
+    hostname TEXT,
+    device_class TEXT NOT NULL,
+    vendor TEXT,
+    model TEXT,
+    firmware TEXT,
+    identity_confidence TEXT NOT NULL,
+    is_gateway INTEGER NOT NULL,
+    is_self INTEGER NOT NULL,
+    critical INTEGER NOT NULL,
+    spare INTEGER NOT NULL,
+    intrusive INTEGER NOT NULL,
+    fragile INTEGER NOT NULL,
+    included INTEGER NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_observations (
+    id TEXT PRIMARY KEY,
+    audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL REFERENCES audit_devices(id) ON DELETE CASCADE,
+    protocol TEXT NOT NULL,
+    field TEXT NOT NULL,
+    value TEXT NOT NULL,
+    source TEXT NOT NULL,
+    observed_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_checks (
+    id TEXT PRIMARY KEY,
+    audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL REFERENCES audit_devices(id) ON DELETE CASCADE,
+    entry_id TEXT NOT NULL,
+    variant_id TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    result TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_findings (
+    id TEXT PRIMARY KEY,
+    audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL REFERENCES audit_devices(id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,
+    entry_id TEXT,
+    cve TEXT,
+    category TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    status TEXT NOT NULL,
+    title TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    remediation TEXT NOT NULL,
+    exposure TEXT NOT NULL,
+    kev INTEGER NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    retest_of TEXT
+);
+CREATE TABLE IF NOT EXISTS audit_events (
+    id TEXT PRIMARY KEY,
+    audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audits_project_started_idx ON audits(project_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS audit_devices_audit_idx ON audit_devices(audit_id);
+CREATE UNIQUE INDEX IF NOT EXISTS audit_devices_ip_idx ON audit_devices(audit_id, ip);
+CREATE UNIQUE INDEX IF NOT EXISTS audit_devices_mac_idx ON audit_devices(audit_id, mac) WHERE mac IS NOT NULL AND randomized_mac = 0;
+CREATE INDEX IF NOT EXISTS audit_observations_device_idx ON audit_observations(audit_id, device_id, observed_at);
+CREATE INDEX IF NOT EXISTS audit_checks_audit_idx ON audit_checks(audit_id, started_at);
+CREATE UNIQUE INDEX IF NOT EXISTS audit_findings_source_idx ON audit_findings(audit_id, device_id, source_key);
+CREATE INDEX IF NOT EXISTS audit_findings_audit_idx ON audit_findings(audit_id, severity);
+CREATE INDEX IF NOT EXISTS audit_events_audit_idx ON audit_events(audit_id, at);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -79,6 +179,14 @@ const MAX_LIMIT: usize = 100;
 const MAX_CVE_RUNS: usize = 500;
 const MAX_CVE_EVIDENCE_BYTES: usize = 8 * 1024;
 const MAX_CVE_REASON_CHARS: usize = 200;
+const MAX_AUDIT_DEVICES: usize = 256;
+const MAX_AUDIT_OBSERVATIONS: usize = 20_000;
+const MAX_AUDIT_CHECKS: usize = 5_000;
+const MAX_AUDIT_FINDINGS: usize = 2_000;
+const MAX_AUDIT_EVENTS: usize = 1_000;
+const MAX_AUDIT_REASON_CHARS: usize = 200;
+const MAX_AUDIT_EVIDENCE_BYTES: usize = 8 * 1024;
+const MAX_AUDIT_LIST: usize = 100;
 const MAX_QUERY_TERMS: usize = 16;
 const MAX_TERM_CHARS: usize = 64;
 const MAX_QUERY_CHARS: usize = 512;
@@ -232,11 +340,12 @@ impl FromSql for CveStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CveConfidence {
     Confirmed,
     Likely,
+    #[default]
     Unknown,
 }
 
@@ -296,6 +405,234 @@ pub struct CveRunRecord {
     pub started_at: i64,
     pub finished_at: i64,
     pub project_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuditLevel {
+    Safe,
+    Intrusive,
+    Destructive,
+}
+
+impl AuditLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuditLevel::Safe => "safe",
+            AuditLevel::Intrusive => "intrusive",
+            AuditLevel::Destructive => "destructive",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "safe" => Some(AuditLevel::Safe),
+            "intrusive" => Some(AuditLevel::Intrusive),
+            "destructive" => Some(AuditLevel::Destructive),
+            _ => None,
+        }
+    }
+
+    pub fn rank(self) -> u8 {
+        match self {
+            AuditLevel::Safe => 0,
+            AuditLevel::Intrusive => 1,
+            AuditLevel::Destructive => 2,
+        }
+    }
+
+    pub fn allows(self, requested: Self) -> bool {
+        requested.rank() <= self.rank()
+    }
+}
+
+impl FromSql for AuditLevel {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = String::column_result(value)?;
+        AuditLevel::parse(&text).ok_or(FromSqlError::InvalidType)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AuditStatus {
+    Review,
+    Running,
+    Completed,
+    AbortedLinkLost,
+    AbortedScope,
+    Failed,
+}
+
+impl AuditStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuditStatus::Review => "review",
+            AuditStatus::Running => "running",
+            AuditStatus::Completed => "completed",
+            AuditStatus::AbortedLinkLost => "aborted-link-lost",
+            AuditStatus::AbortedScope => "aborted-scope",
+            AuditStatus::Failed => "failed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "review" => Some(AuditStatus::Review),
+            "running" => Some(AuditStatus::Running),
+            "completed" => Some(AuditStatus::Completed),
+            "aborted-link-lost" => Some(AuditStatus::AbortedLinkLost),
+            "aborted-scope" => Some(AuditStatus::AbortedScope),
+            "failed" => Some(AuditStatus::Failed),
+            _ => None,
+        }
+    }
+
+    pub fn terminal(self) -> bool {
+        !matches!(self, AuditStatus::Review | AuditStatus::Running)
+    }
+}
+
+impl FromSql for AuditStatus {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = String::column_result(value)?;
+        AuditStatus::parse(&text).ok_or(FromSqlError::InvalidType)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditRecord {
+    pub id: String,
+    pub project_id: String,
+    pub interface: String,
+    pub subnet: String,
+    pub gateway: Option<String>,
+    pub level: AuditLevel,
+    pub global_mode_start: crate::settings::SafetyMode,
+    pub global_mode_end: Option<crate::settings::SafetyMode>,
+    pub status: AuditStatus,
+    pub abort_reason: Option<String>,
+    pub attestation_at: i64,
+    pub pack_version: String,
+    pub app_version: String,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+    #[serde(default)]
+    pub devices: Vec<AuditDevice>,
+    #[serde(default)]
+    pub observations: Vec<AuditObservation>,
+    #[serde(default)]
+    pub checks: Vec<AuditCheck>,
+    #[serde(default)]
+    pub findings: Vec<AuditFinding>,
+    #[serde(default)]
+    pub events: Vec<AuditEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditSummary {
+    pub id: String,
+    pub project_id: String,
+    pub interface: String,
+    pub subnet: String,
+    pub gateway: Option<String>,
+    pub level: AuditLevel,
+    pub status: AuditStatus,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+    pub device_count: usize,
+    pub finding_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditDevice {
+    pub id: String,
+    pub audit_id: String,
+    pub ip: String,
+    pub mac: Option<String>,
+    pub randomized_mac: bool,
+    pub oui: Option<String>,
+    pub hostname: Option<String>,
+    pub device_class: String,
+    pub vendor: Option<String>,
+    pub model: Option<String>,
+    pub firmware: Option<String>,
+    pub identity_confidence: CveConfidence,
+    pub is_gateway: bool,
+    pub is_self: bool,
+    pub critical: bool,
+    pub spare: bool,
+    pub intrusive: bool,
+    pub fragile: bool,
+    pub included: bool,
+    pub first_seen: i64,
+    pub last_seen: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditObservation {
+    pub id: String,
+    pub audit_id: String,
+    pub device_id: String,
+    pub protocol: String,
+    pub field: String,
+    pub value: String,
+    pub source: String,
+    pub observed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditCheck {
+    pub id: String,
+    pub audit_id: String,
+    pub device_id: String,
+    pub entry_id: String,
+    pub variant_id: String,
+    pub mode: crate::settings::SafetyMode,
+    pub result: CveStatus,
+    pub confidence: CveConfidence,
+    pub reason: String,
+    pub evidence: CveEvidence,
+    pub started_at: i64,
+    pub finished_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditFinding {
+    pub id: String,
+    pub audit_id: String,
+    pub device_id: String,
+    pub source_key: String,
+    pub entry_id: Option<String>,
+    pub cve: Option<String>,
+    pub category: String,
+    pub severity: String,
+    pub confidence: CveConfidence,
+    pub status: String,
+    pub title: String,
+    pub evidence: String,
+    pub remediation: String,
+    pub exposure: String,
+    pub kev: bool,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub retest_of: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEvent {
+    pub id: String,
+    pub audit_id: String,
+    pub kind: String,
+    pub payload: String,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -653,6 +990,412 @@ impl Store {
         })
     }
 
+    pub fn create_audit(
+        &self,
+        record: &AuditRecord,
+        devices: &[AuditDevice],
+    ) -> Result<(), AppError> {
+        validate_audit(record)?;
+        if devices.len() > MAX_AUDIT_DEVICES {
+            return Err(AppError::invalid(format!(
+                "an audit may contain at most {MAX_AUDIT_DEVICES} devices"
+            )));
+        }
+        let mut seen_ids = std::collections::HashSet::new();
+        let mut seen_ips = std::collections::HashSet::new();
+        for device in devices {
+            validate_audit_device(device)?;
+            if device.audit_id != record.id {
+                return Err(AppError::invalid(
+                    "audit device belongs to a different audit",
+                ));
+            }
+            if !seen_ids.insert(device.id.as_str()) || !seen_ips.insert(device.ip.as_str()) {
+                return Err(AppError::invalid(
+                    "audit devices must have unique ids and addresses",
+                ));
+            }
+        }
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            let transaction = connection.unchecked_transaction()?;
+            transaction.execute(
+                "INSERT INTO audits (id, project_id, interface, subnet, gateway, level, \
+                 global_mode_start, global_mode_end, status, abort_reason, attestation_at, \
+                 pack_version, app_version, started_at, finished_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.interface,
+                    record.subnet,
+                    record.gateway,
+                    record.level.as_str(),
+                    record.global_mode_start.as_str(),
+                    record.global_mode_end.map(|mode| mode.as_str()),
+                    record.status.as_str(),
+                    record.abort_reason,
+                    record.attestation_at,
+                    record.pack_version,
+                    record.app_version,
+                    record.started_at,
+                    record.finished_at
+                ],
+            )?;
+            for device in devices {
+                insert_audit_device(&transaction, device)?;
+            }
+            transaction.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn get_audit(&self, audit_id: &str) -> Result<Option<AuditRecord>, AppError> {
+        self.with_connection(|connection| {
+            let Some(mut record) = audit_by_id(connection, audit_id)? else {
+                return Ok(None);
+            };
+            let mut devices: Vec<AuditDevice> = {
+                let mut statement = connection.prepare(
+                    "SELECT id, audit_id, ip, mac, randomized_mac, oui, hostname, device_class, \
+                     vendor, model, firmware, identity_confidence, is_gateway, is_self, critical, \
+                     spare, intrusive, fragile, included, first_seen, last_seen \
+                     FROM audit_devices WHERE audit_id = ?1",
+                )?;
+                let rows = statement.query_map([audit_id], audit_device_from_row)?;
+                let mut devices = Vec::new();
+                for device in rows {
+                    devices.push(device?);
+                }
+                devices
+            };
+            devices.sort_by(|left, right| {
+                right
+                    .is_gateway
+                    .cmp(&left.is_gateway)
+                    .then_with(|| ip_sort_key(&left.ip).cmp(&ip_sort_key(&right.ip)))
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+            let mut observations = {
+                let mut statement = connection.prepare(
+                    "SELECT id, audit_id, device_id, protocol, field, value, source, observed_at \
+                     FROM audit_observations WHERE audit_id = ?1 ORDER BY observed_at ASC, id ASC",
+                )?;
+                let rows = statement.query_map([audit_id], audit_observation_from_row)?;
+                let mut observations = Vec::new();
+                for observation in rows {
+                    observations.push(observation?);
+                }
+                observations
+            };
+            observations.sort_by(|left, right| {
+                left.observed_at
+                    .cmp(&right.observed_at)
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+            let mut checks = {
+                let mut statement = connection.prepare(
+                    "SELECT id, audit_id, device_id, entry_id, variant_id, mode, result, \
+                     confidence, reason, evidence_json, started_at, finished_at \
+                     FROM audit_checks WHERE audit_id = ?1 ORDER BY started_at ASC, id ASC",
+                )?;
+                let rows = statement.query_map([audit_id], audit_check_from_row)?;
+                let mut checks = Vec::new();
+                for check in rows {
+                    checks.push(check?);
+                }
+                checks
+            };
+            checks.sort_by(|left, right| {
+                left.started_at
+                    .cmp(&right.started_at)
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+            let mut findings = {
+                let mut statement = connection.prepare(
+                    "SELECT id, audit_id, device_id, source_key, entry_id, cve, category, severity, \
+                     confidence, status, title, evidence, remediation, exposure, kev, first_seen, \
+                     last_seen, retest_of FROM audit_findings WHERE audit_id = ?1",
+                )?;
+                let rows = statement.query_map([audit_id], audit_finding_from_row)?;
+                let mut findings = Vec::new();
+                for finding in rows {
+                    findings.push(finding?);
+                }
+                findings
+            };
+            findings.sort_by(|left, right| {
+                severity_rank(&right.severity)
+                    .cmp(&severity_rank(&left.severity))
+                    .then_with(|| left.title.cmp(&right.title))
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+            let mut events = {
+                let mut statement = connection.prepare(
+                    "SELECT id, audit_id, kind, payload_json, at FROM audit_events \
+                     WHERE audit_id = ?1 ORDER BY at ASC, id ASC",
+                )?;
+                let rows = statement.query_map([audit_id], audit_event_from_row)?;
+                let mut events = Vec::new();
+                for event in rows {
+                    events.push(event?);
+                }
+                events
+            };
+            events.sort_by(|left, right| {
+                left.at.cmp(&right.at).then_with(|| left.id.cmp(&right.id))
+            });
+            record.devices = devices;
+            record.observations = observations;
+            record.checks = checks;
+            record.findings = findings;
+            record.events = events;
+            Ok(Some(record))
+        })
+    }
+
+    pub fn list_audits(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<AuditSummary>, AppError> {
+        let limit = limit.clamp(1, MAX_AUDIT_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT a.id, a.project_id, a.interface, a.subnet, a.gateway, a.level, a.status, \
+                 a.started_at, a.finished_at, \
+                 (SELECT COUNT(*) FROM audit_devices d WHERE d.audit_id = a.id), \
+                 (SELECT COUNT(*) FROM audit_findings f WHERE f.audit_id = a.id) \
+                 FROM audits a WHERE (?1 IS NULL OR a.project_id = ?1) \
+                 ORDER BY a.started_at DESC, a.rowid DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![project_id, limit as i64], |row| {
+                Ok(AuditSummary {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    interface: row.get(2)?,
+                    subnet: row.get(3)?,
+                    gateway: row.get(4)?,
+                    level: row.get(5)?,
+                    status: row.get(6)?,
+                    started_at: row.get(7)?,
+                    finished_at: row.get(8)?,
+                    device_count: row.get::<_, i64>(9)?.max(0) as usize,
+                    finding_count: row.get::<_, i64>(10)?.max(0) as usize,
+                })
+            })?;
+            let mut audits = Vec::new();
+            for audit in rows {
+                audits.push(audit?);
+            }
+            Ok(audits)
+        })
+    }
+
+    pub fn update_audit_status(
+        &self,
+        audit_id: &str,
+        status: AuditStatus,
+        abort_reason: Option<&str>,
+        global_mode_end: Option<crate::settings::SafetyMode>,
+        finished_at: Option<i64>,
+    ) -> Result<(), AppError> {
+        if let Some(reason) = abort_reason {
+            validate_audit_text("abort reason", reason, 1, MAX_AUDIT_REASON_CHARS)?;
+        }
+        self.with_connection(|connection| {
+            ensure_audit(connection, audit_id)?;
+            connection.execute(
+                "UPDATE audits SET status = ?2, abort_reason = ?3, \
+                 global_mode_end = COALESCE(?4, global_mode_end), \
+                 finished_at = COALESCE(?5, finished_at) WHERE id = ?1",
+                params![
+                    audit_id,
+                    status.as_str(),
+                    abort_reason,
+                    global_mode_end.map(|mode| mode.as_str()),
+                    finished_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_audit_device(&self, device: &AuditDevice) -> Result<(), AppError> {
+        validate_audit_device(device)?;
+        self.with_connection(|connection| {
+            ensure_audit(connection, &device.audit_id)?;
+            let updated = connection.execute(
+                "UPDATE audit_devices SET ip = ?3, mac = ?4, randomized_mac = ?5, oui = ?6, \
+                 hostname = ?7, device_class = ?8, vendor = ?9, model = ?10, firmware = ?11, \
+                 identity_confidence = ?12, critical = ?13, spare = ?14, intrusive = ?15, \
+                 fragile = ?16, included = ?17, last_seen = ?18 WHERE id = ?1 AND audit_id = ?2",
+                params![
+                    device.id,
+                    device.audit_id,
+                    device.ip,
+                    device.mac,
+                    i64::from(device.randomized_mac),
+                    device.oui,
+                    device.hostname,
+                    device.device_class,
+                    device.vendor,
+                    device.model,
+                    device.firmware,
+                    device.identity_confidence.as_str(),
+                    i64::from(device.critical),
+                    i64::from(device.spare),
+                    i64::from(device.intrusive),
+                    i64::from(device.fragile),
+                    i64::from(device.included),
+                    device.last_seen
+                ],
+            )?;
+            if updated == 0 {
+                return Err(AppError::invalid(format!(
+                    "unknown audit device: {}",
+                    device.id
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn insert_audit_observation(&self, observation: &AuditObservation) -> Result<(), AppError> {
+        validate_audit_observation(observation)?;
+        self.with_connection(|connection| {
+            ensure_audit_device(connection, &observation.audit_id, &observation.device_id)?;
+            let count = audit_child_count(connection, "audit_observations", &observation.audit_id)?;
+            if count >= MAX_AUDIT_OBSERVATIONS {
+                return Err(AppError::invalid("audit observations exceed the row limit"));
+            }
+            connection.execute(
+                "INSERT INTO audit_observations (id, audit_id, device_id, protocol, field, value, \
+                 source, observed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    observation.id,
+                    observation.audit_id,
+                    observation.device_id,
+                    observation.protocol,
+                    observation.field,
+                    observation.value,
+                    observation.source,
+                    observation.observed_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn insert_audit_check(&self, check: &AuditCheck) -> Result<(), AppError> {
+        validate_audit_check(check)?;
+        let evidence_json = serde_json::to_string(&check.evidence)?;
+        if evidence_json.len() > MAX_AUDIT_EVIDENCE_BYTES {
+            return Err(AppError::invalid(format!(
+                "audit check evidence exceeds {MAX_AUDIT_EVIDENCE_BYTES} bytes"
+            )));
+        }
+        self.with_connection(|connection| {
+            ensure_audit_device(connection, &check.audit_id, &check.device_id)?;
+            let count = audit_child_count(connection, "audit_checks", &check.audit_id)?;
+            if count >= MAX_AUDIT_CHECKS {
+                return Err(AppError::invalid("audit checks exceed the row limit"));
+            }
+            connection.execute(
+                "INSERT INTO audit_checks (id, audit_id, device_id, entry_id, variant_id, mode, \
+                 result, confidence, reason, evidence_json, started_at, finished_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    check.id,
+                    check.audit_id,
+                    check.device_id,
+                    check.entry_id,
+                    check.variant_id,
+                    check.mode.as_str(),
+                    check.result.as_str(),
+                    check.confidence.as_str(),
+                    check.reason,
+                    evidence_json,
+                    check.started_at,
+                    check.finished_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn insert_audit_finding(&self, finding: &AuditFinding) -> Result<bool, AppError> {
+        validate_audit_finding(finding)?;
+        self.with_connection(|connection| {
+            ensure_audit_device(connection, &finding.audit_id, &finding.device_id)?;
+            let count = audit_child_count(connection, "audit_findings", &finding.audit_id)?;
+            if count >= MAX_AUDIT_FINDINGS {
+                return Err(AppError::invalid("audit findings exceed the row limit"));
+            }
+            let inserted = connection.execute(
+                "INSERT INTO audit_findings (id, audit_id, device_id, source_key, entry_id, cve, \
+                 category, severity, confidence, status, title, evidence, remediation, exposure, \
+                 kev, first_seen, last_seen, retest_of) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
+                 ON CONFLICT(audit_id, device_id, source_key) DO NOTHING",
+                params![
+                    finding.id,
+                    finding.audit_id,
+                    finding.device_id,
+                    finding.source_key,
+                    finding.entry_id,
+                    finding.cve,
+                    finding.category,
+                    finding.severity,
+                    finding.confidence.as_str(),
+                    finding.status,
+                    finding.title,
+                    finding.evidence,
+                    finding.remediation,
+                    finding.exposure,
+                    i64::from(finding.kev),
+                    finding.first_seen,
+                    finding.last_seen,
+                    finding.retest_of
+                ],
+            )?;
+            Ok(inserted > 0)
+        })
+    }
+
+    pub fn insert_audit_event(&self, event: &AuditEvent) -> Result<(), AppError> {
+        validate_audit_event(event)?;
+        self.with_connection(|connection| {
+            ensure_audit(connection, &event.audit_id)?;
+            let count = audit_child_count(connection, "audit_events", &event.audit_id)?;
+            if count >= MAX_AUDIT_EVENTS {
+                return Err(AppError::invalid("audit events exceed the row limit"));
+            }
+            connection.execute(
+                "INSERT INTO audit_events (id, audit_id, kind, payload_json, at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    event.id,
+                    event.audit_id,
+                    event.kind,
+                    event.payload,
+                    event.at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn delete_audit(&self, audit_id: &str) -> Result<(), AppError> {
+        self.with_connection(|connection| {
+            connection.execute("DELETE FROM audits WHERE id = ?1", [audit_id])?;
+            Ok(())
+        })
+    }
+
     pub fn index_document(
         &self,
         kind: SearchKind,
@@ -769,6 +1512,504 @@ impl Store {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         action(&connection)
     }
+}
+
+const AUDIT_DEVICE_CLASSES: &[&str] = &[
+    "router", "camera", "nas", "printer", "speaker", "computer", "phone", "unknown",
+];
+const AUDIT_FINDING_SEVERITIES: &[&str] = &["critical", "high", "medium", "low", "info"];
+
+fn insert_audit_device(connection: &Connection, device: &AuditDevice) -> Result<(), AppError> {
+    connection.execute(
+        "INSERT INTO audit_devices (id, audit_id, ip, mac, randomized_mac, oui, hostname, \
+         device_class, vendor, model, firmware, identity_confidence, is_gateway, is_self, \
+         critical, spare, intrusive, fragile, included, first_seen, last_seen) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+        params![
+            device.id,
+            device.audit_id,
+            device.ip,
+            device.mac,
+            i64::from(device.randomized_mac),
+            device.oui,
+            device.hostname,
+            device.device_class,
+            device.vendor,
+            device.model,
+            device.firmware,
+            device.identity_confidence.as_str(),
+            i64::from(device.is_gateway),
+            i64::from(device.is_self),
+            i64::from(device.critical),
+            i64::from(device.spare),
+            i64::from(device.intrusive),
+            i64::from(device.fragile),
+            i64::from(device.included),
+            device.first_seen,
+            device.last_seen
+        ],
+    )?;
+    Ok(())
+}
+
+fn audit_by_id(connection: &Connection, audit_id: &str) -> rusqlite::Result<Option<AuditRecord>> {
+    connection
+        .query_row(
+            "SELECT id, project_id, interface, subnet, gateway, level, global_mode_start, \
+             global_mode_end, status, abort_reason, attestation_at, pack_version, app_version, \
+             started_at, finished_at FROM audits WHERE id = ?1",
+            [audit_id],
+            |row| {
+                let level: AuditLevel = row.get(5)?;
+                let global_mode_start: String = row.get(6)?;
+                let global_mode_start = crate::settings::SafetyMode::parse(&global_mode_start)
+                    .ok_or_else(|| {
+                        rusqlite::Error::InvalidColumnType(6, global_mode_start, Type::Text)
+                    })?;
+                let global_mode_end: Option<String> = row.get(7)?;
+                let global_mode_end = match global_mode_end {
+                    Some(value) => {
+                        Some(crate::settings::SafetyMode::parse(&value).ok_or_else(|| {
+                            rusqlite::Error::InvalidColumnType(7, value, Type::Text)
+                        })?)
+                    }
+                    None => None,
+                };
+                Ok(AuditRecord {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    interface: row.get(2)?,
+                    subnet: row.get(3)?,
+                    gateway: row.get(4)?,
+                    level,
+                    global_mode_start,
+                    global_mode_end,
+                    status: row.get(8)?,
+                    abort_reason: row.get(9)?,
+                    attestation_at: row.get(10)?,
+                    pack_version: row.get(11)?,
+                    app_version: row.get(12)?,
+                    started_at: row.get(13)?,
+                    finished_at: row.get(14)?,
+                    devices: Vec::new(),
+                    observations: Vec::new(),
+                    checks: Vec::new(),
+                    findings: Vec::new(),
+                    events: Vec::new(),
+                })
+            },
+        )
+        .optional()
+}
+
+fn audit_device_from_row(row: &Row<'_>) -> rusqlite::Result<AuditDevice> {
+    Ok(AuditDevice {
+        id: row.get(0)?,
+        audit_id: row.get(1)?,
+        ip: row.get(2)?,
+        mac: row.get(3)?,
+        randomized_mac: row.get::<_, i64>(4)? != 0,
+        oui: row.get(5)?,
+        hostname: row.get(6)?,
+        device_class: row.get(7)?,
+        vendor: row.get(8)?,
+        model: row.get(9)?,
+        firmware: row.get(10)?,
+        identity_confidence: row.get(11)?,
+        is_gateway: row.get::<_, i64>(12)? != 0,
+        is_self: row.get::<_, i64>(13)? != 0,
+        critical: row.get::<_, i64>(14)? != 0,
+        spare: row.get::<_, i64>(15)? != 0,
+        intrusive: row.get::<_, i64>(16)? != 0,
+        fragile: row.get::<_, i64>(17)? != 0,
+        included: row.get::<_, i64>(18)? != 0,
+        first_seen: row.get(19)?,
+        last_seen: row.get(20)?,
+    })
+}
+
+fn audit_observation_from_row(row: &Row<'_>) -> rusqlite::Result<AuditObservation> {
+    Ok(AuditObservation {
+        id: row.get(0)?,
+        audit_id: row.get(1)?,
+        device_id: row.get(2)?,
+        protocol: row.get(3)?,
+        field: row.get(4)?,
+        value: row.get(5)?,
+        source: row.get(6)?,
+        observed_at: row.get(7)?,
+    })
+}
+
+fn audit_check_from_row(row: &Row<'_>) -> rusqlite::Result<AuditCheck> {
+    let evidence_json: String = row.get(9)?;
+    let evidence: CveEvidence = serde_json::from_str(&evidence_json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(9, Type::Text, Box::new(error))
+    })?;
+    let mode: String = row.get(5)?;
+    let mode = crate::settings::SafetyMode::parse(&mode)
+        .ok_or_else(|| rusqlite::Error::InvalidColumnType(5, mode, Type::Text))?;
+    Ok(AuditCheck {
+        id: row.get(0)?,
+        audit_id: row.get(1)?,
+        device_id: row.get(2)?,
+        entry_id: row.get(3)?,
+        variant_id: row.get(4)?,
+        mode,
+        result: row.get(6)?,
+        confidence: row.get(7)?,
+        reason: row.get(8)?,
+        evidence,
+        started_at: row.get(10)?,
+        finished_at: row.get(11)?,
+    })
+}
+
+fn audit_finding_from_row(row: &Row<'_>) -> rusqlite::Result<AuditFinding> {
+    Ok(AuditFinding {
+        id: row.get(0)?,
+        audit_id: row.get(1)?,
+        device_id: row.get(2)?,
+        source_key: row.get(3)?,
+        entry_id: row.get(4)?,
+        cve: row.get(5)?,
+        category: row.get(6)?,
+        severity: row.get(7)?,
+        confidence: row.get(8)?,
+        status: row.get(9)?,
+        title: row.get(10)?,
+        evidence: row.get(11)?,
+        remediation: row.get(12)?,
+        exposure: row.get(13)?,
+        kev: row.get::<_, i64>(14)? != 0,
+        first_seen: row.get(15)?,
+        last_seen: row.get(16)?,
+        retest_of: row.get(17)?,
+    })
+}
+
+fn audit_event_from_row(row: &Row<'_>) -> rusqlite::Result<AuditEvent> {
+    Ok(AuditEvent {
+        id: row.get(0)?,
+        audit_id: row.get(1)?,
+        kind: row.get(2)?,
+        payload: row.get(3)?,
+        at: row.get(4)?,
+    })
+}
+
+fn ensure_audit(connection: &Connection, audit_id: &str) -> Result<(), AppError> {
+    let exists: Option<i64> = connection
+        .query_row("SELECT 1 FROM audits WHERE id = ?1", [audit_id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if exists.is_none() {
+        return Err(AppError::invalid(format!("unknown audit: {audit_id}")));
+    }
+    Ok(())
+}
+
+fn ensure_audit_device(
+    connection: &Connection,
+    audit_id: &str,
+    device_id: &str,
+) -> Result<(), AppError> {
+    let exists: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM audit_devices WHERE id = ?1 AND audit_id = ?2",
+            params![device_id, audit_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if exists.is_none() {
+        return Err(AppError::invalid(format!(
+            "unknown audit device: {device_id}"
+        )));
+    }
+    Ok(())
+}
+
+fn audit_child_count(
+    connection: &Connection,
+    table: &str,
+    audit_id: &str,
+) -> Result<usize, AppError> {
+    let query = format!("SELECT COUNT(*) FROM {table} WHERE audit_id = ?1");
+    let count: i64 = connection.query_row(&query, [audit_id], |row| row.get(0))?;
+    Ok(count.max(0) as usize)
+}
+
+fn ip_sort_key(value: &str) -> u32 {
+    value
+        .parse::<std::net::Ipv4Addr>()
+        .map_or(u32::MAX, u32::from)
+}
+
+fn severity_rank(severity: &str) -> u8 {
+    match severity {
+        "critical" => 4,
+        "high" => 3,
+        "medium" => 2,
+        "low" => 1,
+        _ => 0,
+    }
+}
+
+fn validate_audit(record: &AuditRecord) -> Result<(), AppError> {
+    validate_audit_id("audit id", &record.id)?;
+    validate_audit_text("project id", &record.project_id, 1, 128)?;
+    validate_audit_interface(&record.interface)?;
+    crate::lan::validate_subnet(&record.subnet)?;
+    if let Some(gateway) = &record.gateway {
+        let gateway: std::net::Ipv4Addr = gateway
+            .parse()
+            .map_err(|_| AppError::invalid("audit gateway must be an IPv4 address"))?;
+        let (network, prefix) = crate::lan::validate_subnet(&record.subnet)?;
+        if !audit_ipv4_in_network(gateway, network, prefix) {
+            return Err(AppError::invalid(
+                "audit gateway must be inside the audit subnet",
+            ));
+        }
+    }
+    if let Some(reason) = &record.abort_reason {
+        validate_audit_text("abort reason", reason, 1, MAX_AUDIT_REASON_CHARS)?;
+    }
+    validate_audit_version("pack version", &record.pack_version)?;
+    validate_audit_version("app version", &record.app_version)?;
+    if record.attestation_at <= 0 || record.started_at <= 0 {
+        return Err(AppError::invalid("audit timestamps are invalid"));
+    }
+    if let Some(finished_at) = record.finished_at
+        && finished_at < record.started_at
+    {
+        return Err(AppError::invalid("audit finish time precedes its start"));
+    }
+    Ok(())
+}
+
+fn validate_audit_device(device: &AuditDevice) -> Result<(), AppError> {
+    validate_audit_id("audit device id", &device.id)?;
+    validate_audit_id("audit device audit id", &device.audit_id)?;
+    let ip: std::net::Ipv4Addr = device
+        .ip
+        .parse()
+        .map_err(|_| AppError::invalid("audit device address must be IPv4"))?;
+    if ip.is_unspecified() || ip.is_multicast() {
+        return Err(AppError::invalid("audit device address is not allowed"));
+    }
+    if let Some(mac) = &device.mac {
+        let valid = mac.len() == 17
+            && mac.bytes().enumerate().all(|(index, byte)| {
+                if index % 3 == 2 {
+                    byte == b':'
+                } else {
+                    byte.is_ascii_hexdigit()
+                }
+            });
+        if !valid {
+            return Err(AppError::invalid("audit device MAC is invalid"));
+        }
+    }
+    if let Some(oui) = &device.oui {
+        validate_audit_text("device OUI", oui, 1, 64)?;
+    }
+    if let Some(hostname) = &device.hostname {
+        validate_audit_text("device hostname", hostname, 1, 253)?;
+    }
+    if !AUDIT_DEVICE_CLASSES.contains(&device.device_class.as_str()) {
+        return Err(AppError::invalid("audit device class is invalid"));
+    }
+    for (label, value, limit) in [
+        ("device vendor", &device.vendor, 120),
+        ("device model", &device.model, 160),
+        ("device firmware", &device.firmware, 120),
+    ] {
+        if let Some(value) = value {
+            validate_audit_text(label, value, 1, limit)?;
+        }
+    }
+    if device.first_seen <= 0 || device.last_seen < device.first_seen {
+        return Err(AppError::invalid("audit device timestamps are invalid"));
+    }
+    Ok(())
+}
+
+fn validate_audit_observation(observation: &AuditObservation) -> Result<(), AppError> {
+    validate_audit_id("audit observation id", &observation.id)?;
+    validate_audit_id("audit observation audit id", &observation.audit_id)?;
+    validate_audit_id("audit observation device id", &observation.device_id)?;
+    validate_audit_text("observation protocol", &observation.protocol, 1, 32)?;
+    validate_audit_text("observation field", &observation.field, 1, 64)?;
+    validate_audit_text("observation value", &observation.value, 1, 1000)?;
+    validate_audit_text("observation source", &observation.source, 1, 64)?;
+    if observation.observed_at <= 0 {
+        return Err(AppError::invalid("observation timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_audit_check(check: &AuditCheck) -> Result<(), AppError> {
+    validate_audit_id("audit check id", &check.id)?;
+    validate_audit_id("audit check audit id", &check.audit_id)?;
+    validate_audit_id("audit check device id", &check.device_id)?;
+    validate_audit_text("audit check entry", &check.entry_id, 1, 128)?;
+    validate_audit_text("audit check variant", &check.variant_id, 1, 128)?;
+    if check.reason.chars().count() > MAX_AUDIT_REASON_CHARS
+        || check.reason.chars().any(char::is_control)
+    {
+        return Err(AppError::invalid("audit check reason is invalid"));
+    }
+    if check.started_at <= 0 || check.finished_at < check.started_at {
+        return Err(AppError::invalid("audit check timestamps are invalid"));
+    }
+    if check
+        .evidence
+        .content_type
+        .as_deref()
+        .is_some_and(|value| value.chars().count() > 128 || value.chars().any(char::is_control))
+    {
+        return Err(AppError::invalid(
+            "audit check evidence content type is invalid",
+        ));
+    }
+    if check
+        .evidence
+        .body_sha256
+        .as_deref()
+        .is_some_and(|value| value.len() != 64 || !value.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err(AppError::invalid("audit check body hash is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_audit_finding(finding: &AuditFinding) -> Result<(), AppError> {
+    validate_audit_id("audit finding id", &finding.id)?;
+    validate_audit_id("audit finding audit id", &finding.audit_id)?;
+    validate_audit_id("audit finding device id", &finding.device_id)?;
+    validate_audit_text("finding source key", &finding.source_key, 1, 128)?;
+    if let Some(entry_id) = &finding.entry_id {
+        validate_audit_text("finding entry", entry_id, 1, 128)?;
+    }
+    if let Some(cve) = &finding.cve {
+        validate_audit_text("finding CVE", cve, 1, 128)?;
+    }
+    validate_audit_text("finding category", &finding.category, 1, 32)?;
+    if !AUDIT_FINDING_SEVERITIES.contains(&finding.severity.as_str()) {
+        return Err(AppError::invalid("finding severity is invalid"));
+    }
+    validate_audit_text("finding status", &finding.status, 1, 32)?;
+    validate_audit_text("finding title", &finding.title, 1, 200)?;
+    validate_audit_text_allow_newline("finding evidence", &finding.evidence, 1, 4000)?;
+    validate_audit_text_allow_newline("finding remediation", &finding.remediation, 1, 2000)?;
+    validate_audit_text("finding exposure", &finding.exposure, 1, 32)?;
+    if finding.first_seen <= 0 || finding.last_seen < finding.first_seen {
+        return Err(AppError::invalid("finding timestamps are invalid"));
+    }
+    if let Some(retest_of) = &finding.retest_of {
+        validate_audit_text("finding retest reference", retest_of, 1, 128)?;
+    }
+    Ok(())
+}
+
+fn validate_audit_event(event: &AuditEvent) -> Result<(), AppError> {
+    validate_audit_id("audit event id", &event.id)?;
+    validate_audit_id("audit event audit id", &event.audit_id)?;
+    validate_audit_text("audit event kind", &event.kind, 1, 64)?;
+    if event.payload.len() > 4000 {
+        return Err(AppError::invalid("audit event payload is too large"));
+    }
+    serde_json::from_str::<serde_json::Value>(&event.payload)
+        .map_err(|_| AppError::invalid("audit event payload must be JSON"))?;
+    if event.at <= 0 {
+        return Err(AppError::invalid("audit event timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_audit_id(label: &str, value: &str) -> Result<(), AppError> {
+    if value.len() < 3
+        || value.len() > 128
+        || !value
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+    {
+        return Err(AppError::invalid(format!("{label} is invalid")));
+    }
+    Ok(())
+}
+
+fn validate_audit_interface(value: &str) -> Result<(), AppError> {
+    if value.is_empty()
+        || value.len() > 64
+        || !value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
+        })
+    {
+        return Err(AppError::invalid("audit interface is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_audit_version(label: &str, version: &str) -> Result<(), AppError> {
+    if version.is_empty()
+        || version.len() > 20
+        || version.starts_with('.')
+        || version.ends_with('.')
+        || version.contains("..")
+        || !version
+            .chars()
+            .all(|character| character.is_ascii_digit() || character == '.')
+        || !version.split('.').all(|part| part.parse::<u64>().is_ok())
+    {
+        return Err(AppError::invalid(format!("{label} is invalid")));
+    }
+    Ok(())
+}
+
+fn validate_audit_text(
+    label: &str,
+    value: &str,
+    minimum: usize,
+    maximum: usize,
+) -> Result<(), AppError> {
+    let length = value.chars().count();
+    if length < minimum || length > maximum || value.chars().any(char::is_control) {
+        return Err(AppError::invalid(format!("{label} is invalid")));
+    }
+    Ok(())
+}
+
+fn validate_audit_text_allow_newline(
+    label: &str,
+    value: &str,
+    minimum: usize,
+    maximum: usize,
+) -> Result<(), AppError> {
+    let length = value.chars().count();
+    if length < minimum
+        || length > maximum
+        || value
+            .chars()
+            .any(|character| character != '\n' && character.is_control())
+    {
+        return Err(AppError::invalid(format!("{label} is invalid")));
+    }
+    Ok(())
+}
+
+fn audit_ipv4_in_network(
+    address: std::net::Ipv4Addr,
+    network: std::net::Ipv4Addr,
+    prefix: u8,
+) -> bool {
+    if prefix > 32 {
+        return false;
+    }
+    let shift = 32_u32.saturating_sub(u32::from(prefix));
+    let mask = u32::MAX.checked_shl(shift).unwrap_or(0);
+    (u32::from(address) & mask) == (u32::from(network) & mask)
 }
 
 fn configure_database(connection: &Connection) -> Result<(), AppError> {

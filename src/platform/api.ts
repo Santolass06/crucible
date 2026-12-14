@@ -812,3 +812,533 @@ export async function cveRuns(limit = 50): Promise<CveRunRecord[]> {
   }
   return invoke<CveRunRecord[]>("cve_runs", { limit });
 }
+
+export type AuditLevel = "safe" | "intrusive" | "destructive";
+export type AuditStatus =
+  | "review"
+  | "running"
+  | "completed"
+  | "aborted-link-lost"
+  | "aborted-scope"
+  | "failed";
+
+export type AuditCandidate = {
+  interface: string;
+  address: string;
+  subnet: string;
+  gateway: string | null;
+  isDefault: boolean;
+  valid: boolean;
+  reason: string | null;
+};
+
+export type AuditScopeView = {
+  candidates: AuditCandidate[];
+  notes: string[];
+};
+
+export type AuditDevice = {
+  id: string;
+  auditId: string;
+  ip: string;
+  mac: string | null;
+  randomizedMac: boolean;
+  oui: string | null;
+  hostname: string | null;
+  deviceClass: string;
+  vendor: string | null;
+  model: string | null;
+  firmware: string | null;
+  identityConfidence: CveConfidence;
+  isGateway: boolean;
+  isSelf: boolean;
+  critical: boolean;
+  spare: boolean;
+  intrusive: boolean;
+  fragile: boolean;
+  included: boolean;
+  firstSeen: number;
+  lastSeen: number;
+};
+
+export type AuditObservation = {
+  id: string;
+  auditId: string;
+  deviceId: string;
+  protocol: string;
+  field: string;
+  value: string;
+  source: string;
+  observedAt: number;
+};
+
+export type AuditCheck = {
+  id: string;
+  auditId: string;
+  deviceId: string;
+  entryId: string;
+  variantId: string;
+  mode: SafetyMode;
+  result: CveRunStatus;
+  confidence: CveConfidence;
+  reason: string;
+  evidence: CveEvidence;
+  startedAt: number;
+  finishedAt: number;
+};
+
+export type AuditFinding = {
+  id: string;
+  auditId: string;
+  deviceId: string;
+  sourceKey: string;
+  entryId: string | null;
+  cve: string | null;
+  category: string;
+  severity: CveSeverity;
+  confidence: CveConfidence;
+  status: string;
+  title: string;
+  evidence: string;
+  remediation: string;
+  exposure: "lan" | "upnp-exposed";
+  kev: boolean;
+  firstSeen: number;
+  lastSeen: number;
+  retestOf: string | null;
+};
+
+export type AuditEvent = {
+  id: string;
+  auditId: string;
+  kind: string;
+  payload: string;
+  at: number;
+};
+
+export type AuditRecord = {
+  id: string;
+  projectId: string;
+  interface: string;
+  subnet: string;
+  gateway: string | null;
+  level: AuditLevel;
+  globalModeStart: SafetyMode;
+  globalModeEnd: SafetyMode | null;
+  status: AuditStatus;
+  abortReason: string | null;
+  attestationAt: number;
+  packVersion: string;
+  appVersion: string;
+  startedAt: number;
+  finishedAt: number | null;
+  devices: AuditDevice[];
+  observations: AuditObservation[];
+  checks: AuditCheck[];
+  findings: AuditFinding[];
+  events: AuditEvent[];
+};
+
+export type AuditSummary = {
+  id: string;
+  projectId: string;
+  interface: string;
+  subnet: string;
+  gateway: string | null;
+  level: AuditLevel;
+  status: AuditStatus;
+  startedAt: number;
+  finishedAt: number | null;
+  deviceCount: number;
+  findingCount: number;
+};
+
+export type AuditReport = {
+  auditId: string;
+  format: "markdown" | "json";
+  redacted: boolean;
+  path: string;
+  content: string;
+};
+
+const DEMO_AUDIT_SCOPE: AuditScopeView = {
+  candidates: [
+    {
+      interface: "test0",
+      address: "192.168.1.50",
+      subnet: "192.168.1.0/24",
+      gateway: "192.168.1.1",
+      isDefault: true,
+      valid: true,
+      reason: null,
+    },
+  ],
+  notes: ["Demo backend: no live interface discovery was performed."],
+};
+
+let demoAudit: AuditRecord | null = null;
+
+function demoAuditDevices(auditId: string, now: number): AuditDevice[] {
+  return [
+    {
+      id: "dev-demo-router",
+      auditId,
+      ip: "192.168.1.1",
+      mac: "00:11:22:33:44:55",
+      randomizedMac: false,
+      oui: "00:11:22",
+      hostname: "gateway",
+      deviceClass: "router",
+      vendor: "Demo Networks",
+      model: "Demo Router",
+      firmware: null,
+      identityConfidence: "likely",
+      isGateway: true,
+      isSelf: false,
+      critical: true,
+      spare: false,
+      intrusive: false,
+      fragile: false,
+      included: true,
+      firstSeen: now,
+      lastSeen: now,
+    },
+    {
+      id: "dev-demo-camera",
+      auditId,
+      ip: "192.168.1.42",
+      mac: "a4:2b:8c:00:00:42",
+      randomizedMac: false,
+      oui: "A4:2B:8C",
+      hostname: "camera",
+      deviceClass: "camera",
+      vendor: "Hikvision",
+      model: "DS-2CD",
+      firmware: null,
+      identityConfidence: "likely",
+      isGateway: false,
+      isSelf: false,
+      critical: false,
+      spare: false,
+      intrusive: false,
+      fragile: true,
+      included: false,
+      firstSeen: now,
+      lastSeen: now,
+    },
+    {
+      id: "dev-demo-self",
+      auditId,
+      ip: "192.168.1.50",
+      mac: "02:00:00:00:00:50",
+      randomizedMac: true,
+      oui: "02:00:00",
+      hostname: "workbench",
+      deviceClass: "unknown",
+      vendor: null,
+      model: null,
+      firmware: null,
+      identityConfidence: "likely",
+      isGateway: false,
+      isSelf: true,
+      critical: false,
+      spare: false,
+      intrusive: false,
+      fragile: true,
+      included: false,
+      firstSeen: now,
+      lastSeen: now,
+    },
+  ];
+}
+
+export async function auditScope(): Promise<AuditScopeView> {
+  if (!isTauri()) {
+    return {
+      candidates: DEMO_AUDIT_SCOPE.candidates.map((candidate) => ({ ...candidate })),
+      notes: [...DEMO_AUDIT_SCOPE.notes],
+    };
+  }
+  return invoke<AuditScopeView>("audit_scope");
+}
+
+export async function auditStart(
+  projectId: string | null,
+  subnet: string,
+  level: AuditLevel,
+  attestation: boolean,
+): Promise<AuditRecord> {
+  if (!isTauri()) {
+    const mode = demoState.settings.safety_mode;
+    const rank = { safe: 0, intrusive: 1, destructive: 2 } as const;
+    if (!attestation) throw new Error("the ownership attestation is required before an audit starts");
+    if (rank[level] > rank[mode]) {
+      throw new Error(`the ${level} audit level is above the current ${mode} Safety Mode`);
+    }
+    if (level !== "safe") {
+      throw new Error("this build runs Safe home audits only; intrusive content is not shipped yet");
+    }
+    const candidate = DEMO_AUDIT_SCOPE.candidates.find((item) => item.subnet === subnet && item.valid);
+    if (!candidate) throw new Error("subnet is not configured on an up RFC1918 interface");
+    const now = Date.now();
+    const id = `audit-demo-${now.toString(36)}`;
+    const audit: AuditRecord = {
+      id,
+      projectId: projectId ?? demoState.settings.active_project_id ?? "scratch",
+      interface: candidate.interface,
+      subnet: candidate.subnet,
+      gateway: candidate.gateway,
+      level,
+      globalModeStart: mode,
+      globalModeEnd: null,
+      status: "review",
+      abortReason: null,
+      attestationAt: now,
+      packVersion: DEMO_CVE_PACK.packVersion,
+      appVersion: "0.1.0",
+      startedAt: now,
+      finishedAt: null,
+      devices: demoAuditDevices(id, now),
+      observations: [],
+      checks: [],
+      findings: [],
+      events: [
+        {
+          id: `event-demo-${now.toString(36)}`,
+          auditId: id,
+          kind: "created",
+          payload: JSON.stringify({ devices: 3, demo: true }),
+          at: now,
+        },
+      ],
+    };
+    demoAudit = audit;
+    return { ...audit, devices: audit.devices.map((device) => ({ ...device })) };
+  }
+  return invoke<AuditRecord>("audit_start", { projectId, subnet, level, attestation });
+}
+
+export async function auditScan(auditId: string, deviceIds: string[]): Promise<AuditRecord> {
+  if (!isTauri()) {
+    if (!demoAudit || demoAudit.id !== auditId) throw new Error("unknown audit");
+    if (deviceIds.length === 0) throw new Error("select at least one device to check");
+    const now = Date.now();
+    const selected = new Set(deviceIds);
+    const devices = demoAudit.devices.map((device) => {
+      const included = selected.has(device.id);
+      if (device.id === "dev-demo-camera" && included) {
+        return { ...device, deviceClass: "camera", vendor: "Hikvision", model: "DS-2CD", fragile: true };
+      }
+      return { ...device, included };
+    });
+    const cameraSelected = devices.some((device) => device.id === "dev-demo-camera" && device.included);
+    const observations: AuditObservation[] = cameraSelected
+      ? [
+          {
+            id: "obs-demo-1",
+            auditId,
+            deviceId: "dev-demo-camera",
+            protocol: "http",
+            field: "title",
+            value: "Hikvision Camera",
+            source: "GET / :80",
+            observedAt: now,
+          },
+          {
+            id: "obs-demo-2",
+            auditId,
+            deviceId: "dev-demo-camera",
+            protocol: "http",
+            field: "server",
+            value: "App-webs/",
+            source: "GET / :80",
+            observedAt: now,
+          },
+        ]
+      : [];
+    const checks: AuditCheck[] = cameraSelected
+      ? [
+          {
+            id: "check-demo-1",
+            auditId,
+            deviceId: "dev-demo-camera",
+            entryId: "CVE-2017-7921",
+            variantId: "device-info-read",
+            mode: "safe",
+            result: "vulnerable",
+            confidence: "confirmed",
+            reason: "vulnerable_behavior",
+            evidence: {
+              baselineStatus: 401,
+              probeStatus: 200,
+              contentType: "application/xml",
+              bodySha256: "0000000000000000000000000000000000000000000000000000000000000000",
+              bodyBytes: 128,
+              matched: ["status", "contentType", "bodyAll"],
+              failed: [],
+              requestsSent: 2,
+              durationMs: 12,
+            },
+            startedAt: now,
+            finishedAt: now,
+          },
+        ]
+      : [];
+    const findings: AuditFinding[] = cameraSelected
+      ? [
+          {
+            id: "finding-demo-1",
+            auditId,
+            deviceId: "dev-demo-camera",
+            sourceKey: "cve:CVE-2017-7921",
+            entryId: "CVE-2017-7921",
+            cve: "CVE-2017-7921",
+            category: "cve",
+            severity: "critical",
+            confidence: "confirmed",
+            status: "open",
+            title: "Hikvision camera and NVR authentication bypass",
+            evidence:
+              "The curated check matched its product-specific vulnerable behavior. Baseline HTTP 401, probe HTTP 200, body SHA-256 0000000000000000000000000000000000000000000000000000000000000000 (128 bytes). The response body was hashed and discarded.",
+            remediation:
+              "Update the camera or NVR to the current Hikvision firmware for its exact model, then restrict management access to the local network. If the model is no longer supported, replace it or isolate it on a dedicated VLAN.",
+            exposure: "lan",
+            kev: true,
+            firstSeen: now,
+            lastSeen: now,
+            retestOf: null,
+          },
+          {
+            id: "finding-demo-2",
+            auditId,
+            deviceId: "dev-demo-camera",
+            sourceKey: "config:http-plaintext",
+            entryId: null,
+            cve: null,
+            category: "config",
+            severity: "low",
+            confidence: "confirmed",
+            status: "open",
+            title: "Management page is served over plaintext HTTP",
+            evidence: "HTTP on port 80 answered with status 200. TLS was not checked in this build.",
+            remediation:
+              "Enable HTTPS for the management interface and avoid logging in over plaintext HTTP.",
+            exposure: "lan",
+            kev: false,
+            firstSeen: now,
+            lastSeen: now,
+            retestOf: null,
+          },
+        ]
+      : [];
+    const completed: AuditRecord = {
+      ...demoAudit,
+      globalModeEnd: demoState.settings.safety_mode,
+      status: "completed",
+      finishedAt: now,
+      devices,
+      observations,
+      checks,
+      findings,
+      events: [
+        ...demoAudit.events,
+        {
+          id: "event-demo-scan",
+          auditId,
+          kind: "scan_completed",
+          payload: JSON.stringify({ demo: true }),
+          at: now,
+        },
+      ],
+    };
+    demoAudit = completed;
+    return {
+      ...completed,
+      devices: completed.devices.map((device) => ({ ...device })),
+      observations: completed.observations.map((observation) => ({ ...observation })),
+      checks: completed.checks.map((check) => ({
+        ...check,
+        evidence: { ...check.evidence, matched: [...check.evidence.matched], failed: [...check.evidence.failed] },
+      })),
+      findings: completed.findings.map((finding) => ({ ...finding })),
+    };
+  }
+  return invoke<AuditRecord>("audit_scan", { auditId, deviceIds });
+}
+
+export async function auditGet(auditId: string): Promise<AuditRecord> {
+  if (!isTauri()) {
+    if (!demoAudit || demoAudit.id !== auditId) throw new Error("unknown audit");
+    return demoAudit;
+  }
+  return invoke<AuditRecord>("audit_get", { auditId });
+}
+
+export async function auditList(projectId?: string, limit = 20): Promise<AuditSummary[]> {
+  if (!isTauri()) {
+    if (!demoAudit) return [];
+    if (projectId && demoAudit.projectId !== projectId) return [];
+    return [
+      {
+        id: demoAudit.id,
+        projectId: demoAudit.projectId,
+        interface: demoAudit.interface,
+        subnet: demoAudit.subnet,
+        gateway: demoAudit.gateway,
+        level: demoAudit.level,
+        status: demoAudit.status,
+        startedAt: demoAudit.startedAt,
+        finishedAt: demoAudit.finishedAt,
+        deviceCount: demoAudit.devices.length,
+        findingCount: demoAudit.findings.length,
+      },
+    ].slice(0, limit);
+  }
+  return invoke<AuditSummary[]>("audit_list", { projectId, limit });
+}
+
+export async function auditDelete(auditId: string): Promise<void> {
+  if (!isTauri()) {
+    if (demoAudit?.id === auditId) demoAudit = null;
+    return;
+  }
+  await invoke("audit_delete", { auditId });
+}
+
+export async function auditReport(
+  auditId: string,
+  format: "markdown" | "json",
+  redacted: boolean,
+): Promise<AuditReport> {
+  if (!isTauri()) {
+    if (!demoAudit || demoAudit.id !== auditId) throw new Error("unknown audit");
+    const content =
+      format === "json"
+        ? JSON.stringify(
+            {
+              title: "Home Network Audit",
+              demo: true,
+              redacted,
+              devices: demoAudit.devices.map((device) => ({
+                ip: device.ip,
+                deviceClass: device.deviceClass,
+                vendor: device.vendor,
+                model: device.model,
+                ...(redacted ? {} : { mac: device.mac, hostname: device.hostname }),
+              })),
+              findings: demoAudit.findings,
+            },
+            null,
+            2,
+          )
+        : `# Home Network Audit\n\nDemo report (${redacted ? "share export, redacted" : "local"}) for ${demoAudit.subnet}.\nFindings: ${demoAudit.findings.length}\n`;
+    return {
+      auditId,
+      format,
+      redacted,
+      path: `/tmp/crucible-demo-audit-${redacted ? "share" : "local"}.${format === "json" ? "json" : "md"}`,
+      content,
+    };
+  }
+  return invoke<AuditReport>("audit_report", { auditId, format, redacted });
+}

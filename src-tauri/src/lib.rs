@@ -3,6 +3,7 @@
 
 mod adapters;
 pub mod arsenal;
+pub mod audit;
 mod command;
 pub mod cve;
 mod doctor;
@@ -201,6 +202,7 @@ pub fn run() {
         .manage(SettingsStore::open_default())
         .manage(JobRunner::default())
         .manage(cve::CveGate::default())
+        .manage(audit::AuditGate::default())
         .invoke_handler(tauri::generate_handler![
             app_info,
             settings::get_settings,
@@ -218,6 +220,13 @@ pub fn run() {
             cve::cve_pack,
             cve::cve_run,
             cve::cve_runs,
+            audit::audit_scope,
+            audit::audit_start,
+            audit::audit_scan,
+            audit::audit_get,
+            audit::audit_list,
+            audit::audit_delete,
+            audit::audit_report,
             terminal_open,
             terminal_write,
             terminal_resize,

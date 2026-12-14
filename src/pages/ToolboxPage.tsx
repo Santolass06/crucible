@@ -12,10 +12,10 @@ type ToolboxPageProps = {
   refreshing: boolean;
   onRefresh: () => void;
   onNavigate: (destination: Destination) => void;
-  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve") => void;
+  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit") => void;
 };
 
-type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve";
+type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit";
 
 type ModuleCard = {
   name: string;
@@ -73,7 +73,7 @@ const MODULES: ModuleCard[] = [
     milestone: "M2.5",
     description: "Guided inventory of routers, cameras and IoT devices, with CVE matching and remediation. Safe first; intrusive per device.",
     icon: "home",
-    open: null,
+    open: "audit",
   },
   {
     name: "WiFi",

@@ -16,11 +16,13 @@ import {
 } from "./components/safety";
 import { TermsGate } from "./components/TermsGate";
 import { searchHitActions } from "./features/search/actions";
+import { useHomeAudit } from "./features/audit/useHomeAudit";
 import { HomePage } from "./pages/HomePage";
 import { LabPage } from "./pages/LabPage";
 import { LocalNetworkPage } from "./pages/LocalNetworkPage";
 import { NucleiPage } from "./pages/NucleiPage";
 import { CvePage } from "./pages/CvePage";
+import { HomeAuditPage } from "./pages/HomeAuditPage";
 import { ArsenalPage } from "./pages/ArsenalPage";
 import { NmapPage } from "./pages/NmapPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -166,7 +168,8 @@ function App() {
   const [cveRunning, setCveRunning] = useState(false);
   const [cveError, setCveError] = useState("");
   const [cveNotice, setCveNotice] = useState("");
-  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve">("overview");
+  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit">("overview");
+  const audit = useHomeAudit();
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -527,12 +530,13 @@ function App() {
     resetScroll();
   }
 
-  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve") {
+  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit") {
     setJobError("");
     setJobNotice("");
     setToolboxView(module);
     setDestination("toolbox");
     setPaletteOpen(false);
+    if (module === "audit") void audit.open(activeProjectId);
     resetScroll();
   }
 
@@ -844,6 +848,14 @@ function App() {
       run: () => handleOpenModule("cve"),
     },
     {
+      id: "run-audit",
+      group: "Run",
+      label: "Open Home audit",
+      detail: "Scope, discovery, review, findings and report",
+      icon: "home",
+      run: () => handleOpenModule("audit"),
+    },
+    {
       id: "project-scratch",
       group: "Project",
       label: "Switch to Scratch",
@@ -1058,6 +1070,14 @@ function App() {
                 onImport={(hit) => {
                   void handleArsenalImport(hit);
                 }}
+                onBack={closeModule}
+              />
+            ) : toolboxView === "audit" ? (
+              <HomeAuditPage
+                controller={audit}
+                safetyMode={mode}
+                projectId={activeProjectId}
+                projectName={activeProject.name}
                 onBack={closeModule}
               />
             ) : toolboxView === "cve" ? (
