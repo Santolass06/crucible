@@ -80,3 +80,17 @@ export function replaceTab(
   tabs[index] = next;
   return { ...state, tabs };
 }
+
+export function sanitizePaste(text: string): string {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  return Array.from(normalized)
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return code === 9 || code === 10 || (code >= 32 && code !== 127);
+    })
+    .join("");
+}
+
+export function isMultilinePaste(text: string): boolean {
+  return text.includes("\n");
+}

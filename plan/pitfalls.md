@@ -73,3 +73,11 @@
 | Cancelling a job after the sink records `failed` leaves the wrong status | `cancel_job` marks `cancelled` before signalling; `cancellation_marks_the_persisted_job_cancelled` |
 | Exporting an XML path outside the reports directory | `export_job` canonicalises and requires the reports prefix; `xml_export_copies_only_from_the_reports_directory` |
 | Screenshots with a personal home path | proof scripts use `XDG_DATA_HOME`/`XDG_STATE_HOME` under `/tmp`; inspect OCR for the username before committing |
+| A job or terminal writes unbounded output | `MAX_LOG_BYTES` quota + truncation test; terminal sessions are capped; text export is capped |
+| Closing a terminal leaves background descendants | `closing_a_terminal_kills_background_children`; `kill_tree` scans `/proc` descendants |
+| Clipboard paste executes extra lines or control bytes | `sanitizePaste` tests; bracketed xterm paste; multi-line confirmation |
+| A pre-created symlink or shared directory redirects logs/exports | `private_directories_reject_symlinks_and_shared_write`; `create_new` logs; 0600 atomic exports |
+| Nmap policy is only in the frontend | `validate_job_args` in `run_job`; tests reject `--`, resume, target lists, scripts, root/output flags |
+| Search indexes passwords or tokens | `search_does_not_index_secret_arguments`; `--password`, tokens and hydra `-p` are redacted |
+| A UTF-8 boundary breaks job log tail | `tail_handles_a_multibyte_window_boundary` |
+| A fast job exits before `activeJobId` is set | App reloads job output/status after `run_job` returns; log sink is persisted before the UI event |

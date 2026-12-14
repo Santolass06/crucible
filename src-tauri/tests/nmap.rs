@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use crucible_lib::nmap::{NmapPlan, NmapProfile, plan, profiles};
+use crucible_lib::nmap::{NmapPlan, NmapProfile, plan, profiles, validate_job_args};
 
 fn profile_from<'a>(profiles: &'a [NmapProfile], id: &str) -> &'a NmapProfile {
     profiles
@@ -220,29 +220,34 @@ fn plan_rejects_empty_oversized_and_output_overriding_extra_args() {
 }
 
 #[test]
-fn script_and_datadir_arguments_warn_but_remain_allowed() {
+fn script_and_root_arguments_are_rejected_in_jobs() {
     for extra_args in [
         vec!["--script".to_string(), "vuln".to_string()],
         vec!["--script=vuln".to_string()],
         vec!["--datadir=/tmp/scripts".to_string()],
+        vec!["-sS".to_string()],
+        vec!["-O".to_string()],
+        vec!["--".to_string()],
+        vec!["--resume".to_string(), "old.log".to_string()],
+        vec!["-iL".to_string(), "/tmp/targets".to_string()],
     ] {
-        let plan = plan("quick", "127.0.0.1", extra_args).expect("script plan");
-        let warning = plan.warning.expect("script warning");
         assert!(
-            warning.to_ascii_lowercase().contains("script"),
-            "unexpected warning: {warning}"
+            plan("quick", "127.0.0.1", extra_args.clone()).is_err(),
+            "accepted unsafe args {extra_args:?}"
         );
     }
 
-    let plan = plan(
-        "syn",
-        "127.0.0.1",
-        vec!["--script".to_string(), "vuln".to_string()],
-    )
-    .expect("root script plan");
-    let warning = plan.warning.expect("combined warning").to_ascii_lowercase();
-    assert!(warning.contains("root"));
-    assert!(warning.contains("script"));
+    validate_job_args(&[
+        "-sn".to_string(),
+        "-sT".to_string(),
+        "-sV".to_string(),
+        "-T4".to_string(),
+        "-Pn".to_string(),
+        "127.0.0.1".to_string(),
+    ])
+    .expect("safe args");
+    assert!(validate_job_args(&["-sS".to_string()]).is_err());
+    assert!(validate_job_args(&["--".to_string()]).is_err());
 }
 
 #[test]
@@ -277,4 +282,27 @@ fn plan_and_profiles_serialize_camel_case_for_the_frontend() {
     assert!(value[0].get("rootRequired").is_some());
     assert!(value[0].get("root_required").is_none());
     assert!(value[0].get("id").is_some());
+}
+
+#[test]
+fn planner_output_path_passes_job_validation() {
+    let plan = plan("quick", "127.0.0.1", Vec::new()).expect("plan");
+    validate_job_args(&plan.args).expect("planned job args");
+    let outside = vec![
+        "-sn".to_string(),
+        "-oX".to_string(),
+        "/tmp/../outside.xml".to_string(),
+        "127.0.0.1".to_string(),
+    ];
+    assert!(validate_job_args(&outside).is_err());
+}
+
+#[test]
+fn non_root_profiles_pass_job_validation() {
+    for profile in profiles() {
+        if !profile.root_required {
+            validate_job_args(&profile.args).expect("safe profile");
+        }
+    }
+    validate_job_args(&["-sn".to_string(), "127.0.0.1".to_string()]).expect("discovery");
 }

@@ -194,9 +194,9 @@ Frontend search/projects/dashboard: `src/pages/ProjectsPage.tsx`,
 
 ## Proof log
 
-- Rust: 53 lib + 12 storage + 11 Nmap + 9 terminal + 2 jobs + 2 helper
+- Rust: 55 lib + 13 storage + 13 Nmap + 10 terminal + 6 jobs + 2 helper
   integration tests; clippy at zero warnings.
-- Frontend: 43 Vitest tests (terminal tabs, jobs model, safety, search mapping).
+- Frontend: 45 Vitest tests (terminal tabs/paste, jobs model, safety, search mapping).
 - Terminal: real production window, auto-opened PTY, `printf` round trip and
   screenshot `docs/screenshots/m1-terminal.png`.
 - Nmap: real `nmap -sn 127.0.0.1`, job persisted, XML parsed, exit 0,
@@ -208,6 +208,12 @@ Frontend search/projects/dashboard: `src/pages/ProjectsPage.tsx`,
   commit `8b74cec`; CI runs the same script.
 - `freezePrototype` is off: xterm 6 assigns a key enum at module load and WebKit
   rejects it when prototypes are frozen. Strict CSP and no remote content remain.
+- Optimization/security pass: job history indexes, adaptive log tail
+  (3.8 ms -> 0.06 ms at 8 MB), 64 KiB JSONL flush batching, React line batching,
+  tree-kill terminal close, safe paste, private directory/symlink checks,
+  backend Nmap policy, secret redaction in FTS, 32 MiB log quota and 512-char
+  search cap. See `plan/limits.md`.
 - Known gaps: root Nmap profiles are blocked; full project targets/evidence are
-  M2; the Home Audit is M2.5; terminal close/reopen automation is covered by PTY
-  tests and the real screenshot, not a Playwright suite.
+  M2; the Home Audit is M2.5; full output retention/delete is M2; terminal
+  close/reopen automation is covered by PTY tests and the real screenshot, not
+  a Playwright suite.

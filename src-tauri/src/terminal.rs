@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,7 +11,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use nix::sys::signal::{Signal, kill};
+use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::Serialize;
@@ -82,7 +83,7 @@ impl Drop for ChildGuard {
             .process_id()
             .and_then(|value| i32::try_from(value).ok())
         {
-            let _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
+            kill_tree(pid);
         }
         let _ = child.wait();
     }
@@ -287,6 +288,32 @@ impl TerminalManager {
     }
 }
 
+fn kill_tree(pid: i32) {
+    let mut stack = vec![pid];
+    let mut seen = Vec::new();
+    while let Some(parent) = stack.pop() {
+        let path = format!("/proc/{parent}/task/{parent}/children");
+        let Ok(children) = fs::read_to_string(path) else {
+            continue;
+        };
+        for child in children
+            .split_whitespace()
+            .filter_map(|value| value.parse().ok())
+        {
+            if !seen.contains(&child) {
+                seen.push(child);
+                stack.push(child);
+            }
+        }
+    }
+    for child in seen.into_iter().rev() {
+        let _ = killpg(Pid::from_raw(child), Signal::SIGKILL);
+        let _ = kill(Pid::from_raw(child), Signal::SIGKILL);
+    }
+    let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
+    let _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
+}
+
 fn terminate_session(session: Session) {
     let Session {
         master,
@@ -299,7 +326,7 @@ fn terminate_session(session: Session) {
 
     let pid = pid.lock().map(|mut state| state.take()).unwrap_or(None);
     if let Some(pid) = pid {
-        let _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
+        kill_tree(pid);
     }
 
     drop(writer);

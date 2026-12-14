@@ -276,7 +276,7 @@ export function NmapPage({
                   className="input"
                   value={extraArgsInput}
                   onChange={(event) => handleExtraArgsChange(event.target.value)}
-                  placeholder="--script http-title"
+                  placeholder="-Pn"
                   autoComplete="off"
                   autoCapitalize="off"
                   spellCheck={false}
@@ -286,7 +286,7 @@ export function NmapPage({
                   }
                 />
                 <span className="nmap-field-hint" id="nmap-extra-hint">
-                  Quotes group one argument. Example: <code>--script "http-title,http-headers"</code>
+                  Quotes group one argument. Scripts and root-only flags are blocked in M1.
                 </span>
               </div>
             </div>

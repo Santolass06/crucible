@@ -4,8 +4,10 @@ import {
   addTab,
   closeTab,
   initialTerminalTabs,
+  isMultilinePaste,
   MAX_TERMINAL_TABS,
   replaceTab,
+  sanitizePaste,
   type TerminalTabs,
 } from "./model";
 
@@ -147,5 +149,17 @@ describe("terminal tab model", () => {
     const state = fill(1);
     expect(replaceTab(state, "missing", { status: "running" })).toBe(state);
     expect(replaceTab(state, state.tabs[0].id, { status: "connecting" })).toBe(state);
+  });
+});
+
+describe("sanitizePaste", () => {
+  it("normalizes newlines and strips terminal control bytes", () => {
+    expect(sanitizePaste("one\r\ntwo\u0003\u001b[31m")).toBe("one\ntwo[31m");
+    expect(sanitizePaste("tab\tkept\nnewline kept")).toBe("tab\tkept\nnewline kept");
+  });
+
+  it("detects multi-line pastes", () => {
+    expect(isMultilinePaste("one\ntwo")).toBe(true);
+    expect(isMultilinePaste("one")).toBe(false);
   });
 });

@@ -305,7 +305,19 @@ def check_terminal_shell(root):
         errors.append("src-tauri/src/terminal.rs: shell must come from $SHELL")
     if "/bin/bash" not in text:
         errors.append("src-tauri/src/terminal.rs: shell fallback must be /bin/bash")
+    if "kill_tree" not in text or "killpg" not in text:
+        errors.append("src-tauri/src/terminal.rs: closing a terminal must kill its process tree")
     return errors
+
+
+def check_job_log_quota(root):
+    path = root / "src-tauri/src/jobs.rs"
+    if not path.is_file():
+        return []
+    text = read(path)
+    if "MAX_LOG_BYTES" not in text or "truncated" not in text:
+        return ["src-tauri/src/jobs.rs: job logs must have a byte quota"]
+    return []
 
 
 def check_test_signal(root):
@@ -342,6 +354,10 @@ def check_csp(root):
             errors.append(
                 "src-tauri/tauri.conf.json: freezePrototype breaks xterm 6 and must stay off"
             )
+        if isinstance(csp, str) and (
+            "unsafe-eval" in csp or re.search(r"script-src[^;]*(https?:|\*)", csp)
+        ):
+            errors.append("src-tauri/tauri.conf.json: CSP allows unsafe or remote scripts")
     capabilities = root / "src-tauri/capabilities/default.json"
     if capabilities.is_file():
         try:
@@ -388,6 +404,7 @@ CHECKS = (
     check_single_doctor_source,
     check_helper_no_generic_run,
     check_terminal_shell,
+    check_job_log_quota,
     check_test_signal,
     check_ci_gate,
     check_csp,

@@ -8,8 +8,10 @@ import {
   addTab,
   closeTab,
   initialTerminalTabs,
+  isMultilinePaste,
   MAX_TERMINAL_TABS,
   replaceTab,
+  sanitizePaste,
   type TerminalStatus,
   type TerminalTab,
   type TerminalTabs,
@@ -19,7 +21,7 @@ import {
   useTerminalSession,
   type TerminalHandle,
 } from "../platform/terminal-effects";
-import { terminalClose, terminalOpen, terminalWrite } from "../platform/terminal";
+import { terminalClose, terminalOpen } from "../platform/terminal";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 
@@ -84,11 +86,17 @@ export function TerminalPage({ onBack }: TerminalPageProps) {
   const tabsRef = useRef(tabs);
   const handlesRef = useRef(new Map<string, TerminalHandle>());
   const openingRef = useRef(false);
+  const mountedRef = useRef(true);
   tabsRef.current = tabs;
 
-  useAutoOpenTerminal(() => {
-    void openTerminal();
-  });
+  useAutoOpenTerminal(
+    () => {
+      void openTerminal();
+    },
+    () => {
+      mountedRef.current = false;
+    },
+  );
 
   const activeTab = tabs.tabs.find((tab) => tab.id === tabs.activeId) ?? null;
   const status = describeStatus(activeTab);
@@ -110,7 +118,7 @@ export function TerminalPage({ onBack }: TerminalPageProps) {
     commit(next);
     try {
       const sessionId = await terminalOpen(DEFAULT_COLS, DEFAULT_ROWS);
-      if (!tabsRef.current.tabs.some((tab) => tab.id === created.id)) {
+      if (!mountedRef.current || !tabsRef.current.tabs.some((tab) => tab.id === created.id)) {
         void terminalClose(sessionId).catch(() => undefined);
         return;
       }
@@ -175,14 +183,22 @@ export function TerminalPage({ onBack }: TerminalPageProps) {
 
   async function pasteClipboard() {
     if (!activeTab?.sessionId || activeTab.status !== "running") return;
+    const handle = handlesRef.current.get(activeTab.id);
+    if (!handle) {
+      setClipboardError("The terminal is still starting. Paste once it is ready.");
+      return;
+    }
     if (!navigator.clipboard?.readText) {
       setClipboardError("Clipboard read is unavailable in this build.");
       return;
     }
     try {
-      const text = await navigator.clipboard.readText();
+      const text = sanitizePaste(await navigator.clipboard.readText());
       if (!text) return;
-      await terminalWrite(activeTab.sessionId, text);
+      if (isMultilinePaste(text) && !window.confirm("Paste multiple lines into the shell?")) {
+        return;
+      }
+      handle.paste(text);
       setClipboardError("");
     } catch (error) {
       setClipboardError(`Paste failed: ${describeError(error)}`);

@@ -14,7 +14,6 @@ pub mod storage;
 pub mod terminal;
 mod tools;
 
-use std::fs;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -144,19 +143,7 @@ fn job_output(
     store
         .get_job(&job_id)?
         .ok_or_else(|| AppError::invalid(format!("unknown job: {job_id}")))?;
-    let path = store.job_output_path(&job_id);
-    let metadata = fs::metadata(&path)
-        .map_err(|error| AppError::new(format!("job output is unavailable: {error}")))?;
-    if metadata.len() > 8 * 1024 * 1024 {
-        return Err(AppError::new("job output exceeds 8 MiB"));
-    }
-    let text = fs::read_to_string(path)?;
-    let Some(tail) = tail else {
-        return Ok(text);
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(tail.min(5_000));
-    Ok(lines[start..].join("\n"))
+    jobs::read_job_tail(store.inner(), &job_id, tail)
 }
 
 #[tauri::command]

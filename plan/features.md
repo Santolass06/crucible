@@ -20,7 +20,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Global search | Ctrl+Shift+P | FTS5 over projects/tools/jobs; palette results | done |
 | Teaching review bundle | Project → Export → Review | Read-only HTML + JSON, no executable lab content, redaction by default, teacher/mentor view | planned |
 | Command palette | Ctrl+Shift+P | Navigation, Scratch, Safety Mode, Terminal/Nmap, FTS search results | done |
-| Terminal | Toolbox → Terminal | 9 PTY tests; real xterm screenshot; resize and close kills child | done |
+| Terminal | Toolbox → Terminal | 10 PTY tests incl. background tree kill; real screenshot; safe paste | done |
 | Logs | Drawer → Logs | Default metadata audit; configurable full audit (command/output), local 0600, warning; filters/export redact secrets | planned |
 | Settings | Settings | Theme, Safety Mode, terms status, data paths; evidence/audit M2 | done |
 | About/licenses | Drawer → About | Renders upstream commit, GPL-3.0, third-party notices | planned |
@@ -49,7 +49,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Handshakes | Drawer → Handshakes | Import, verify, rename, export; cracked state persists | planned |
 | Hashcrack | Handshakes → Crack / Drawer | Hash type detection; hashcat fixture; cancel; result stored | planned |
 | Local network | Drawer → Local network | Fake `nmap -sn`/neigh fixtures; device/port/OS evidence | planned |
-| Nmap | Toolbox → Nmap | 11 plan tests; real localhost job; XML parse; cancel path; screenshot | done |
+| Nmap | Toolbox → Nmap | 13 plan/policy tests; real localhost job; XML parse; cancel path; screenshot | done |
 | Nuclei | Drawer → Nuclei | JSONL fixture; severity groups; finding evidence; export | planned |
 | SearchSploit | Drawer → SearchSploit | JSON fixture; import to Arsenal | planned |
 | Hydra | Drawer → Hydra | Arg validation; fake run; cancel | planned |

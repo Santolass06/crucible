@@ -438,6 +438,9 @@ pub async fn run_job(
     project_id: Option<String>,
 ) -> Result<String, AppError> {
     spec.validate()?;
+    if spec.tool == "nmap" {
+        crate::nmap::validate_job_args(&spec.args)?;
+    }
     let binary = tools::resolve_binary(&spec.tool)?;
     let project_id = project_id.unwrap_or_else(|| "scratch".to_string());
     let project = store
@@ -459,7 +462,7 @@ pub async fn run_job(
             }
         };
     let tauri_sink: Arc<dyn JobEventSink> = Arc::new(TauriJobEventSink::new(app));
-    let sink: Arc<dyn JobEventSink> = Arc::new(CompositeSink::new(vec![tauri_sink, log_sink]));
+    let sink: Arc<dyn JobEventSink> = Arc::new(CompositeSink::new(vec![log_sink, tauri_sink]));
     if let Err(error) = runner.spawn(&record.id, &binary, &spec, sink) {
         let _ = store.finish_job(&record.id, JobStatus::Failed, None);
         return Err(error);

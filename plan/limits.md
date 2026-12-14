@@ -60,6 +60,60 @@ milliseconds, and 100x wall-clock on the gate would require compiling and
 type-checking 100x faster. The achievable win is the fast inner loop above and
 parallel frontend/Lean work around the Rust gate.
 
+## Sprint 2 components (measured 2026-12-14)
+
+| Component | Before | After | Change |
+|---|---:|---:|---:|
+| `list_jobs` (10k jobs, 50 rows) | 3.7 ms (SQL scan) | 0.14 ms | ~27x |
+| job log tail (8 MB log, 100 lines) | 3.8 ms full read | 0.06 ms | ~67x |
+| terminal open + close | 1.26 ms | 1.26 ms | fixed process/PTY cost |
+| FTS search (10k jobs) | 3.1 ms | 3.1 ms | index-bound |
+| full gate | 3.5 s | 3.5 s | compile/lint-bound |
+| fast loop | 1.7 s | 1.7 s | build/lint-bound |
+| frontend initial JS | 311 kB | 311 kB | xterm split into a 342 kB lazy chunk |
+
+`list_jobs` gained `jobs(started_at DESC)` and
+`jobs(project_id, started_at DESC)` indexes. Log tail reads only a 64 KiB
+window (adaptive to 1 MiB) instead of the whole file. JSONL writes flush in
+64 KiB blocks, not per event. The React job console batches lines per animation
+frame instead of re-rendering per line; the terminal page is a lazy chunk.
+
+A 100x target across every component is not reachable: terminal open/close is
+a fork/exec plus PTY setup (measured 1.26 ms, so 100x would be 12.6 us), SQLite
+FTS search is index-bound (3.1 ms), and the gate is dominated by compiler,
+linter and build work. The tail path does exceed 100x on logs larger than 8 MB;
+the 8 MB case measured 67x. These are floors, not missing optimizations.
+
+### Security fixes in this pass
+
+- job logs have a 32 MiB quota and a truncation marker; text export is capped
+  at 8 MiB; search queries are capped at 512 characters;
+- terminal close kills the whole `/proc` descendant tree, not just the shell
+  PID; a HUP-ignoring background child test proves it;
+- paste normalizes newlines, strips C0 controls, uses xterm bracketed paste,
+  and confirms multi-line paste;
+- storage/report directories reject symlinks, require current-user ownership
+  and no group/world write, and existing directories are tightened to 0700;
+  job logs use `create_new`, exports are written to a 0600 temp file then
+  renamed;
+- Nmap policy is enforced in `run_job`, not only in the UI: `--`, `--resume`,
+  target-list flags, scripts/datadir, raw/output flags and root-only scans are
+  rejected; non-root profiles still pass;
+- FTS does not index known secret flags (`hydra -p`, `--password`, tokens,
+  script args); a test searches for the secret and gets no hit;
+- job persistence is ordered before the UI exit event; fast jobs reload their
+  log and DB status after `run_job` returns;
+- a pending `terminal_open` on page unmount is closed instead of leaking a
+  session;
+- log tail handles a UTF-8 window boundary and no longer drops a complete line.
+
+The honest guarantee remains "zero known failing checks at this commit", not
+"zero bugs for all inputs". This pass found and fixed eight real issues that the
+previous gate did not cover (quota, tree kill, paste, directory trust, Nmap
+backend policy, secret indexing, UTF-8 tail, pending session leak). The proof
+of impossibility is unchanged: Rice, undecidable equivalence and the unverified
+TCB.
+
 ## Claim 1: a 100x total speedup is impossible
 
 Amdahl's law gives the ceiling:

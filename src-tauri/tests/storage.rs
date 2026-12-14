@@ -502,3 +502,10 @@ fn store_and_log_sink_are_send_and_sync() {
     assert_send_sync::<Store>();
     assert_send_sync::<JobLogSink>();
 }
+
+#[test]
+fn search_rejects_oversized_queries() {
+    let store = Store::open_in_memory().expect("store");
+    let query = "a".repeat(513);
+    assert!(store.search(&query, None, 20).is_err());
+}

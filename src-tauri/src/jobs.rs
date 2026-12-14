@@ -1,7 +1,7 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, Write};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -84,11 +84,16 @@ pub fn export_job(store: &Store, record: &JobRecord, format: &str) -> Result<Pat
                 ));
             }
             let target = reports.join(format!("job-{}.xml", record.id));
-            fs::copy(&canonical_source, &target)?;
+            write_private_file(&target, &fs::read(&canonical_source)?)?;
             Ok(target)
         }
         "text" => {
-            let log = fs::read_to_string(store.job_output_path(&record.id))?;
+            let log_path = store.job_output_path(&record.id);
+            let metadata = fs::metadata(&log_path)?;
+            if metadata.len() > 8 * 1024 * 1024 {
+                return Err(AppError::new("job log exceeds 8 MiB"));
+            }
+            let log = fs::read_to_string(log_path)?;
             let mut output = String::new();
             for line in log.lines() {
                 let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -105,33 +110,119 @@ pub fn export_job(store: &Store, record: &JobRecord, format: &str) -> Result<Pat
                 }
             }
             let target = store.reports_dir().join(format!("job-{}.txt", record.id));
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&target)?;
-            file.write_all(output.as_bytes())?;
-            file.sync_all()?;
+            write_private_file(&target, output.as_bytes())?;
             Ok(target)
         }
         _ => Err(AppError::invalid("export format must be xml or text")),
     }
 }
 
+fn write_private_file(target: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "export".to_string());
+    let temp = target.with_file_name(format!(
+        ".{name}.tmp-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, target)?;
+        fs::set_permissions(target, fs::Permissions::from_mode(0o600))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+pub fn read_job_tail(store: &Store, job_id: &str, tail: Option<usize>) -> Result<String, AppError> {
+    let path = store.job_output_path(job_id);
+    let mut file = File::open(&path)
+        .map_err(|error| AppError::new(format!("job output is unavailable: {error}")))?;
+    let length = file.metadata()?.len();
+    let Some(tail) = tail else {
+        if length > 8 * 1024 * 1024 {
+            return Err(AppError::new("job output exceeds 8 MiB"));
+        }
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        return Ok(text);
+    };
+    if tail == 0 {
+        return Ok(String::new());
+    }
+    let wanted = tail.clamp(1, 5_000);
+    let mut window = 64 * 1024_u64;
+    loop {
+        let start = length.saturating_sub(window);
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let slice = if start > 0 {
+            match bytes.iter().position(|byte| *byte == b'\n') {
+                Some(index) => &bytes[index + 1..],
+                None => &[][..],
+            }
+        } else {
+            &bytes[..]
+        };
+        let text = String::from_utf8_lossy(slice);
+        let lines: Vec<&str> = text.lines().collect();
+        if lines.len() >= wanted || start == 0 || window >= 1024 * 1024 {
+            let start_line = lines.len().saturating_sub(wanted);
+            return Ok(lines[start_line..].join("\n"));
+        }
+        window = (window * 4).min(1024 * 1024);
+    }
+}
+
+const LOG_FLUSH_BYTES: usize = 64 * 1024;
+const MAX_LOG_BYTES: u64 = 32 * 1024 * 1024;
+
+struct LogState {
+    writer: BufWriter<File>,
+    pending: usize,
+    written: u64,
+    limit: u64,
+    finished: bool,
+    truncated: bool,
+}
+
 pub struct JobLogSink {
     store: Store,
     record: JobRecord,
-    log: Mutex<BufWriter<File>>,
+    log: Mutex<LogState>,
 }
 
 impl JobLogSink {
     pub fn new(store: Store, record: JobRecord) -> Result<Self, AppError> {
+        Self::with_limit(store, record, MAX_LOG_BYTES)
+    }
+
+    fn with_limit(store: Store, record: JobRecord, limit: u64) -> Result<Self, AppError> {
         let file = store.open_job_log(&record.id)?;
         Ok(Self {
             store,
             record,
-            log: Mutex::new(BufWriter::new(file)),
+            log: Mutex::new(LogState {
+                writer: BufWriter::new(file),
+                pending: 0,
+                written: 0,
+                limit,
+                finished: false,
+                truncated: false,
+            }),
         })
     }
 
@@ -156,8 +247,32 @@ impl JobLogSink {
             .log
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        log.write_all(&bytes)?;
-        log.flush()?;
+        if log.written.saturating_add(bytes.len() as u64) > log.limit {
+            if !log.truncated {
+                let marker = serde_json::json!({
+                    "jobId": truncate_text(&event.job_id, MAX_LOG_JOB_ID_CHARS),
+                    "seq": event.seq,
+                    "event": "stderr",
+                    "stderr": format!("[log truncated at {} MiB]", log.limit / (1024 * 1024))
+                });
+                let mut marker = serde_json::to_vec(&marker)?;
+                marker.push(b'\n');
+                log.writer.write_all(&marker)?;
+                log.writer.flush()?;
+                log.truncated = true;
+            }
+            return Ok(());
+        }
+        log.writer.write_all(&bytes)?;
+        log.written = log.written.saturating_add(bytes.len() as u64);
+        log.pending = log.pending.saturating_add(bytes.len());
+        if event.event == JobEventKind::Exit {
+            log.finished = true;
+        }
+        if log.finished || log.pending >= LOG_FLUSH_BYTES {
+            log.writer.flush()?;
+            log.pending = 0;
+        }
         Ok(())
     }
 }
@@ -251,6 +366,32 @@ mod tests {
             output_path_from_args(&["-sT".to_string(), "127.0.0.1".to_string()]),
             None
         );
+    }
+
+    #[test]
+    fn job_log_sink_stops_at_its_byte_limit() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let store = Store::open(directory.path().join("crucible.sqlite3")).expect("store");
+        let job = JobRecord::new("scratch", "nmap", vec!["-sn".to_string()], None);
+        store.insert_job(&job).expect("insert job");
+        let sink = JobLogSink::with_limit(store.clone(), job.clone(), 256).expect("sink");
+        sink.emit(event(
+            &job.id,
+            0,
+            JobEventKind::Stdout,
+            Some(&"x".repeat(200)),
+            None,
+        ));
+        sink.emit(event(
+            &job.id,
+            1,
+            JobEventKind::Stdout,
+            Some(&"y".repeat(200)),
+            None,
+        ));
+        let text = fs::read_to_string(store.job_output_path(&job.id)).expect("log");
+        assert!(text.contains("[log truncated at 0 MiB]"));
+        assert!(text.len() < 1024);
     }
 
     #[test]

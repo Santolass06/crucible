@@ -1,6 +1,4 @@
 use std::ffi::OsStr;
-use std::fs;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -215,6 +213,79 @@ fn is_target_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '.' | ':' | '%' | '/' | '_' | '-')
 }
 
+pub fn validate_job_args(args: &[String]) -> Result<(), AppError> {
+    let reports = reports_directory()?;
+    let mut index = 0;
+    while index < args.len() {
+        let argument = &args[index];
+        if argument == "-oX" {
+            let output = args
+                .get(index + 1)
+                .ok_or_else(|| AppError::invalid("-oX requires an output path"))?;
+            let path = Path::new(output);
+            if !path.is_absolute()
+                || !path.starts_with(&reports)
+                || path
+                    .components()
+                    .any(|component| matches!(component, std::path::Component::ParentDir))
+            {
+                return Err(AppError::invalid(
+                    "Nmap XML output must stay inside the Crucible reports directory",
+                ));
+            }
+            index += 2;
+            continue;
+        }
+        validate_argument(argument)?;
+        index += 1;
+    }
+    Ok(())
+}
+
+fn validate_argument(argument: &str) -> Result<(), AppError> {
+    let lower = argument.to_ascii_lowercase();
+    if argument == "--" {
+        return Err(AppError::invalid(
+            "Nmap option terminator is not allowed in a Crucible job",
+        ));
+    }
+    if overrides_output(argument) {
+        return Err(AppError::invalid(
+            "Nmap output flags are managed by Crucible",
+        ));
+    }
+    if lower == "--resume" || lower.starts_with("--resume=") {
+        return Err(AppError::invalid("Nmap --resume is not allowed"));
+    }
+    if argument.starts_with("-iL") || argument.starts_with("-iR") {
+        return Err(AppError::invalid("Nmap target-list flags are not allowed"));
+    }
+    if lower == "--script"
+        || lower.starts_with("--script=")
+        || lower == "--script-args"
+        || lower.starts_with("--script-args=")
+        || lower == "--datadir"
+        || lower.starts_with("--datadir=")
+        || argument == "-sC"
+    {
+        return Err(AppError::invalid(
+            "Nmap scripts execute code and are not available in M1",
+        ));
+    }
+    let root_flag = matches!(
+        argument,
+        "-sS" | "-sU" | "-sA" | "-sW" | "-sM" | "-sN" | "-sF" | "-sX" | "-sI" | "-O" | "-A" | "-b"
+    ) || lower.starts_with("--osscan")
+        || lower == "--privileged"
+        || lower == "--send-eth";
+    if root_flag {
+        return Err(AppError::invalid(
+            "this Nmap flag requires root or raw sockets and is blocked in M1",
+        ));
+    }
+    Ok(())
+}
+
 fn validate_extra_args(extra_args: &[String]) -> Result<(), AppError> {
     if extra_args.len() > MAX_EXTRA_ARGS {
         return Err(AppError::invalid(format!(
@@ -235,11 +306,7 @@ fn validate_extra_args(extra_args: &[String]) -> Result<(), AppError> {
                 "extra arguments must not contain NUL bytes",
             ));
         }
-        if overrides_output(argument) {
-            return Err(AppError::invalid(
-                "extra arguments must not set the Nmap output file",
-            ));
-        }
+        validate_argument(argument)?;
     }
     Ok(())
 }
@@ -280,10 +347,7 @@ fn resolve_reports_directory(
 }
 
 fn ensure_reports_directory(path: &Path) -> Result<(), AppError> {
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder.create(path)?;
-    Ok(())
+    crate::storage::create_private_dir(path)
 }
 
 fn next_output_path(reports_directory: &Path) -> PathBuf {
@@ -298,6 +362,7 @@ fn next_output_path(reports_directory: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
     use tempfile::tempdir;

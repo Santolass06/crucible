@@ -141,6 +141,8 @@ function App() {
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
   const bootedRef = useRef(false);
   const refreshingRef = useRef(false);
+  const jobLineBufferRef = useRef<string[]>([]);
+  const jobFlushFrameRef = useRef<number | null>(null);
 
   async function hydrate() {
     setBooting(true);
@@ -245,10 +247,29 @@ function App() {
     }
   }
 
-  function appendJobLine(line: string) {
+  function flushJobLines() {
+    if (jobFlushFrameRef.current !== null) {
+      cancelAnimationFrame(jobFlushFrameRef.current);
+      jobFlushFrameRef.current = null;
+    }
+    const buffered = jobLineBufferRef.current.splice(0);
+    if (buffered.length === 0) return;
     setJobLines((current) => {
-      const next = [...current, line];
+      const next = [...current, ...buffered];
       return next.length > MAX_JOB_LINES ? next.slice(-MAX_JOB_LINES) : next;
+    });
+  }
+
+  function appendJobLine(line: string) {
+    jobLineBufferRef.current.push(line);
+    if (jobLineBufferRef.current.length >= MAX_JOB_LINES) {
+      flushJobLines();
+      return;
+    }
+    if (jobFlushFrameRef.current !== null) return;
+    jobFlushFrameRef.current = window.requestAnimationFrame(() => {
+      jobFlushFrameRef.current = null;
+      flushJobLines();
     });
   }
 
@@ -289,12 +310,25 @@ function App() {
         activeProjectId,
       );
       setActiveJobId(jobId);
+      jobLineBufferRef.current = [];
+      flushJobLines();
       setJobLines([]);
       setJobStatus("running");
       setJobNotice(`Nmap ${profileId} started against ${target}.`);
       setToolboxView("nmap");
       setDestination("toolbox");
-      void refreshJobs();
+      void listJobs(undefined, 50)
+        .then((list) => {
+          setJobs(list);
+          const record = list.find((job) => job.id === jobId);
+          if (record && record.status !== "running") {
+            setJobStatus(record.status);
+            void jobOutput(jobId, MAX_JOB_LINES)
+              .then((text) => setJobLines(parseJobLog(text)))
+              .catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
     } catch (error) {
       setJobError(`Nmap did not start. ${describeError(error)}`);
     }
@@ -302,12 +336,14 @@ function App() {
 
   async function handleCancelJob() {
     if (!activeJobId) return;
-    setJobStatus("cancelled");
     setJobNotice("Cancellation requested.");
     try {
       await cancelJob(activeJobId);
+      setJobStatus("cancelled");
+      void refreshJobs();
     } catch (error) {
       setJobError(`Cancellation failed. ${describeError(error)}`);
+      void refreshJobs();
     }
   }
 
@@ -327,6 +363,8 @@ function App() {
   function handleOpenJob(jobId: string) {
     const job = jobs.find((candidate) => candidate.id === jobId);
     setActiveJobId(jobId);
+    jobLineBufferRef.current = [];
+    flushJobLines();
     setJobStatus(job?.status ?? null);
     setJobLines([]);
     setToolboxView("nmap");
@@ -449,12 +487,12 @@ function App() {
       if (event.event === "stdout" && event.stdout !== null) appendJobLine(event.stdout);
       if (event.event === "stderr" && event.stderr !== null) appendJobLine(`stderr: ${event.stderr}`);
       if (event.event === "exit") {
+        flushJobLines();
         setJobStatus((current) =>
           current === "cancelled" ? "cancelled" : event.exit === 0 ? "exited" : "failed",
         );
         setJobNotice(`Job finished with exit code ${event.exit ?? "unknown"}.`);
         void refreshJobs();
-        void searchReindex().catch(() => undefined);
       }
     } else if (event.event === "exit") {
       void refreshJobs();

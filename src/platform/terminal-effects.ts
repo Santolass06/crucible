@@ -6,6 +6,7 @@ import { decodeTerminalData, terminalClose, terminalResize, terminalWrite } from
 
 export type TerminalHandle = {
   write(data: Uint8Array): void;
+  paste(text: string): void;
   focus(): void;
   selection(): string;
   clearSelection(): void;
@@ -146,6 +147,9 @@ export function useTerminalSession({
       focus: () => {
         if (!disposed) terminal.focus();
       },
+      paste: (text) => {
+        if (!disposed) terminal.paste(text);
+      },
       selection: () => terminal.getSelection(),
       clearSelection: () => terminal.clearSelection(),
     });
@@ -177,11 +181,16 @@ export function useTerminalSession({
   }, [active]);
 }
 
-export function useAutoOpenTerminal(open: () => void): void {
+export function useAutoOpenTerminal(open: () => void, onUnmount: () => void): void {
   const latest = useRef(open);
+  const cleanup = useRef(onUnmount);
   latest.current = open;
+  cleanup.current = onUnmount;
 
   useEffect(() => {
     latest.current();
+    return () => {
+      cleanup.current();
+    };
   }, []);
 }

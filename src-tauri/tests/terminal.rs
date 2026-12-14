@@ -242,3 +242,67 @@ fn oversized_input_is_rejected() {
     assert!(error.to_string().contains("65536"));
     manager.close(&session).expect("close terminal");
 }
+
+#[test]
+#[ignore = "manual benchmark"]
+fn bench_terminal_open_close() {
+    let manager = TerminalManager::new();
+    let start = std::time::Instant::now();
+    for _ in 0..20 {
+        let (recorder, _receiver) = RecordingSink::new();
+        let id = manager
+            .open_with_shell(Path::new("/bin/sh"), 80, 24, sink(&recorder))
+            .expect("open terminal");
+        manager.close(&id).expect("close terminal");
+    }
+    let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+    println!("terminal_open_close_avg {:.3} ms", elapsed / 20.0);
+}
+
+#[test]
+fn closing_a_terminal_kills_background_children() {
+    use std::time::Instant;
+
+    use nix::sys::signal::kill;
+    use nix::unistd::Pid;
+
+    let manager = TerminalManager::new();
+    let (recorder, receiver) = RecordingSink::new();
+    let session = manager
+        .open_with_shell(Path::new("/bin/sh"), 80, 24, sink(&recorder))
+        .expect("open terminal");
+    manager
+        .write(&session, "sleep 30 & printf 'CRUCIBLE_PID=%s\\n' $!\n")
+        .expect("write terminal");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut text = String::new();
+    let mut pid = None;
+    while Instant::now() < deadline && pid.is_none() {
+        let event = receiver
+            .recv_timeout(EVENT_TIMEOUT)
+            .expect("terminal event");
+        if let Some(data) = event.data {
+            text.push_str(&String::from_utf8_lossy(
+                &STANDARD.decode(data).expect("data"),
+            ));
+        }
+        pid = text.split("CRUCIBLE_PID=").skip(1).find_map(|rest| {
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        });
+    }
+    let pid = pid.expect("background child pid");
+
+    manager.close(&session).expect("close terminal");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut gone = false;
+    while Instant::now() < deadline {
+        if kill(Pid::from_raw(pid), None).is_err() {
+            gone = true;
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert!(gone, "background child {pid} survived terminal close");
+}

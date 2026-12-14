@@ -1,6 +1,6 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -44,6 +44,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
     title,
     body
 );
+CREATE INDEX IF NOT EXISTS jobs_started_idx ON jobs(started_at DESC);
+CREATE INDEX IF NOT EXISTS jobs_project_started_idx ON jobs(project_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS projects_created_idx ON projects(created_at ASC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -59,6 +62,7 @@ const MAX_PROJECT_SCOPE_CHARS: usize = 500;
 const MAX_LIMIT: usize = 100;
 const MAX_QUERY_TERMS: usize = 16;
 const MAX_TERM_CHARS: usize = 64;
+const MAX_QUERY_CHARS: usize = 512;
 const MAX_INDEX_TITLE_CHARS: usize = 500;
 const MAX_INDEX_BODY_CHARS: usize = 4000;
 const PROJECT_ID_ATTEMPTS: usize = 8;
@@ -277,8 +281,7 @@ impl Store {
         let path = self.job_output_path(job_id);
         let file = OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
             .open(&path)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
@@ -503,6 +506,11 @@ impl Store {
         project_id: Option<&str>,
         limit: usize,
     ) -> Result<Vec<SearchHit>, AppError> {
+        if query.chars().count() > MAX_QUERY_CHARS {
+            return Err(AppError::invalid(format!(
+                "search query must be at most {MAX_QUERY_CHARS} characters"
+            )));
+        }
         let Some(match_query) = fts_query(query) else {
             return Ok(Vec::new());
         };
@@ -604,15 +612,54 @@ fn seed_scratch(connection: &Connection) -> Result<(), AppError> {
     Ok(())
 }
 
+const SECRET_FLAGS: &[&str] = &[
+    "--password",
+    "--pass",
+    "--token",
+    "--secret",
+    "--api-key",
+    "--apikey",
+    "--script-args",
+];
+
+fn redacted_args(tool: &str, args: &[String]) -> Vec<String> {
+    let mut output = Vec::with_capacity(args.len());
+    let mut redact_next = false;
+    for argument in args {
+        if redact_next {
+            output.push("[redacted]".to_string());
+            redact_next = false;
+            continue;
+        }
+        let lower = argument.to_ascii_lowercase();
+        let hydra_secret = tool == "hydra" && matches!(lower.as_str(), "-p" | "-P");
+        if hydra_secret || SECRET_FLAGS.iter().any(|flag| lower == *flag) {
+            output.push(argument.clone());
+            redact_next = true;
+            continue;
+        }
+        if SECRET_FLAGS
+            .iter()
+            .any(|flag| lower.starts_with(&format!("{flag}=")))
+        {
+            output.push("[redacted]".to_string());
+            continue;
+        }
+        output.push(argument.clone());
+    }
+    output
+}
+
 fn write_job_document(
     connection: &Connection,
     record: &JobRecord,
     project: &Project,
 ) -> rusqlite::Result<()> {
-    let title = if record.args.is_empty() {
+    let args = redacted_args(&record.tool, &record.args);
+    let title = if args.is_empty() {
         record.tool.clone()
     } else {
-        format!("{} {}", record.tool, record.args.join(" "))
+        format!("{} {}", record.tool, args.join(" "))
     };
     let body = format!(
         "{} job {} project {} {}",
@@ -838,9 +885,32 @@ fn open_database_file(path: &Path) -> Result<Connection, AppError> {
     Ok(Connection::open(path)?)
 }
 
-fn create_private_dir(path: &Path) -> Result<(), AppError> {
-    match fs::metadata(path) {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
+pub(crate) fn create_private_dir(path: &Path) -> Result<(), AppError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(AppError::new(format!(
+            "directory path is a symlink: {}",
+            path.display()
+        ))),
+        Ok(metadata) if metadata.is_dir() => {
+            let effective = nix::unistd::geteuid().as_raw();
+            if metadata.uid() != effective {
+                return Err(AppError::new(format!(
+                    "directory is not owned by the current user: {}",
+                    path.display()
+                )));
+            }
+            let mode = metadata.permissions().mode();
+            if mode & 0o022 != 0 {
+                return Err(AppError::new(format!(
+                    "directory is writable by group or others: {}",
+                    path.display()
+                )));
+            }
+            if mode & 0o077 != 0 {
+                fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+            }
+            Ok(())
+        }
         Ok(_) => Err(AppError::new(format!(
             "not a directory: {}",
             path.display()
@@ -1101,6 +1171,31 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o077, 0);
+    }
+
+    #[test]
+    fn private_directories_reject_symlinks_and_shared_write() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("temp dir");
+        let shared = directory.path().join("shared");
+        fs::create_dir(&shared).expect("create shared");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o775)).expect("mode");
+        assert!(create_private_dir(&shared).is_err());
+
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).expect("mode");
+        create_private_dir(&shared).expect("tighten mode");
+        let mode = fs::metadata(&shared)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0);
+
+        let target = directory.path().join("target");
+        fs::create_dir(&target).expect("target");
+        let link = directory.path().join("link");
+        symlink(&target, &link).expect("symlink");
+        assert!(create_private_dir(&link).is_err());
     }
 
     #[test]
