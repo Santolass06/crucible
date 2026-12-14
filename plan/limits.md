@@ -361,3 +361,154 @@ npm run build
 Startup was measured on the Hyprland reference host with `grim` and a window
 poll; the 155-192 ms window and 618-682 ms paint ranges are three runs. All other
 numbers are warm runs on the same host.
+
+## Proof run: product, Doctor and tests, after M2B
+
+Date: 2026-12-14. Code at `4ea481c`, docs at `6bd3ae0`, CI green. This run
+answers the same question for three layers: the product (window, terminal,
+SQLite/FTS, log tail), the Doctor (cold and warm, tool probes, adapter reads) and
+the test gate (guards, lint, build, Rust tests). It supersedes the M2A counts and
+numbers above. It is not a claim about a microbenchmark isolated from the
+product.
+
+Environment: Arch/Omarchy reference host. Startup is the release binary in a
+headless Sway output at 1920x1080 with software rendering; the window is polled
+with `swaymsg`, the first painted frame with `grim` and `identify`. The other
+numbers are warm release-mode benchmark tests. Ranges are three runs unless
+stated.
+
+### Product
+
+| Workload | Measured | 100x target | Fixed floor |
+|---|---:|---:|---|
+| first window mapped | 133-283 ms | 1.33-2.83 ms | WebKit/GTK window creation |
+| first painted frame | 1155-1356 ms | 11.6-13.6 ms | WebKit layout, paint and compositing |
+| terminal open + close | 0.746 ms | 7.46 us | fork/exec + PTY allocation |
+| `list_jobs` (10k jobs, 50 rows) | 0.141 ms | 1.41 us | one SQLite query + mutex |
+| FTS search (10k documents) | 2.979 ms | 29.8 us | FTS tokenizer + query |
+| job log tail (8 MB, 100 lines) | 0.060 ms | 0.60 us | 64 KiB window read |
+| same 8 MB, full read | 4.859 ms | 48.6 us | linear read (81x slower) |
+
+The startup target is 1.33-2.83 ms; mapping the window alone takes 133-283 ms,
+before any Crucible code runs. Paint alone takes 1155-1356 ms against an
+11.6-13.6 ms target. Even with infinitely fast Crucible code those floors remain.
+Terminal, DB and FTS targets are at or below the cost of one system call,
+process spawn or SQLite call. The only path
+that crosses 100x is the large-log tail: the full read grows with the file while
+the fixed window does not. At 8 MB it is 81x; at 16 MB it is about 162x. That is
+one I/O path, not the product.
+
+### Doctor
+
+| Workload | Measured | 100x target | Fixed floor |
+|---|---:|---:|---|
+| `doctor.build_report` cold | 9.820 ms | 98.2 us | 14 external `--version` probes |
+| `doctor.build_report` warm | 1.432 ms | 14.3 us | adapter/sysfs collection + cache |
+| `tools.detect_all` cold | 9.492 ms | 94.9 us | process spawn per tool |
+| `tools.detect_all` warm | 0.067 ms | 0.67 us | in-memory cache lookup |
+| `adapters.collect` | 1.287 ms | 12.9 us | directory + sysfs reads |
+| one `/usr/bin/true` spawn | 1 ms | 10 us | kernel fork/exec |
+| one `nmap --version` | 3-14 ms | 0.03-0.14 ms | external binary |
+| one sysfs open/read/close | 1.9-2.8 us | 0.019-0.028 us | kernel + filesystem |
+
+Cold Doctor cannot reach 98.2 us because it deliberately spawns 14 external
+binaries and even `/usr/bin/true` costs 1 ms. Warm Doctor cannot reach 14.3 us
+because adapter collection alone is 1.287 ms and a single sysfs read is
+1.9-2.8 us; the target is about six sysfs reads, while the collector walks
+several interfaces and attributes. A 100x Doctor would require removing the
+tool and adapter evidence that makes the Doctor useful.
+
+### Tests
+
+| Workload | Measured | 100x target | Fixed floor |
+|---|---:|---:|---|
+| full `scripts/test.sh` gate | 4144-4837 ms | 41.4-48.4 ms | guard + lint + build + compile |
+| `guards.py` alone | 356-372 ms | 3.56-3.72 ms | Python startup 16-20 ms |
+| `npm run lint` | 825-855 ms | 8.25-8.55 ms | Node startup 28-41 ms |
+| `npm run build` | 2010-2118 ms | 20.1-21.2 ms | Node startup 28-41 ms |
+| Rust test run | 1510-1558 ms | 15.1-15.6 ms | cargo + compile + 168 tests |
+| `cargo fmt --check` | 113-123 ms | 1.13-1.23 ms | rustfmt process |
+| 297 tests at the gate target | 41.4-48.4 ms total | 139-163 us/test | compile + process |
+
+Even if every test were free, the gate cannot reach 41-48 ms: `cargo fmt
+--check` alone takes 113-123 ms, and the Python guard takes 356-372 ms while
+Python startup alone is 16-20 ms. The lint and build targets are below Node
+startup. The gate is already parallel; the floor is the sum of process starts,
+compilation, lint and the guard, not the tests.
+
+### Why 100x is impossible, formally
+
+Amdahl's law: if a fraction of a workload is fixed, `S_max = 1 / (1-p)` no
+matter how fast the rest becomes. Equivalently, if `F` is the measured fixed
+floor, the optimized time cannot be below `F`; a 100x result requires
+`F <= T/100`. In these tables the fixed floor on every row except the large-log
+tail is already above `T/100`. The product floor is WebKit window creation and
+paint, process spawn, SQLite and the external tools. The Doctor floor is external
+`--version` processes and sysfs. The test floor is rustfmt, Python, Node,
+compilation and lint. Only a path whose fixed floor is negligible, such as the
+large-log tail, can exceed 100x, and that path is not the product.
+
+### Why "100x safer" is not a statement
+
+Security is a partial order over threats and properties, not a ratio scale. The
+trusted computing base here includes Linux, 250 normal Rust packages, 144
+dynamic system libraries (WebKitGTK, JavaScriptCoreGTK, GTK, GLib, libsoup, libc,
+Wayland/X11), SQLite, Rust std and external tools. None is verified by this
+repository. The app's own code is about 9k Rust lines and 9.4k frontend lines
+inside that base.
+
+A 100x risk reduction would need a complete threat model and a verified TCB, and
+it would still fail against a new strategy. The app intentionally executes
+network tools; removing that capability would be safer and useless. What is
+provable is categorical: no shell, no generic root helper, strict CSP, argv-only
+external tools, private 0600/0700 settings and logs, bounded output, no
+redirects in CVE checks, a single Safety Mode boundary and a zero-connection gate
+test. Those are invariants, not a multiplier.
+
+### Why zero bugs cannot be proven
+
+Rice's theorem: every non-trivial semantic property of partial computable
+functions is undecidable. "Correct for all inputs" is non-trivial; program
+equivalence is undecidable. A finite suite samples inputs. The compiler, kernel,
+WebKit and hardware are additional assumptions.
+
+This is empirical, not only theoretical. The M2A audit found a High defect after
+the full gate and CI were green: Nuclei findings were read from the event log
+instead of raw stdout, so every scan reported zero findings. The M2B independent
+audit then found ten more issues after the gate was green: one medium (a
+truncated body could produce `safe/confirmed`) and nine low (percent-encoded
+endpoint bypass, validator drift, a malformed-source crash, a mode race, stale
+refresh, evidence labelling, timeout accounting, a demo validation gap and a
+shape-only runtime digest). Nine were fixed; the digest remains an explicit
+build-trust residual because the embedded pack is compiled into the binary.
+
+The 168 Rust and 129 frontend tests establish zero known failing checks at this
+commit, not zero bugs for all inputs. A green gate is evidence, not a proof.
+
+### What can be guaranteed
+
+- Budgets: Doctor cold <= 50 ms and warm <= 5 ms; first content <= 700 ms on the
+  reference Hyprland host; terminal open <= 2 ms; DB list <= 5 ms; FTS <= 50 ms.
+- Categorical security invariants listed above, with zero-connection tests for
+  the CVE Safety Mode gate and the no-shell/argv guards.
+- Quality evidence: 168 Rust + 129 frontend tests, Lean Safety mode model, five
+  CVE entries x three fixtures, real screenshot, CI green.
+- Residual risk: Linux/WebKit/SQLite/external tools, build-trusted embedded pack,
+  future downloaded-pack signature/update path, output retention and concurrency
+  beyond the runner/CVE gate.
+
+### Reproduce
+
+```sh
+scripts/bench.sh
+scripts/bench-sprint2.sh
+scripts/test.sh
+npm run lint
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+python3 scripts/guards.py
+```
+
+Startup was measured with `/tmp/proof-startup-m2b.sh` on a headless Sway output;
+the script is intentionally outside the repo because it depends on the host
+compositor. The release binary was built with `npx tauri build --no-bundle`.
