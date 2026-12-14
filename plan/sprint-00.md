@@ -14,11 +14,12 @@ plan, and a first CVE/feature research base.
 - [x] Scaffold Tauri 2 + React/TypeScript
 - [x] Write `plan/` context, roadmap, architecture, features, rules, pitfalls
 - [x] Launch research on CVEs, feature expansion, WhisperPair, network isolation
-- [ ] Review research reports and fold them into the plan
-- [ ] Add `scripts/test.sh`, guards, and a first Rust unit test
-- [ ] Write `TERMS.md` and the global Safety Mode design
-- [ ] Fold the CVE, feature, BLE, and isolation reports into the plan
-- [ ] Record the external adapter model and `iw phy` capabilities
+- [x] Review research reports and fold them into the plan
+- [x] Add `scripts/test.sh` and guards
+- [ ] Add the first Rust unit test
+- [x] Write `TERMS.md` and the global Safety Mode design
+- [x] Fold the CVE, feature, BLE, isolation, SEED, learning, UI/UX, visual and Urban reports into the plan
+- [x] Record the external adapter model and `iw phy` capabilities
 - [ ] Build the app once on Omarchy and capture a screenshot
 
 ## Proof

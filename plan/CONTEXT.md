@@ -2,9 +2,9 @@
 
 ## Where we are
 
-Date: 2026-12-13. The repository was created as a private GitHub repo:
-`Santolass06/crucible` (private). A Tauri 2 React/TypeScript
-scaffold is in place. Research and the first full plan are being written.
+Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
+detailed plan is closed (Topics 0–12). A Tauri 2 React/TypeScript scaffold
+builds; M0 implementation has not started.
 
 ## What this is
 
@@ -99,11 +99,11 @@ manager and diagnostics, and no VNC.
 
 ## Open questions
 
-- Exact external adapter model and supported bands.
-- Whether the internal RTL8852BE can inject with the current kernel; the app
-  must report this rather than assume it.
+- Probe the external MT7612U injection and band/channel matrix; the internal
+  RTL8852BE injection remains unknown and must be reported, not assumed.
 - BLE lab devices available for WhisperPair testing.
 - Whether to publish the package in `omacom/omarchy-pkgs` later.
 - Which destructive variants ship in the first pack (BlueKeep active scan,
   CVE-2022-27255 crash probe, SMBGhost crash probe), and their exact warnings.
-- Terms copy and first-run acceptance design.
+- M0 implementation: helper, runner, toolchain, Doctor, first UI slice.
+- No Rust unit test, CI workflow, Lean models or mutation script exists yet.
