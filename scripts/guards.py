@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -103,57 +104,10 @@ def check_use_effect(root):
     return errors
 
 
-def check_cve_variant(meta_path, variant, root, errors):
-    name = variant.get("id", "?")
-    where = f"{rel(meta_path, root)}:{name}"
-    mode = variant.get("mode")
-    if mode not in ("safe", "intrusive", "destructive"):
-        errors.append(f"{where}: mode must be safe or destructive")
-    if mode == "destructive" and not variant.get("warning"):
-        errors.append(f"{where}: destructive variant needs a warning")
-    entrypoint = variant.get("entrypoint")
-    if not isinstance(entrypoint, str) or not entrypoint:
-        errors.append(f"{where}: entrypoint missing")
-    elif not (meta_path.parent / entrypoint).is_file():
-        errors.append(f"{where}: entrypoint not found: {entrypoint}")
-
-
-def check_cve_entries(root, required=("id", "title", "severity", "cvss", "module", "kind", "mode", "variants", "references", "probe", "false_positive", "timeout_ms")):
-    errors = []
-    cve_dir = root / "content/cve-pack"
-    if not cve_dir.exists():
-        return errors
-    for meta_path in cve_dir.glob("*/meta.json"):
-        try:
-            meta = json.loads(read(meta_path))
-        except json.JSONDecodeError as exc:
-            errors.append(f"{rel(meta_path, root)}: invalid JSON: {exc}")
-            continue
-        for key in required:
-            if key not in meta:
-                errors.append(f"{rel(meta_path, root)}: missing {key}")
-        if meta.get("mode") not in ("safe", "intrusive", "destructive"):
-            errors.append(f"{rel(meta_path, root)}: mode must be safe or destructive")
-        refs = meta.get("references", [])
-        if not isinstance(refs, list) or not refs:
-            errors.append(f"{rel(meta_path, root)}: references must be a non-empty list")
-        else:
-            for ref in refs:
-                if not isinstance(ref, str) or not ref.startswith(("https://", "http://")):
-                    errors.append(f"{rel(meta_path, root)}: reference is not a URL: {ref!r}")
-        variants = meta.get("variants")
-        if not isinstance(variants, list) or not variants:
-            errors.append(f"{rel(meta_path, root)}: variants must be a non-empty list")
-        else:
-            for variant in variants:
-                if isinstance(variant, dict):
-                    check_cve_variant(meta_path, variant, root, errors)
-                else:
-                    errors.append(f"{rel(meta_path, root)}: variant must be an object")
-        timeout = meta.get("timeout_ms")
-        if not isinstance(timeout, int) or timeout <= 0 or timeout > 300000:
-            errors.append(f"{rel(meta_path, root)}: timeout_ms must be 1..300000")
-    return errors
+def check_cve_pack(root):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from cve_pack import validate_content
+    return validate_content(root)
 
 
 def check_arsenal(root):
@@ -393,7 +347,7 @@ def check_features_proof(root):
 CHECKS = (
     check_markdown_links,
     check_use_effect,
-    check_cve_entries,
+    check_cve_pack,
     check_arsenal,
     check_shell_runner,
     check_fixed_waits,
@@ -428,16 +382,37 @@ def self_test():
         (root / "src-tauri/src").mkdir(parents=True)
         (root / "src-tauri/src/main.rs").write_text('fn main() { let _ = std::process::Command::new("sh").arg("-c").arg("id"); }\n')
         (root / "src/PII.txt").write_text("andres" + "antos\n")
-        (root / "content/cve-pack/TEST").mkdir(parents=True)
-        (root / "content/cve-pack/TEST/meta.json").write_text(json.dumps({
-            "id": "TEST", "mode": "destructive",
-            "variants": [{"id": "crash", "mode": "destructive", "entrypoint": "crash.py"}],
+        (root / "content/cve-pack").mkdir(parents=True)
+        (root / "content/cve-pack/pack.json").write_text(json.dumps({
+            "schema": "crucible.cve-pack/v1",
+            "packVersion": "2026.1.1",
+            "minAppVersion": "0.1.0",
+            "publishedAt": "2026-01-01",
+            "sourcesFetchedAt": "2026-01-01",
+            "license": "GPL-3.0-or-later",
         }))
+        (root / "content/cve-pack/entries").mkdir()
+        (root / "content/cve-pack/entries/TEST.json").write_text(json.dumps({
+            "id": "TEST", "title": "Test", "severity": "high",
+            "cvss": {"version": "3.1", "score": 8.0, "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "source": "test"},
+            "kev": False, "published": "2026-01-01", "module": "web", "deviceClass": "web",
+            "affected": {"vendor": "t", "product": "t", "versions": "t", "fixed": "t"},
+            "market": {"wave": "widely-used-catalog", "installedBase": "low", "stillSupported": "true", "prevalence": "test", "prevalenceScore": 1, "qualityScore": 1, "rankScore": 3},
+            "evidence": "behavioral", "remediation": "test", "falsePositive": "test control text", "patchedControl": "test control text",
+            "references": [{"type": "test", "url": "https://example.invalid/test"}],
+            "variants": [{"id": "crash", "title": "Crash", "mode": "destructive", "kind": "http-baseline-diff", "timeoutMs": 5000, "maxRequests": 2, "description": "test", "notSent": ["none"], "probe": {"baseline": {"method": "GET", "path": "/a", "headers": []}, "baselineExpect": {"status": [200]}, "request": {"method": "GET", "path": "/b", "headers": []}, "expect": {"status": [200]}, "negative": {"status": [404]}}}],
+            "fixtures": {"vulnerable": "fixtures/TEST/vulnerable.json", "patched": "fixtures/TEST/patched.json", "ambiguous": "fixtures/TEST/ambiguous.json"},
+        }))
+        fixture_payload = json.dumps({"description": "fixture", "routes": [{"path": "/a", "status": 200, "headers": {}, "body": "a"}]})
+        for name in ("vulnerable", "patched", "ambiguous"):
+            fixture_path = root / "content/cve-pack/fixtures/TEST" / f"{name}.json"
+            fixture_path.parent.mkdir(parents=True, exist_ok=True)
+            fixture_path.write_text(fixture_payload)
         (root / "LICENSE").write_text("GNU GENERAL PUBLIC LICENSE\n")
         (root / "TERMS.md").write_text("authorized testing. Lab and Destructive Mode.\n")
         (root / "THIRD-PARTY-NOTICES.md").write_text("notices\n")
         errors = run(root)
-        expected = ("useEffect", "shell process", "destructive variant needs a warning", "missing title", "personal identifier found")
+        expected = ("useEffect", "shell process", "destructive variant needs", "personal identifier found")
         for needle in expected:
             if not any(needle in error for error in errors):
                 raise AssertionError(f"self-test did not catch {needle}")
@@ -449,8 +424,19 @@ def self_test():
         (clean / "LICENSE").write_text("GNU GENERAL PUBLIC LICENSE\n")
         (clean / "TERMS.md").write_text("authorized testing. Lab and Destructive Mode.\n")
         (clean / "THIRD-PARTY-NOTICES.md").write_text("notices\n")
+        source_pack = ROOT / "content/cve-pack"
+        if source_pack.is_dir():
+            shutil.copytree(source_pack, clean / "content/cve-pack")
         if run(clean):
             raise AssertionError(f"clean fixture failed: {run(clean)}")
+        if source_pack.is_dir():
+            entry_path = clean / "content/cve-pack/entries/CVE-2017-7921.json"
+            entry = json.loads(entry_path.read_text())
+            entry["title"] = entry["title"] + " changed"
+            entry_path.write_text(json.dumps(entry))
+            stale = run(clean)
+            if not any("stale" in error for error in stale):
+                raise AssertionError(f"stale index was not caught: {stale}")
 
 
 def main():

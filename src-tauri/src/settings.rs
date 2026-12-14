@@ -27,6 +27,37 @@ pub enum SafetyMode {
     Destructive,
 }
 
+impl SafetyMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SafetyMode::Safe => "safe",
+            SafetyMode::Intrusive => "intrusive",
+            SafetyMode::Destructive => "destructive",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "safe" => Some(SafetyMode::Safe),
+            "intrusive" => Some(SafetyMode::Intrusive),
+            "destructive" => Some(SafetyMode::Destructive),
+            _ => None,
+        }
+    }
+
+    pub fn rank(self) -> u8 {
+        match self {
+            SafetyMode::Safe => 0,
+            SafetyMode::Intrusive => 1,
+            SafetyMode::Destructive => 2,
+        }
+    }
+
+    pub fn allows(self, variant: Self) -> bool {
+        variant.rank() <= self.rank()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -387,6 +418,24 @@ mod tests {
             Theme::Light
         );
         assert!(serde_json::from_str::<Theme>("\"auto\"").is_err());
+    }
+
+    #[test]
+    fn safety_mode_allows_only_at_or_below_the_current_rank() {
+        use SafetyMode::{Destructive, Intrusive, Safe};
+        assert!(Safe.allows(Safe));
+        assert!(!Safe.allows(Intrusive));
+        assert!(!Safe.allows(Destructive));
+        assert!(Intrusive.allows(Safe));
+        assert!(Intrusive.allows(Intrusive));
+        assert!(!Intrusive.allows(Destructive));
+        assert!(Destructive.allows(Safe));
+        assert!(Destructive.allows(Intrusive));
+        assert!(Destructive.allows(Destructive));
+        for mode in [Safe, Intrusive, Destructive] {
+            assert_eq!(SafetyMode::parse(mode.as_str()), Some(mode));
+        }
+        assert_eq!(SafetyMode::parse("lab"), None);
     }
 
     #[test]

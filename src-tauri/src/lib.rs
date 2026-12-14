@@ -4,6 +4,7 @@
 mod adapters;
 pub mod arsenal;
 mod command;
+pub mod cve;
 mod doctor;
 mod error;
 pub mod helper;
@@ -21,6 +22,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use settings::{Settings, SettingsStore};
+
+pub use settings::SafetyMode;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::AppError;
@@ -197,6 +200,7 @@ pub fn run() {
         })
         .manage(SettingsStore::open_default())
         .manage(JobRunner::default())
+        .manage(cve::CveGate::default())
         .invoke_handler(tauri::generate_handler![
             app_info,
             settings::get_settings,
@@ -211,6 +215,9 @@ pub fn run() {
             arsenal::arsenal_search,
             arsenal::arsenal_list,
             arsenal::arsenal_import,
+            cve::cve_pack,
+            cve::cve_run,
+            cve::cve_runs,
             terminal_open,
             terminal_write,
             terminal_resize,

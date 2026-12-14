@@ -16,7 +16,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -44,9 +44,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
     title,
     body
 );
+CREATE TABLE IF NOT EXISTS cve_runs (
+    id TEXT PRIMARY KEY,
+    entry_id TEXT NOT NULL,
+    variant_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    variant_mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL,
+    project_id TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS jobs_started_idx ON jobs(started_at DESC);
 CREATE INDEX IF NOT EXISTS jobs_project_started_idx ON jobs(project_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS projects_created_idx ON projects(created_at ASC);
+CREATE INDEX IF NOT EXISTS cve_runs_started_idx ON cve_runs(started_at DESC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -60,6 +76,9 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PROJECT_NAME_CHARS: usize = 80;
 const MAX_PROJECT_SCOPE_CHARS: usize = 500;
 const MAX_LIMIT: usize = 100;
+const MAX_CVE_RUNS: usize = 500;
+const MAX_CVE_EVIDENCE_BYTES: usize = 8 * 1024;
+const MAX_CVE_REASON_CHARS: usize = 200;
 const MAX_QUERY_TERMS: usize = 16;
 const MAX_TERM_CHARS: usize = 64;
 const MAX_QUERY_CHARS: usize = 512;
@@ -171,6 +190,112 @@ pub struct SearchHit {
     pub title: String,
     pub snippet: String,
     pub project_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CveStatus {
+    Vulnerable,
+    Safe,
+    Unknown,
+    Error,
+    Skipped,
+}
+
+impl CveStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CveStatus::Vulnerable => "vulnerable",
+            CveStatus::Safe => "safe",
+            CveStatus::Unknown => "unknown",
+            CveStatus::Error => "error",
+            CveStatus::Skipped => "skipped",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "vulnerable" => Some(CveStatus::Vulnerable),
+            "safe" => Some(CveStatus::Safe),
+            "unknown" => Some(CveStatus::Unknown),
+            "error" => Some(CveStatus::Error),
+            "skipped" => Some(CveStatus::Skipped),
+            _ => None,
+        }
+    }
+}
+
+impl FromSql for CveStatus {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = String::column_result(value)?;
+        CveStatus::parse(&text).ok_or(FromSqlError::InvalidType)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CveConfidence {
+    Confirmed,
+    Likely,
+    Unknown,
+}
+
+impl CveConfidence {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CveConfidence::Confirmed => "confirmed",
+            CveConfidence::Likely => "likely",
+            CveConfidence::Unknown => "unknown",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "confirmed" => Some(CveConfidence::Confirmed),
+            "likely" => Some(CveConfidence::Likely),
+            "unknown" => Some(CveConfidence::Unknown),
+            _ => None,
+        }
+    }
+}
+
+impl FromSql for CveConfidence {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = String::column_result(value)?;
+        CveConfidence::parse(&text).ok_or(FromSqlError::InvalidType)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CveEvidence {
+    pub baseline_status: Option<u16>,
+    pub probe_status: Option<u16>,
+    pub content_type: Option<String>,
+    pub body_sha256: Option<String>,
+    pub body_bytes: Option<usize>,
+    pub matched: Vec<String>,
+    pub failed: Vec<String>,
+    pub requests_sent: u8,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CveRunRecord {
+    pub id: String,
+    pub entry_id: String,
+    pub variant_id: String,
+    pub target: String,
+    pub mode: crate::settings::SafetyMode,
+    pub variant_mode: crate::settings::SafetyMode,
+    pub status: CveStatus,
+    pub confidence: CveConfidence,
+    pub reason: String,
+    pub evidence: CveEvidence,
+    pub started_at: i64,
+    pub finished_at: i64,
+    pub project_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -470,6 +595,64 @@ impl Store {
         self.with_connection(|connection| Ok(job_by_id(connection, job_id)?))
     }
 
+    pub fn insert_cve_run(&self, run: &CveRunRecord) -> Result<(), AppError> {
+        validate_cve_run(run)?;
+        let evidence_json = serde_json::to_string(&run.evidence)?;
+        if evidence_json.len() > MAX_CVE_EVIDENCE_BYTES {
+            return Err(AppError::invalid(format!(
+                "CVE evidence exceeds {MAX_CVE_EVIDENCE_BYTES} bytes"
+            )));
+        }
+        self.with_connection(|connection| {
+            ensure_project(connection, &run.project_id)?;
+            let transaction = connection.unchecked_transaction()?;
+            transaction.execute(
+                "INSERT INTO cve_runs (id, entry_id, variant_id, target, mode, variant_mode, \
+                 status, confidence, reason, evidence_json, started_at, finished_at, project_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    run.id,
+                    run.entry_id,
+                    run.variant_id,
+                    run.target,
+                    run.mode.as_str(),
+                    run.variant_mode.as_str(),
+                    run.status.as_str(),
+                    run.confidence.as_str(),
+                    run.reason,
+                    evidence_json,
+                    run.started_at,
+                    run.finished_at,
+                    run.project_id
+                ],
+            )?;
+            transaction.execute(
+                "DELETE FROM cve_runs WHERE id NOT IN \
+                 (SELECT id FROM cve_runs ORDER BY started_at DESC, rowid DESC LIMIT ?1)",
+                [MAX_CVE_RUNS as i64],
+            )?;
+            transaction.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn list_cve_runs(&self, limit: usize) -> Result<Vec<CveRunRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_CVE_RUNS);
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, entry_id, variant_id, target, mode, variant_mode, status, \
+                 confidence, reason, evidence_json, started_at, finished_at, project_id \
+                 FROM cve_runs ORDER BY started_at DESC, rowid DESC LIMIT ?1",
+            )?;
+            let rows = statement.query_map([limit as i64], cve_run_from_row)?;
+            let mut runs = Vec::new();
+            for run in rows {
+                runs.push(run?);
+            }
+            Ok(runs)
+        })
+    }
+
     pub fn index_document(
         &self,
         kind: SearchKind,
@@ -748,6 +931,70 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<JobRecord> {
         finished_at: row.get(8)?,
         output_path: row.get(9)?,
     })
+}
+
+fn cve_run_from_row(row: &Row<'_>) -> rusqlite::Result<CveRunRecord> {
+    let evidence_json: String = row.get(9)?;
+    let evidence: CveEvidence = serde_json::from_str(&evidence_json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(9, Type::Text, Box::new(error))
+    })?;
+    let mode: String = row.get(4)?;
+    let variant_mode: String = row.get(5)?;
+    Ok(CveRunRecord {
+        id: row.get(0)?,
+        entry_id: row.get(1)?,
+        variant_id: row.get(2)?,
+        target: row.get(3)?,
+        mode: crate::settings::SafetyMode::parse(&mode)
+            .ok_or_else(|| rusqlite::Error::InvalidColumnType(4, mode, Type::Text))?,
+        variant_mode: crate::settings::SafetyMode::parse(&variant_mode)
+            .ok_or_else(|| rusqlite::Error::InvalidColumnType(5, variant_mode, Type::Text))?,
+        status: row.get(6)?,
+        confidence: row.get(7)?,
+        reason: row.get(8)?,
+        evidence,
+        started_at: row.get(10)?,
+        finished_at: row.get(11)?,
+        project_id: row.get(12)?,
+    })
+}
+
+fn validate_cve_run(run: &CveRunRecord) -> Result<(), AppError> {
+    for (label, value) in [
+        ("id", run.id.as_str()),
+        ("entry id", run.entry_id.as_str()),
+        ("variant id", run.variant_id.as_str()),
+        ("target", run.target.as_str()),
+        ("project id", run.project_id.as_str()),
+    ] {
+        if value.is_empty() || value.chars().count() > 128 || value.chars().any(char::is_control) {
+            return Err(AppError::invalid(format!("CVE run {label} is invalid")));
+        }
+    }
+    if run.reason.chars().count() > MAX_CVE_REASON_CHARS || run.reason.chars().any(char::is_control)
+    {
+        return Err(AppError::invalid("CVE run reason is invalid"));
+    }
+    if run.started_at <= 0 || run.finished_at < run.started_at {
+        return Err(AppError::invalid("CVE run timestamps are invalid"));
+    }
+    if run
+        .evidence
+        .content_type
+        .as_deref()
+        .is_some_and(|value| value.chars().count() > 128 || value.chars().any(char::is_control))
+    {
+        return Err(AppError::invalid("CVE evidence content type is invalid"));
+    }
+    if run
+        .evidence
+        .body_sha256
+        .as_deref()
+        .is_some_and(|value| value.len() != 64 || !value.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err(AppError::invalid("CVE evidence body hash is invalid"));
+    }
+    Ok(())
 }
 
 fn project_by_id(connection: &Connection, project_id: &str) -> rusqlite::Result<Option<Project>> {

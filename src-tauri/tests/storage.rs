@@ -1,10 +1,14 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
+use crucible_lib::SafetyMode;
 use crucible_lib::jobs::{
     JobEvent, JobEventKind, JobEventSink, JobLogSink, MAX_LOG_LINE_BYTES, output_path_from_args,
 };
-use crucible_lib::storage::{JobRecord, JobStatus, SearchKind, Store, ToolIndexRecord};
+use crucible_lib::storage::{
+    CveConfidence, CveEvidence, CveRunRecord, CveStatus, JobRecord, JobStatus, SearchKind, Store,
+    ToolIndexRecord,
+};
 
 fn memory_store() -> Store {
     Store::open_in_memory().expect("in-memory store")
@@ -508,4 +512,82 @@ fn search_rejects_oversized_queries() {
     let store = Store::open_in_memory().expect("store");
     let query = "a".repeat(513);
     assert!(store.search(&query, None, 20).is_err());
+}
+
+fn cve_run(index: i64) -> CveRunRecord {
+    let started_at = 1_700_000_000_000 + index;
+    CveRunRecord {
+        id: format!("cve-{index}"),
+        entry_id: "CVE-2017-7921".to_string(),
+        variant_id: "device-info-read".to_string(),
+        target: "192.168.1.10:8080".to_string(),
+        mode: SafetyMode::Safe,
+        variant_mode: SafetyMode::Safe,
+        status: CveStatus::Vulnerable,
+        confidence: CveConfidence::Confirmed,
+        reason: "vulnerable_behavior".to_string(),
+        evidence: CveEvidence {
+            baseline_status: Some(401),
+            probe_status: Some(200),
+            content_type: Some("application/xml".to_string()),
+            body_sha256: Some("a".repeat(64)),
+            body_bytes: Some(42),
+            matched: vec!["status".to_string(), "bodyAll".to_string()],
+            failed: Vec::new(),
+            requests_sent: 2,
+            duration_ms: 3,
+        },
+        started_at,
+        finished_at: started_at + 1,
+        project_id: "scratch".to_string(),
+    }
+}
+
+#[test]
+fn cve_runs_round_trip_and_are_ordered_newest_first() {
+    let store = memory_store();
+    let first = cve_run(1);
+    let second = cve_run(2);
+    store.insert_cve_run(&first).expect("insert first");
+    store.insert_cve_run(&second).expect("insert second");
+    let runs = store.list_cve_runs(10).expect("list");
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].id, "cve-2");
+    assert_eq!(runs[1].id, "cve-1");
+    assert_eq!(runs[0].evidence.baseline_status, Some(401));
+    let hash = "a".repeat(64);
+    assert_eq!(runs[0].evidence.body_sha256.as_deref(), Some(hash.as_str()));
+    assert_eq!(runs[0].mode, SafetyMode::Safe);
+}
+
+#[test]
+fn cve_runs_are_retained_to_five_hundred_rows() {
+    let store = memory_store();
+    for index in 0..501 {
+        store.insert_cve_run(&cve_run(index)).expect("insert");
+    }
+    let runs = store.list_cve_runs(1_000).expect("list");
+    assert_eq!(runs.len(), 500);
+    assert_eq!(runs[0].id, "cve-500");
+    assert_eq!(runs[499].id, "cve-1");
+}
+
+#[test]
+fn cve_runs_reject_invalid_fields_and_unknown_projects() {
+    let store = memory_store();
+    let mut run = cve_run(1);
+    run.evidence.body_sha256 = Some("zz".to_string());
+    assert!(store.insert_cve_run(&run).is_err());
+
+    let mut run = cve_run(2);
+    run.started_at = 0;
+    assert!(store.insert_cve_run(&run).is_err());
+
+    let mut run = cve_run(3);
+    run.reason = "x".repeat(201);
+    assert!(store.insert_cve_run(&run).is_err());
+
+    let mut run = cve_run(4);
+    run.project_id = "missing-project".to_string();
+    assert!(store.insert_cve_run(&run).is_err());
 }
