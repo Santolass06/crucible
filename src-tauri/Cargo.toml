@@ -4,10 +4,15 @@ version = "0.1.0"
 description = "Crucible - native pentest suite"
 authors = ["Crucible contributors"]
 edition = "2024"
+default-run = "crucible"
 
 [lib]
 name = "crucible_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "crucible-helper"
+path = "src/bin/crucible-helper.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -17,7 +22,12 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "sync", "time", "rt", "rt-multi-thread", "macros"] }
+which = "8"
+nix = { version = "0.31", features = ["fs", "signal", "process", "user"] }
 
+[dev-dependencies]
+tempfile = "3"
 
 [profile.release]
 codegen-units = 1

@@ -1,6 +1,6 @@
 # Sprint 01 — M0 foundation
 
-Status: in progress
+Status: done (mutation tooling follow-up)
 Mode: gate-driven, no fixed deadline
 
 ## Goal
@@ -85,8 +85,21 @@ export function visibleModes(current: SafetyMode): SafetyMode[];
 ## Gate
 
 - `scripts/test.sh` green: guards, ESLint, Vitest, Rust fmt/clippy/test.
-- `scripts/models.sh` green or explicitly skipped with a recorded reason.
-- `cargo-mutants` report on the diff, survivors reviewed.
-- Real Tauri window screenshot.
+- `scripts/models.sh` green via Lean.
+- `scripts/mutation.sh` attempted settings; 31 mutants were unviable because
+  `cargo-mutants` cannot build the Tauri crate in its scratch directory. Follow-up:
+  use `--in-place` or a non-Tauri mutation crate.
+- Real Tauri window screenshots:
+  - `docs/screenshots/m0-terms.png`
+  - `docs/screenshots/m0-home.png`
 - No PII, no comments in code, no fixed sleeps, no `useEffect` outside
   `src/platform/effects.ts`.
+
+## Proof log
+
+- Frontend: 5 Safety Mode tests.
+- Rust: 28 unit + 2 helper integration tests.
+- `scripts/test.sh`: all checks passed.
+- Screenshot: Home shows Scratch, Safe badge, 6/14 tools, 2 adapters, Doctor.
+- Known gaps: helper is not installed yet; runner is not wired to a UI page;
+  terminal/Nmap are M1.

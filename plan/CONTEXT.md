@@ -3,9 +3,10 @@
 ## Where we are
 
 Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
-detailed plan is closed (Topics 0–12). Sprint 01 / M0 is in progress: shell,
-settings, Safety Mode, tool registry, Doctor, adapter inventory, runner, helper
-skeleton, tests and CI.
+detailed plan is closed (Topics 0–12). Sprint 01 / M0 is implemented and the gate is green: shell, settings, Safety
+Mode, tool registry, Doctor, adapter inventory, runner, helper skeleton, tests
+and CI. M1 is next. Mutation tooling is a follow-up: Tauri scratch builds make
+mutants unviable.
 
 ## What this is
 

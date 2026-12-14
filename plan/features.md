@@ -8,27 +8,27 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
-| First-run setup | Launch → Setup | Fresh profile reaches Dashboard; doctor output matches fixtures | planned |
-| Toolchain manager | Toolchain | Manifest versions, missing/outdated, install command and source | planned |
-| Doctor | Toolchain → Doctor | Tools, adapter capabilities, helper/polkit, BLE, OpenCL, disk, namespaces, remediation | planned |
+| First-run setup | Launch → Setup | Terms gate, first run, doctor output | done |
+| Toolchain manager | Toolchain | Read-only detection and versions; install is M1 | building |
+| Doctor | Toolchain → Doctor | Tools, adapters, helper, disk, stale namespace, notes | done |
 | App update | Settings → About | Signed release check, changelog, checksum; user confirms; no silent install | planned |
 | Uninstall / cleanup | Settings → Data | Default keeps user data; explicit “delete everything” removes projects/evidence/labs/cache/config; system tools only if marked | planned |
 | Doctor | Toolchain → Doctor | Adapter, caps, polkit, OpenCL, BLE, disk checks with fixture results | planned |
-| Dashboard | Drawer → Dashboard | Renders counts and statuses from a fake backend | planned |
-| Projects | Drawer → Projects | Create/select project, scope, targets, runs, evidence, lab sessions, reports; Scratch default | planned |
+| Dashboard | Home | Scratch, Safety badge, tools/adapters/helper/disk, Doctor, next action | done |
+| Projects | Projects | Scratch context and placeholder; full projects M1 | building |
 | Quick run / Scratch | Any tool, no setup | Implicit Scratch project; activity log, history, search; no project wizard; promote items to a project later | planned |
-| Global search | Ctrl+K / Search | Global default + project filter; inside a project default to it with “search all”; FTS over projects, targets, runs, findings, evidence, CVE IDs, tools, labs, reports; redaction-aware | planned |
+| Global search | Ctrl+Shift+P | Command palette navigation/actions; global index M1 | building |
 | Teaching review bundle | Project → Export → Review | Read-only HTML + JSON, no executable lab content, redaction by default, teacher/mentor view | planned |
-| Command palette | Ctrl+Shift+P | Navigate, switch project, search, safe actions/presets; destructive filtered by Safety Mode with risk badge | planned |
+| Command palette | Ctrl+Shift+P | Navigation, Scratch, Safety Mode actions, global-search placeholder | done |
 | Terminal | Drawer → Terminal | `echo` round trip, resize, cancel, shell exit | planned |
 | Logs | Drawer → Logs | Default metadata audit; configurable full audit (command/output), local 0600, warning; filters/export redact secrets | planned |
-| Settings | Drawer → Settings | Persist/restore, invalid input rejected, theme/language switch | planned |
+| Settings | Settings | Theme, Safety Mode, terms status, data paths; evidence/audit M1 | done |
 | About/licenses | Drawer → About | Renders upstream commit, GPL-3.0, third-party notices | planned |
-| Terms gate | First run | Blocks until `terms_accepted_version` matches `TERMS.md` | planned |
-| Quality gate | `scripts/test.sh` | Lint at zero warnings, unit/integration, Playwright + axe, guards, fixtures, link check, screenshot | planned |
-| Lean models | `scripts/models.sh` | Safety visibility, job state machine, isolation state machine; differential tests | planned |
-| Mutation gate | Sprint gate | `cargo-mutants` on Rust diff; TypeScript mutation runner; survivors reviewed | planned |
-| Safety Mode | Settings | Safe/Lab/Destructive for normal-app CVE content only; off by default; persistent badge; audit log; cancels normal jobs above the new mode; lab is separate | planned |
+| Terms gate | First run | Blocks until `terms_accepted_version` matches `TERMS.md`; tested | done |
+| Quality gate | `scripts/test.sh` | Guards, ESLint, Vitest, build, Rust fmt/clippy/test, Lean | done |
+| Lean models | `scripts/models.sh` | Safety visibility model + theorems; differential follow-up | done |
+| Mutation gate | Sprint gate | Script exists; Tauri scratch build makes mutants unviable; follow-up | building |
+| Safety Mode | Settings | Safe/Intrusive/Destructive; persistent badge; backend persistence; no per-action consent | done |
 
 ## Network
 
@@ -75,7 +75,7 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 | Feature | User path | Proof | Status |
 |---|---|---|---|
 | Lab runner | Drawer → Lab | Rootless Podman network, start/stop/reset, resource limits, target guard | planned |
-| Lab catalog | Lab | Tracks, tiers, concept tags, recommended paths; missing installable runtime shows requirement/link; hardware-incompatible entries are hidden | planned |
+| Lab catalog | Lab | Tracks, tiers, pilots, M4B preview; runner M4B | building |
 | Concept labs | Lab → Web/Memory/Crypto/... | T0 → XSS → CSRF → SQLi → SSRF, then other tracks; vulnerable/patched fixtures | planned |
 | Recommended path | Lab → Paths | Ordered track with prerequisites and progress; recommended labs marked | planned |
 | Lab terminal | Lab → target | Arbitrary commands only inside the disposable target; closed on reset | planned |

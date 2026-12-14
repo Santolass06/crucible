@@ -1,10 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/crucible.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="description"
+      content="Crucible is a native Linux security workbench for authorized testing and education."
+    />
     <title>Crucible</title>
+    <script>
+      try {
+        const storedTheme = window.localStorage.getItem("crucible.theme");
+        if (storedTheme === "dark" || storedTheme === "light") {
+          document.documentElement.dataset.theme = storedTheme;
+        }
+      } catch (error) {
+        console.warn("Theme preference could not be read.", error);
+      }
+    </script>
   </head>
 
   <body>
