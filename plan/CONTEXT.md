@@ -3,8 +3,9 @@
 ## Where we are
 
 Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
-detailed plan is closed (Topics 0–12). A Tauri 2 React/TypeScript scaffold
-builds; M0 implementation has not started.
+detailed plan is closed (Topics 0–12). Sprint 01 / M0 is in progress: shell,
+settings, Safety Mode, tool registry, Doctor, adapter inventory, runner, helper
+skeleton, tests and CI.
 
 ## What this is
 

@@ -13,8 +13,8 @@ desktop product built around four surfaces:
 4. **Metasploit** — the installed `msfconsole` as a standard tool, with curated
    presets, module browser, `msfvenom`, sessions, and explicit user modules.
 
-Status: **planning + scaffold**. See [`plan/CONTEXT.md`](plan/CONTEXT.md) and
-[`plan/roadmap.md`](plan/roadmap.md).
+Status: **Sprint 01 / M0 in progress**. See [`plan/sprint-01.md`](plan/sprint-01.md),
+[`plan/CONTEXT.md`](plan/CONTEXT.md) and [`plan/roadmap.md`](plan/roadmap.md).
 
 ## Stack
 
