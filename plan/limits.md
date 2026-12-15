@@ -736,3 +736,278 @@ compositor. The release binary was built with `npx tauri build --no-bundle`. The
 Home Audit synthetic run is described in `plan/sprint-05.md`; its fixture is
 `scripts/audit_fixture.py`, run on a private `10.42.0.0/24` namespace.
 
+## Proof run: product, Doctor and tests, after Sprint 06 (full M2.5)
+
+Date: 2026-12-14 to 2026-12-15. Code at `7ce9482` (Sprint 06 feature code `be81500`, proof
+fixes `679544f`, migration fix `7ce9482`), docs updated in this commit. This
+run repeats the three-layer proof on the full M2.5 product and supersedes the
+post-thin-slice numbers above. It also found a real upgrade bug, recorded under
+"zero bugs" below.
+
+Environment: the same Arch/Omarchy reference host. Startup is the release binary
+(8.5 MiB, built with `npx tauri build --no-bundle`, no warnings) in a headless
+Sway output at 1920x1080 with software rendering; window mapping is polled with
+`swaymsg`, the first painted frame with `grim` and `identify`. Benchmarks are
+warm release-mode tests. Ranges are three runs unless stated; microbenchmarks
+and one gate run were taken while other test processes were active on the host,
+which is noted where it matters.
+
+### Product
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| first window mapped | 164-192 ms | 1.64-1.92 ms | WebKit/GTK window creation |
+| first painted frame | 1327-1389 ms | 13.27-13.89 ms | WebKit layout, paint and compositing |
+| terminal open + close | 0.928-1.041 ms | 9.28-10.41 us | fork/exec + PTY allocation |
+| `list_jobs` (10k jobs, 50 rows) | 0.130-0.140 ms | 1.30-1.40 us | one indexed SQLite query + mutex |
+| FTS search (10k documents) | 2.863-3.449 ms | 28.63-34.49 us | FTS tokenizer + query + mutex |
+| job log tail (8 MB, 100 lines) | 0.058-0.106 ms | 0.58-1.06 us | 64 KiB window open/seek/read/close |
+| same 8 MB, full read | 3.351-6.896 ms | 33.51-68.96 us | linear read of the whole file |
+| Home Audit scan stage (synthetic /24) | 2.547 s | 25.47 ms | 1.5 s concurrent mDNS/SSDP/ONVIF discovery windows + Nmap/HTTP/TLS/RTSP timeouts |
+
+The window target is below the cost of creating and painting a WebKit window
+before any Crucible code runs. The paint target is roughly one hundredth of the
+measured frame. The terminal target is 9-10 us, below one `/usr/bin/true` spawn
+(1-3 ms); the DB list target (1.30-1.40 us) is below one sysfs open/read/close
+(1.944-3.332 us); the FTS target (28.6-34.5 us) is below a simple indexed SQLite
+list query (130-140 us). The log-tail target is below one open/seek/read/close
+sequence. At 8 MB the fixed-window tail is 32-119x faster than reading the whole
+file across runs, and the ratio grows with file size, but that is an
+implementation comparison, not 100x faster than the current tail itself.
+
+The Home Audit scan stage is measured from the persisted audit events of the
+Sprint 06 synthetic `/24` run: audit `audit-1a275f9594a-0` has `scan_started`
+1797275626912 and `scan_completed` 1797275629459 (2547 ms) for 3 selected
+devices with Safe checks; the linked retest has `scan_started` 1797275919283 and
+`scan_completed` 1797275921836 (2553 ms) with an Intrusive variant. A link-loss
+scan has `scan_started` 1797276545504 and `link_lost` 1797276548258 (2754 ms,
+aborted deliberately with a delayed fixture). The scan alone contains three
+concurrent 1500 ms discovery windows (mDNS, SSDP and ONVIF), already 58 times
+the 100x target of 25.47 ms before Nmap, HTTP, TLS, RTSP or ONVIF probes. Cutting
+the discovery windows below 26 ms would change discovery semantics, not make the
+same measurement faster.
+
+### Doctor
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| `doctor.build_report` cold | 13.850-23.040 ms | 138.5-230.4 us | 14 external `--version` probes |
+| `doctor.build_report` warm | 1.188-1.563 ms | 11.88-15.63 us | adapter/sysfs collection + cache |
+| `tools.detect_all` cold | 13.088-16.943 ms | 130.9-169.4 us | process spawn per tool |
+| `tools.detect_all` warm | 0.080-0.128 ms | 0.80-1.28 us | in-memory cache lookup |
+| `adapters.collect` | 1.567-1.596 ms | 15.67-15.96 us | directory + sysfs reads |
+| `settings.get` median | 0.0001 ms | 0.001 us (1 ns) | function call + mutex |
+| one `/usr/bin/true` spawn | 1-3 ms | 10-30 us | kernel fork/exec |
+| one `nmap --version` | 5-16 ms | 50-160 us | external binary startup |
+| one sysfs open/read/close | 1.944-3.332 us | 0.019-0.033 us | kernel + filesystem |
+| one `ip -4` query | 4-12 ms | 40-120 us | external binary startup |
+
+Cold Doctor cannot reach 138-230 us because it spawns 14 external binaries and a
+single `/usr/bin/true` costs 1-3 ms, five to twenty times the whole target. Cold
+tool detection cannot either: the same spawn floor applies to 14 tools and
+`nmap --version` alone is 5-16 ms. Warm Doctor cannot reach 12-16 us because
+adapter collection alone is 1.57 ms and a single sysfs read is 1.9-3.3 us. The
+warm tool-cache lookup is small, but it does not remove the adapter floor from
+the warm Doctor total. `settings.get` is already a lock and clone; a 1 ns path
+is below the cost of the mutex and function call. Audit scope also starts two
+trusted `ip` processes per resolve; in this run one `ip -4` query was 4-12 ms,
+already above the audit scan's 25.47 ms target before any network probe.
+
+Removing the external probe or adapter evidence would make the Doctor faster and
+useless. The fixed floor is the evidence itself.
+
+### Tests
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| full `scripts/test.sh` gate (warm) | 5685-5950 ms | 56.85-59.50 ms | guards + lint + build + compile + Lean model |
+| `scripts/test.sh` after a rebuild | 21099 ms | n/a | cargo rebuild of changed test targets |
+| `guards.py` alone | 439-456 ms | 4.39-4.56 ms | Python startup + file scan + pack validation |
+| `npm run lint` | 1070-1100 ms | 10.70-11.00 ms | Node startup + ESLint |
+| `npm run build` | 2558-2678 ms | 25.58-26.78 ms | Node startup + Vite/TypeScript |
+| Rust test run | 2731-3003 ms | 27.31-30.03 ms | cargo + compile + 241 tests + Lean differential |
+| `scripts/models.sh` | 1188-1244 ms | 11.88-12.44 ms | Lean typecheck of both models |
+| `cargo fmt --check` | 180-226 ms | 1.80-2.26 ms | rustfmt process |
+| `cargo clippy -D warnings` | 149-292 ms | 1.49-2.92 ms | cargo + rustc |
+| one `python3 -c pass` | 22-33 ms | 0.22-0.33 ms | Python startup |
+| one `node -e 0` | 33-78 ms | 0.33-0.78 ms | Node startup |
+| one `cargo --version` | 11-34 ms | 0.11-0.34 ms | cargo startup |
+
+The gate now runs **377 tests** (241 Rust + 136 frontend; 5 Rust tests are
+ignored manual benchmarks or root/environment-specific checks). At the 100x
+target of 56.85-59.50 ms, each test would have 151-158 us including guard, lint,
+build, compilation and the Lean model. `cargo fmt --check` alone takes 180-226
+ms, three to four times the entire gate target; `clippy` alone takes 149-292 ms;
+`guards.py` takes 439-456 ms; `scripts/models.sh` takes 1.2 s; `npm run lint`
+takes 1.07 s. Even making every test free would leave the gate above its 100x
+target. The gate is slightly slower than the
+post-thin-slice run (4.91-5.27 s) because of the Lean model typecheck and 48
+more tests, and still cannot approach 57-60 ms.
+
+### Why 100x faster is impossible, formally
+
+Amdahl's law: if a fraction of a workload has a fixed cost `F`, the optimized
+time cannot be below `F`. If the current time is `T`, 100x faster requires
+`T/100 >= F`, or `F <= T/100`. In the tables above the fixed floor is already
+above `T/100` on the dominant paths of all three layers:
+
+- **Product:** WebKit window creation and paint (13 ms target vs 1327-1389 ms
+  actual), process spawn and PTY (9-10 us target vs 0.93-1.04 ms), SQLite/FTS
+  prepare/step and mutexes (1.3-1.4 us and 28.6-34.5 us targets vs 0.13-0.14 ms
+  and 2.86-3.45 ms), the log-tail syscall (0.58-1.06 us target), and the
+  Home Audit's 1.5 s discovery windows (25.47 ms target).
+- **Doctor:** 14 external `--version` processes, adapter sysfs reads, the
+  mutex/function-call floor of settings, and trusted `ip` queries for audit
+  scope.
+- **Tests:** rustfmt, clippy, Python startup, Node startup, cargo, the compiler
+  and the Lean model typecheck. These run once per gate regardless of test
+  count.
+
+Only paths whose fixed floor is negligible can beat 100x. The only such observed
+comparison remains the fixed-window log tail relative to a full-file read
+(32-119x at 8 MB, growing with file size), which is an alternative
+implementation, not 100x faster than the current tail. A micro-operation could
+be rewritten in theory, but the product, Doctor and gate are dominated by floors
+outside the rewritten code.
+
+### Why "100x safer" is not a statement
+
+Security is a partial order over threats and properties, not a ratio scale. The
+trusted computing base now includes Linux, 250 normal Rust packages (412 packages
+in `Cargo.lock` including build and dev dependencies), 144 dynamic system
+libraries (WebKitGTK, JavaScriptCoreGTK, GTK, GLib, libsoup, libc, Wayland/X11),
+SQLite, Rust std, and external tools including Nmap, `ip`, `openssl` (used for
+TLS certificate inspection) and the local fixture servers. None is verified by
+this repository. The app's own code is now about 19.3k Rust lines and 11.5k
+frontend lines inside that base. The full Home Audit adds intentional network
+and parsing surface: mDNS multicast and compression-pointer parsing, SSDP/UPnP
+XML, ONVIF WS-Discovery and SOAP `GetDeviceInformation` POST, TLS via
+`openssl s_client`, RTSP, SMB2/SMB1 negotiation, optional Nmap
+`smb-os-discovery`, `ip monitor link route`, retest reconciliation, audit search
+indexing and schema migration of existing databases.
+
+A 100x risk reduction would require a complete threat model and a verified TCB,
+and it would still fail against an adversary who chooses a new strategy. A
+change that removes one class of root code execution can be worth everything in
+one threat model and nothing in another; counting findings can be gamed by
+renaming them. The app intentionally executes network tools and talks to LAN
+devices; removing that capability would make it safer and useless.
+
+What is provable is categorical: no generic root runner, no shell, strict CSP,
+argv-only execution, no `unsafe`, private 0600/0700 settings and logs, bounded
+output/requests/timeouts, URL userinfo rejection, process-tree termination, one
+Safety Mode boundary, audit level ceiling, destructive content refused,
+per-device intrusive opt-in gated by policy in Rust and Lean, one scope guard
+that rejects public/CGNAT/link-local/VPN/loopback/wide targets, gateway
+containment, one-attestation scope declaration, off-link ONVIF/UPnP target
+rejection, XML entity/XXE rejection, no redirects or body storage in CVE checks,
+in-scope-only probes, link-loss cancellation with no auto-resume, search that
+never indexes MAC/OUI/serial, share-report redaction at build time, and a
+migration that preserves v3 rows. Those are invariants with tests, not a
+multiplier. Adding features also increases attack surface; safety is not a
+monotone number.
+
+### Why zero bugs, zero errors and zero warnings cannot be proven
+
+Rice's theorem: every non-trivial semantic property of partial computable
+functions is undecidable. "This program is correct for all inputs" is
+non-trivial; program equivalence is undecidable. A finite suite samples inputs.
+The compiler, kernel, WebKit, hardware and external tools are additional
+assumptions. "Zero errors" for all runtime inputs and "zero warnings" for all
+future compilers and linters cannot be proven either; even compiler diagnostics
+are finite checks against one toolchain and one set of flags.
+
+At this commit the gate has **zero known failing checks and zero known
+compiler/lint warnings**: `scripts/test.sh` is green, release build has no
+warnings, clippy runs with `-D warnings`, ESLint with `--max-warnings 0`,
+`cargo fmt --check` passes, and `scripts/models.sh` typechecks both Lean models.
+That is a statement about the checks that ran, not a universal zero.
+
+This is empirical, not only theoretical. Bugs escaped green gates four times:
+
+- The M2A audit found a High defect after the full gate and CI were green:
+  Nuclei findings were read from the event log instead of raw stdout, so every
+  scan reported zero findings.
+- The M2B independent audit found ten more issues after the gate was green: one
+  medium (truncated body could produce `safe/confirmed`) and nine low
+  (percent-encoded endpoint bypass, validator drift, a malformed-source crash, a
+  mode race, stale refresh, evidence labelling, timeout accounting, a demo
+  validation gap and a shape-only runtime digest). Nine were fixed; the digest
+  remains an explicit build-trust residual because the embedded pack is compiled
+  into the binary.
+- The M2.5 real-app proof found a real bug after the gate and CI were green: a
+  selected device was persisted with the stale `included` value; it was fixed
+  and locked by `selected_device_clones_are_marked_included`.
+- This proof found an upgrade crash after the Sprint 06 gate and CI were green:
+  opening an existing schema-v3 database ran `CREATE INDEX jobs_audit_idx` on a
+  `jobs` table that did not yet have `audit_id`, so the release app aborted at
+  setup. It was fixed in `7ce9482`; `schema_v3_database_migrates_to_v4_without_losing_rows`
+  seeds a v3 jobs/audits database, upgrades it, checks the rows and version, and
+  the startup proof then passed on the same old database directory. A partial
+  mutation run had also exposed two `LinkMonitor` mutants; both are now killed
+  by `a_monitor_handles_a_missing_binary_without_panicking` and
+  `dropping_the_monitor_kills_and_reaps_the_ip_process`.
+
+The 241 Rust and 136 frontend tests establish zero known failing checks at this
+commit, not zero bugs for all inputs. A green gate is evidence, not a proof.
+
+### What can be guaranteed
+
+- Budgets: Doctor cold <= 50 ms (measured 13.85-23.04 ms) and warm <= 5 ms
+  (1.19-1.56 ms); terminal open <= 2 ms (0.93-1.04 ms); DB list <= 5 ms
+  (0.13-0.14 ms); FTS <= 50 ms (2.86-3.45 ms); log tail <= 1 ms (0.06-0.11 ms).
+- Startup in headless Sway software rendering: 164-192 ms window and
+  1327-1389 ms paint. The earlier Hyprland run measured 155-192 ms window and
+  618-682 ms paint; the first-content budget is a target for the reference
+  Hyprland host, not headless software rendering.
+- Home Audit synthetic `/24` scan stage: 2.547 s (Safe with 3 devices) and
+  2.553 s (retest with an Intrusive variant), well under the 10-minute budget.
+  The link-loss run aborted in 2.754 s with partial evidence kept.
+- Categorical security invariants listed above, with zero-connection tests for
+  the CVE Safety Mode gate and destructive refusal, no-shell/argv guards, scope
+  rejection tests, ONVIF/UPnP off-link rejection, XXE rejection, report
+  redaction tests, search redaction tests and share-export redaction tests.
+- Quality evidence: 241 Rust + 136 frontend tests (377 total), Lean Safety mode
+  and audit models, twelve CVE entries and thirteen variants x three fixtures,
+  real Home Audit `/24` runs in `plan/sprint-05.md` and `plan/sprint-06.md`,
+  screenshots `docs/screenshots/m2.5-audit.png`,
+  `docs/screenshots/m2.5-audit-scope.png`,
+  `docs/screenshots/m2.5-intrusive-review.png`,
+  `docs/screenshots/m2.5-audit-findings.png`,
+  `docs/screenshots/m2.5-retest-results.png`,
+  `docs/screenshots/m2.5-retest-resolved.png` and
+  `docs/screenshots/m2.5-link-loss.png`, reports
+  `docs/proof/m2.5-audit-report.md`, `docs/proof/sprint-06-audit-report.md` and
+  `docs/proof/sprint-06-retest-report.md`, CI green, zero known gate warnings.
+- Residual risk: Linux/WebKit/SQLite/external tools and `openssl`/Nmap
+  subprocesses, build-trusted embedded pack, future downloaded-pack
+  signature/update path, destructive content and default-credential attempts not
+  shipped, full mutation report not completed (Tauri rebuild cost; partial
+  survivors killed), Lean not installed in CI (explicit skip there; local gate
+  runs the model and differential), mDNS/SMB exercised by parser/negotiation
+  tests and local listeners rather than the UI proof run, a full token-bucket
+  timing test and full IEEE OUI database not shipped.
+
+### Reproduce
+
+```sh
+scripts/bench.sh
+scripts/bench-sprint2.sh
+scripts/test.sh
+npm run lint
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
+python3 scripts/guards.py
+scripts/models.sh
+npx tauri build --no-bundle
+```
+
+Startup was measured with `/tmp/proof-startup-m2b.sh` on a headless Sway output
+using the existing `/tmp/crucible-ui` data directory, which was itself a
+schema-v3 database: the first attempt crashed on the migration bug above, and
+after the fix the three runs succeeded (164-192 ms window, 1327-1389 ms paint)
+while migrating that old database. The Home Audit timing comes from the persisted
+events of the synthetic `10.60.0.0/24` run described in `plan/sprint-06.md`; its
+fixtures are in `scripts/audit_fixture.py`.
+

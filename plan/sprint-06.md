@@ -109,7 +109,7 @@ audit_report(auditId, "markdown" | "json", redacted): Promise<AuditReport>
 
 - Gate: `scripts/test.sh` green: guards self-test, ESLint `--max-warnings 0`,
   Vitest, Vite build, Rust fmt, clippy `-D warnings`, Rust tests, Lean models.
-  **240 Rust + 136 frontend = 376 tests**.
+  **241 Rust + 136 frontend = 377 tests**.
 - Lean: `proofs/AuditModel.lean` typechecks; `scripts/models.sh` reports
   `models: ok via lean`; `lean --run proofs/AuditModel.lean` prints 780 lines
   matching the Rust policy functions.
@@ -193,6 +193,15 @@ audit_report(auditId, "markdown" | "json", redacted): Promise<AuditReport>
     the retest discovery job (the run above recorded discovery, scan and retest
     scan jobs). Unit test `audit_stage_jobs_keep_private_output_and_link_to_the_audit`
     and the full gate cover it.
+  - The later startup proof against an old pre-Sprint-06 database directory
+    found a migration bug after the gate and CI were green: schema v3 to v4
+    created `jobs_audit_idx` before `audit_id` existed, so the release app
+    aborted at setup. `migrate` now adds the columns before creating the index,
+    and `schema_v3_database_migrates_to_v4_without_losing_rows` seeds a v3
+    jobs/audits database, upgrades it, checks the existing rows and v4 version,
+    and inserts a new audit-linked job. The startup proof then passed on that
+    same old database directory. The post-Sprint-06 proof in `plan/limits.md`
+    records this.
 - CI: recorded below after the final push.
 
 ## Residual

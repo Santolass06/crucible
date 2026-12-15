@@ -15,7 +15,7 @@ intrusive Anpviz variant, mDNS/TLS/ONVIF/RTSP/SMB fingerprints, link-loss
 cancellation, retest lineage with resolved/open findings, audit/device/finding
 search indexing, `jobs.audit_id`/`audit_stage`, private redacted Markdown/JSON
 reports and a Lean audit model with a 780-vector differential test. The gate is
-240 Rust and 136 frontend tests (376 total); proof is in `plan/sprint-06.md`
+241 Rust and 136 frontend tests (377 total); proof is in `plan/sprint-06.md`
 with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,
@@ -23,10 +23,10 @@ with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-link-loss.png`, reports
 `docs/proof/sprint-06-audit-report.md` and
 `docs/proof/sprint-06-retest-report.md`, and the earlier thin-slice proof in
-`plan/sprint-05.md`. CI run 49378818239 is green on the code/proof commit `679544f`. The current
-100x/zero-bug impossibility proof for product,
-Doctor and tests is at the end of `plan/limits.md` (after the M2.5 thin slice;
-not rerun for this sprint).
+`plan/sprint-05.md`. CI run 49378818239 is green on the code/proof commit
+`679544f`. The current 100x/zero-bug impossibility proof for product, Doctor and
+tests is at the end of `plan/limits.md` (after Sprint 06, rerun on `7ce9482`; it
+found and locked the v3 to v4 migration bug).
 Mutation testing was attempted with `cargo mutants --in-place` on the diff;
 the Tauri rebuild cost (tens to hundreds of seconds per mutant) prevented a
 complete run, and two partial link-monitor survivors were killed with new unit
