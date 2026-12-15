@@ -17,11 +17,18 @@ import {
 import { TermsGate } from "./components/TermsGate";
 import { searchHitActions } from "./features/search/actions";
 import { useHomeAudit } from "./features/audit/useHomeAudit";
+import { useArsenalTemplates } from "./features/arsenal/useArsenalTemplates";
+import { useCameradar } from "./features/cameradar/useCameradar";
+import { useHydra } from "./features/hydra/useHydra";
+import { useReports } from "./features/reports/useReports";
 import { useWifi } from "./features/wifi/useWifi";
 import { HomePage } from "./pages/HomePage";
 import { LabPage } from "./pages/LabPage";
 import { LocalNetworkPage } from "./pages/LocalNetworkPage";
 import { NucleiPage } from "./pages/NucleiPage";
+import { HydraPage } from "./pages/HydraPage";
+import { CameradarPage } from "./pages/CameradarPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { CvePage } from "./pages/CvePage";
 import { HomeAuditPage } from "./pages/HomeAuditPage";
 import { WifiPage } from "./pages/WifiPage";
@@ -171,11 +178,34 @@ function App() {
   const [cveRunning, setCveRunning] = useState(false);
   const [cveError, setCveError] = useState("");
   const [cveNotice, setCveNotice] = useState("");
-  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi">("overview");
+  const [toolboxView, setToolboxView] = useState<
+    | "overview"
+    | "terminal"
+    | "nmap"
+    | "lan"
+    | "nuclei"
+    | "arsenal"
+    | "cve"
+    | "audit"
+    | "wifi"
+    | "hydra"
+    | "cameradar"
+    | "reports"
+  >("overview");
   const audit = useHomeAudit();
   const wifi = useWifi(() => {
     void refreshJobs();
   });
+  const arsenalTemplates = useArsenalTemplates(() => {
+    void refreshJobs();
+  });
+  const hydra = useHydra(() => {
+    void refreshJobs();
+  });
+  const cameradar = useCameradar(() => {
+    void refreshJobs();
+  });
+  const reports = useReports();
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -543,7 +573,20 @@ function App() {
     resetScroll();
   }
 
-  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi") {
+  function handleOpenModule(
+    module:
+      | "terminal"
+      | "nmap"
+      | "lan"
+      | "nuclei"
+      | "arsenal"
+      | "cve"
+      | "audit"
+      | "wifi"
+      | "hydra"
+      | "cameradar"
+      | "reports",
+  ) {
     setJobError("");
     setJobNotice("");
     setToolboxView(module);
@@ -551,6 +594,10 @@ function App() {
     setPaletteOpen(false);
     if (module === "audit") void audit.open(activeProjectId);
     if (module === "wifi") void wifi.open(activeProjectId);
+    if (module === "arsenal") void arsenalTemplates.open(activeProjectId);
+    if (module === "hydra") void hydra.open();
+    if (module === "cameradar") cameradar.open();
+    if (module === "reports") reports.clear();
     resetScroll();
   }
 
@@ -713,6 +760,10 @@ function App() {
   const termsReady = info !== null && settings !== null && settings.terms_accepted_version === info.terms_version;
 
   useJobEvents((event) => {
+    if (event.event === "exit") {
+      hydra.handleJobExit(event.jobId, event.exit);
+      cameradar.handleJobExit(event.jobId, event.exit);
+    }
     if (event.jobId === activeJobId) {
       if (event.event === "started") setJobStatus("running");
       if (event.event === "stdout" && event.stdout !== null) appendJobLine(event.stdout);
@@ -862,9 +913,33 @@ function App() {
       id: "run-arsenal",
       group: "Run",
       label: "Open Arsenal",
-      detail: "SearchSploit search and reviewed import",
+      detail: "SearchSploit import and curated command templates",
       icon: "folder",
       run: () => handleOpenModule("arsenal"),
+    },
+    {
+      id: "run-hydra",
+      group: "Run",
+      label: "Open Hydra",
+      detail: "Validated credential-testing dialog with parsed findings",
+      icon: "key",
+      run: () => handleOpenModule("hydra"),
+    },
+    {
+      id: "run-cameradar",
+      group: "Run",
+      label: "Open Cameradar",
+      detail: "RTSP camera scan parser and redacted export",
+      icon: "search",
+      run: () => handleOpenModule("cameradar"),
+    },
+    {
+      id: "run-reports",
+      group: "Run",
+      label: "Open Reports",
+      detail: "Project evidence bundle with redaction",
+      icon: "hard-drive",
+      run: () => handleOpenModule("reports"),
     },
     {
       id: "run-cve",
@@ -1107,12 +1182,36 @@ function App() {
                 searching={arsenalSearching}
                 error={arsenalError}
                 notice={arsenalNotice}
+                safetyMode={mode}
+                projectId={activeProjectId}
+                templates={arsenalTemplates}
                 onSearch={(query) => {
                   void handleArsenalSearch(query);
                 }}
                 onImport={(hit) => {
                   void handleArsenalImport(hit);
                 }}
+                onBack={closeModule}
+              />
+            ) : toolboxView === "hydra" ? (
+              <HydraPage
+                controller={hydra}
+                projectId={activeProjectId}
+                projectName={activeProject.name}
+                onBack={closeModule}
+              />
+            ) : toolboxView === "cameradar" ? (
+              <CameradarPage
+                controller={cameradar}
+                projectId={activeProjectId}
+                projectName={activeProject.name}
+                onBack={closeModule}
+              />
+            ) : toolboxView === "reports" ? (
+              <ReportsPage
+                controller={reports}
+                projectId={activeProjectId}
+                projectName={activeProject.name}
                 onBack={closeModule}
               />
             ) : toolboxView === "audit" ? (

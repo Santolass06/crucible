@@ -23,8 +23,16 @@ plans, schema v5 WiFi tables and 0600 evidence, plus a Lean WiFi model and
 336-line differential test. Real MT7612U and kill -9 recovery proof is in
 `docs/proof/sprint-07-wifi.md` with screenshots
 `docs/screenshots/m3-wifi-session.png` and
-`docs/screenshots/m3-wifi-handshake-cracked.png`. The gate is
-279 Rust and 146 frontend tests (425 total); Sprint 06 proof is in
+`docs/screenshots/m3-wifi-handshake-cracked.png`. M4A (Sprint 08) is
+implemented and gate-green: embedded Arsenal templates with typed variable
+substitution, dry-run preview, confirmation, live Safety Mode gate, persisted
+`arsenal_runs` schema v6 and job logs; Hydra dialog with service allowlist,
+private wordlist lookup, argv validation, fake-run/cancel proof and output
+parser; Cameradar one-host plan, plain-output parser with RTSP userinfo
+stripping and private redacted export; project Markdown/JSON report bundle
+with SHA-256 evidence manifest and secret redaction. Proof is in
+`plan/sprint-08.md` and `docs/proof/sprint-08-m4a.md`. The gate is now
+302 Rust and 168 frontend tests (470 total; 5 Rust ignored); Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,
@@ -44,8 +52,9 @@ tests. No full mutation report is claimed.
 Downloaded CVE packs and signature/update verification are not implemented.
 Destructive home-audit content, default-credential attempts, HTTPS/SMB/RDP
 probes outside the home audit's fingerprint scope, a full IEEE OUI database and
-a timestamped token-bucket test remain deferred. M3 WiFi isolation is complete;
-M4 (Metasploit, Arsenal, Hydra, Cameradar, reports) is next.
+a timestamped token-bucket test remain deferred. M4A (Arsenal execution, Hydra,
+Cameradar, reports) is complete; Sprint 09 covers the remaining M4 work:
+Metasploit normal and lab profiles, msfvenom and sessions.
 
 ## What this is
 
@@ -156,5 +165,5 @@ manager and diagnostics, and no VNC.
   opt-in). Destructive content and default-credential attempts still need an
   owner decision and reviewed spare-device fixtures; the engine, policy model
   and UI gate already support the modes and refuse destructive content.
-- M2.5 and M3 WiFi isolation are complete. The next product milestone is M4:
-  Metasploit profiles, Arsenal execution, Hydra, Cameradar and reports.
+- M2.5, M3 WiFi isolation and M4A (Sprint 08) are complete. The next sprint is
+  Sprint 09: Metasploit normal/lab profiles, msfvenom and sessions.

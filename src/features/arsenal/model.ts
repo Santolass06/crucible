@@ -1,4 +1,5 @@
-import type { ArsenalEntry } from "../../platform/api";
+import type { ArsenalEntry, ArsenalPlan, ArsenalTemplate } from "../../platform/api";
+import { canRun, type SafetyMode } from "../safety/model";
 
 export const MAX_QUERY_LENGTH = 256;
 
@@ -68,4 +69,87 @@ export function validateQuery(query: string): string {
     return `Keep the search to ${MAX_QUERY_LENGTH} characters or fewer.`;
   }
   return "";
+}
+
+export function templateAllowed(template: ArsenalTemplate, mode: SafetyMode): boolean {
+  return canRun(template.mode, mode);
+}
+
+export function visibleTemplates(
+  templates: readonly ArsenalTemplate[],
+  mode: SafetyMode,
+): ArsenalTemplate[] {
+  return templates.filter((template) => templateAllowed(template, mode));
+}
+
+export function riskLabel(risk: string): string {
+  if (risk === "read-only") return "Read-only";
+  if (risk === "credential") return "Credential";
+  if (risk === "disruption") return "Disruption";
+  return risk || "Unknown";
+}
+
+function isIpv4(value: string): boolean {
+  const parts = value.split(".");
+  return (
+    parts.length === 4 &&
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255)
+  );
+}
+
+function isIpv6(value: string): boolean {
+  if (!value.includes(":") || value.includes("%") || !/^[0-9a-fA-F:]+$/.test(value)) return false;
+  return value.includes("::") || value.split(":").length === 8;
+}
+
+export function validateTemplateVariable(name: string, raw: string): string {
+  if (hasControlCharacter(raw)) return "Remove control characters.";
+  const value = raw.trim();
+  if (!value) return "Enter a value.";
+  if (name === "IP" || name === "GW") {
+    if (!isIpv4(value) && !isIpv6(value)) return "Enter an IPv4 or IPv6 address.";
+    return "";
+  }
+  if (name === "PORT") {
+    if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
+      return "Enter a port from 1 to 65535.";
+    }
+    return "";
+  }
+  if (name === "MAC") {
+    if (
+      !/^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(value) &&
+      !/^(?:[0-9a-fA-F]{2}-){5}[0-9a-fA-F]{2}$/.test(value)
+    ) {
+      return "Enter a MAC like aa:bb:cc:dd:ee:ff.";
+    }
+    return "";
+  }
+  if (name === "MASK") {
+    if (!/^\d+$/.test(value) || Number(value) > 32) return "Enter a prefix length from 0 to 32.";
+    return "";
+  }
+  if (name === "USER") {
+    if (Array.from(value).length > 64 || value.startsWith("-") || /\s/.test(value)) {
+      return "Enter 1 to 64 characters without whitespace.";
+    }
+    return "";
+  }
+  return "Unsupported variable.";
+}
+
+export function validateTemplateInputs(
+  template: ArsenalTemplate,
+  values: Record<string, string>,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const variable of template.variables) {
+    const error = validateTemplateVariable(variable, values[variable] ?? "");
+    if (error) errors[variable] = error;
+  }
+  return errors;
+}
+
+export function formatArsenalCommand(plan: Pick<ArsenalPlan, "tool" | "args">): string {
+  return [plan.tool, ...plan.args].join(" ");
 }

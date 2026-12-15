@@ -3,16 +3,20 @@
 
 mod adapters;
 pub mod arsenal;
+pub mod arsenal_templates;
 pub mod audit;
+pub mod cameradar;
 mod command;
 pub mod cve;
 mod doctor;
 mod error;
 pub mod helper;
+pub mod hydra;
 pub mod jobs;
 pub mod lan;
 pub mod nmap;
 pub mod nuclei;
+pub mod report;
 mod runner;
 mod settings;
 pub mod storage;
@@ -219,6 +223,17 @@ pub fn run() {
             arsenal::arsenal_search,
             arsenal::arsenal_list,
             arsenal::arsenal_import,
+            arsenal_templates::arsenal_templates,
+            arsenal_templates::arsenal_plan,
+            arsenal_templates::arsenal_run,
+            arsenal_templates::arsenal_runs,
+            hydra::hydra_services,
+            hydra::hydra_plan,
+            hydra::hydra_parse_output,
+            cameradar::cameradar_plan,
+            cameradar::cameradar_parse_output,
+            cameradar::cameradar_export,
+            report::report_build,
             cve::cve_pack,
             cve::cve_run,
             cve::cve_runs,

@@ -1,0 +1,14 @@
+{
+  "schema": "crucible.arsenal/v1",
+  "id": "service-fingerprint",
+  "name": "Service fingerprint",
+  "description": "Read-only TCP connect scan with light service version detection on one port.",
+  "mode": "safe",
+  "command": "nmap",
+  "args": ["-sT", "-Pn", "-n", "-sV", "--version-light", "-p", "{PORT}", "{IP}"],
+  "variables": ["IP", "PORT"],
+  "requires": ["nmap"],
+  "risk": "read-only",
+  "timeoutMs": 120000,
+  "references": ["https://nmap.org/book/man-version-detection.html"]
+}

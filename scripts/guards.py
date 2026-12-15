@@ -110,24 +110,95 @@ def check_cve_pack(root):
     return validate_content(root)
 
 
+ARSENAL_VARIABLES = {"IP", "PORT", "MAC", "GW", "MASK", "USER"}
+ARSENAL_COMMANDS = {"nmap", "nuclei", "hydra", "cameradar"}
+ARSENAL_RISKS = {"read-only", "credential", "disruption"}
+
+
+def arsenal_placeholders(argument):
+    found = []
+    rest = argument
+    while rest:
+        if "{" in rest:
+            before, after = rest.split("{", 1)
+            if "}" in before or "}" not in after:
+                raise ValueError("unbalanced placeholder")
+            name, rest = after.split("}", 1)
+            found.append(name)
+        else:
+            if "}" in rest:
+                raise ValueError("unbalanced placeholder")
+            break
+    return found
+
+
 def check_arsenal(root):
     errors = []
     directory = root / "content/arsenal"
-    if not directory.exists():
-        return errors
-    for path in directory.glob("*.json"):
-        try:
-            item = json.loads(read(path))
-        except json.JSONDecodeError as exc:
-            errors.append(f"{rel(path, root)}: invalid JSON: {exc}")
-            continue
-        if item.get("mode") not in ("safe", "intrusive", "destructive"):
-            errors.append(f"{rel(path, root)}: mode must be safe or destructive")
-        if item.get("mode") == "destructive" and not item.get("warning"):
-            errors.append(f"{rel(path, root)}: destructive entry needs a warning")
-        for key in ("name", "description", "command", "references"):
-            if key not in item:
-                errors.append(f"{rel(path, root)}: missing {key}")
+    module = root / "src-tauri/src/arsenal_templates.rs"
+    module_text = read(module) if module.is_file() else ""
+    embedded = re.findall(r'include_str!\("\.\./\.\./content/arsenal/([a-z0-9-]+\.json)"\)', module_text)
+    if directory.exists():
+        for path in sorted(directory.glob("*.json")):
+            try:
+                item = json.loads(read(path))
+            except json.JSONDecodeError as exc:
+                errors.append(f"{rel(path, root)}: invalid JSON: {exc}")
+                continue
+            if item.get("schema") != "crucible.arsenal/v1":
+                errors.append(f"{rel(path, root)}: schema must be crucible.arsenal/v1")
+            if item.get("id") != path.stem:
+                errors.append(f"{rel(path, root)}: id must match the file stem")
+            if item.get("mode") not in ("safe", "intrusive", "destructive"):
+                errors.append(f"{rel(path, root)}: mode must be safe, intrusive or destructive")
+            if item.get("mode") == "destructive" and not item.get("warning"):
+                errors.append(f"{rel(path, root)}: destructive entry needs a warning")
+            if item.get("command") not in ARSENAL_COMMANDS:
+                errors.append(f"{rel(path, root)}: command must be one of {sorted(ARSENAL_COMMANDS)}")
+            if item.get("risk") not in ARSENAL_RISKS:
+                errors.append(f"{rel(path, root)}: risk must be one of {sorted(ARSENAL_RISKS)}")
+            for key in ("name", "description"):
+                if not isinstance(item.get(key), str) or not item.get(key, "").strip():
+                    errors.append(f"{rel(path, root)}: missing {key}")
+            args = item.get("args")
+            variables = item.get("variables")
+            if not isinstance(args, list) or not args or not all(isinstance(arg, str) and arg for arg in args):
+                errors.append(f"{rel(path, root)}: args must be a non-empty string array")
+                args = []
+            if not isinstance(variables, list) or not variables or not all(isinstance(v, str) for v in variables):
+                errors.append(f"{rel(path, root)}: variables must be a non-empty string array")
+                variables = []
+            if len(set(variables)) != len(variables):
+                errors.append(f"{rel(path, root)}: duplicate variable")
+            for variable in variables:
+                if variable not in ARSENAL_VARIABLES:
+                    errors.append(f"{rel(path, root)}: unsupported variable {variable}")
+            used = []
+            try:
+                for argument in args:
+                    used.extend(arsenal_placeholders(argument))
+            except ValueError as exc:
+                errors.append(f"{rel(path, root)}: {exc}")
+            if set(used) != set(variables):
+                errors.append(f"{rel(path, root)}: variables must match the placeholders in args")
+            requires = item.get("requires")
+            if not isinstance(requires, list) or item.get("command") not in requires:
+                errors.append(f"{rel(path, root)}: requires must include the command")
+            timeout = item.get("timeoutMs")
+            if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1000 <= timeout <= 3600000:
+                errors.append(f"{rel(path, root)}: timeoutMs must be 1000..3600000")
+            references = item.get("references")
+            if not isinstance(references, list) or not references or not all(
+                isinstance(ref, str) and ref.startswith(("https://", "http://")) for ref in references
+            ):
+                errors.append(f"{rel(path, root)}: references must be http(s) URLs")
+            if path.name not in embedded:
+                errors.append(f"{rel(path, root)}: template is not embedded in arsenal_templates.rs")
+        for name in embedded:
+            if not (directory / name).is_file():
+                errors.append(f"src-tauri/src/arsenal_templates.rs: embedded template {name} is missing")
+    elif embedded:
+        errors.append("src-tauri/src/arsenal_templates.rs: embedded templates have no content directory")
     return errors
 
 
@@ -530,6 +601,27 @@ def self_test():
             if not any(needle in error for error in wifi_errors):
                 raise AssertionError(f"wifi guard self-test did not catch {needle}: {wifi_errors}")
         bad_wifi.unlink()
+        bad_arsenal = clean / "content/arsenal/bad.json"
+        bad_arsenal.parent.mkdir(parents=True, exist_ok=True)
+        bad_arsenal.write_text(json.dumps({
+            "schema": "crucible.arsenal/v1",
+            "id": "bad",
+            "name": "Bad",
+            "description": "Bad template",
+            "mode": "destructive",
+            "command": "nmap",
+            "args": ["-p", "{PORT}", "{IP}"],
+            "variables": ["IP"],
+            "requires": ["nmap"],
+            "risk": "disruption",
+            "timeoutMs": 60000,
+            "references": ["https://example.invalid/ref"],
+        }))
+        arsenal_errors = check_arsenal(clean)
+        for needle in ("destructive entry needs a warning", "variables must match"):
+            if not any(needle in error for error in arsenal_errors):
+                raise AssertionError(f"arsenal guard self-test did not catch {needle}: {arsenal_errors}")
+        bad_arsenal.unlink()
         if source_pack.is_dir():
             entry_path = clean / "content/cve-pack/entries/CVE-2017-7921.json"
             entry = json.loads(entry_path.read_text())

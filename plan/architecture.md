@@ -442,12 +442,26 @@ build time; the local report keeps them. No audit data is uploaded.
 
 ## Arsenal
 
-Entries are JSON with `name`, `description`, `command`, `args`, `variables`,
-`requires`, `risk`, `references`, `mode: safe|destructive`. Variables are
-`{IP}`, `{PORT}`, `{MAC}`, `{GW}`, `{MASK}`, `{USER}`, `{PASS}`, `{WORDLIST}`.
-The runner substitutes values into an argv array, never into a shell string.
-Commands that inherently need a shell are shown in a terminal for the user to
-run; the helper never runs them as root.
+Curated templates live in `content/arsenal/*.json` with schema
+`crucible.arsenal/v1` and are embedded in `arsenal_templates.rs`: `id`, `name`,
+`description`, `command`, `args`, `variables`, `requires`, `risk`, `timeoutMs`,
+`references`, `mode: safe|intrusive|destructive`, optional `warning`.
+Supported variables are `{IP}`, `{PORT}`, `{MAC}`, `{GW}`, `{MASK}`, `{USER}`;
+each value is validated by type and substituted into one argv element, never
+into a shell string. Preview resolves the plan; running requires `confirmed:
+true` and re-reads the global Safety Mode; every run records an
+`arsenal_runs` row (schema v6) linked to its job and log. SearchSploit imports
+stay metadata-only in `arsenal.json`.
+
+## Project reports
+
+`report_build` gathers stored project jobs (log SHA-256 and byte size), CVE
+runs, audits and findings, handshakes, wordlists metadata and Arsenal runs into
+Markdown or JSON under the private reports directory as exclusive 0600 files.
+Redaction on removes handshake names/SSIDs/BSSIDs/passphrases and secret argv
+values (Hydra `-p`, token/password flags) and scrubs those secret strings from
+the rendered output; local unredacted reports keep stored evidence. Reports
+never run tools or upload data.
 
 ## Storage
 

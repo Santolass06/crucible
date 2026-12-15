@@ -1,0 +1,14 @@
+{
+  "schema": "crucible.arsenal/v1",
+  "id": "tcp-port-check",
+  "name": "TCP port check",
+  "description": "Read-only TCP connect check against one port on the target.",
+  "mode": "safe",
+  "command": "nmap",
+  "args": ["-sT", "-Pn", "-n", "-p", "{PORT}", "{IP}"],
+  "variables": ["IP", "PORT"],
+  "requires": ["nmap"],
+  "risk": "read-only",
+  "timeoutMs": 60000,
+  "references": ["https://nmap.org/book/man-briefoptions.html"]
+}

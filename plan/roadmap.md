@@ -150,6 +150,12 @@ Proof:
   malformed template is rejected.
 - Report contains the evidence and no secrets when redaction is on.
 
+Status: Sprint 08 (M4A) is done in `plan/sprint-08.md`: curated Arsenal
+templates and gated execution with `arsenal_runs` schema v6, Hydra dialog with
+validated plans and parser, Cameradar plan/parser/redacted export, and the
+project Markdown/JSON evidence report bundle. Sprint 09 covers the Metasploit
+normal and lab profiles, `msfvenom` and sessions.
+
 ## M4B — Lab foundation and pilots (3–4 weeks)
 
 Deliverables:

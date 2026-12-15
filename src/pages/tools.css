@@ -1,0 +1,155 @@
+.tools-page {
+  max-width: 1180px;
+}
+
+.tool-card-list {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.tool-card {
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-card);
+  background: var(--cr-raised);
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.tool-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tool-card-head h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.tool-card-head p {
+  margin: 0;
+  color: var(--cr-text-secondary);
+}
+
+.tool-badge-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tool-variable-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.tool-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tool-plan {
+  border: 1px solid var(--cr-border-strong);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-surface);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.tool-plan-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tool-command {
+  display: block;
+  padding: 10px;
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-overlay);
+  color: var(--cr-text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.tool-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--cr-radius-control);
+  border: 1px solid var(--cr-warn);
+  background: var(--cr-warn-muted);
+  color: var(--cr-warn-muted-text);
+}
+
+.tool-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.tool-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.tool-form-grid .field-wide {
+  grid-column: 1 / -1;
+}
+
+.tool-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tool-result {
+  margin-top: 14px;
+}
+
+.tool-preview {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-overlay);
+  color: var(--cr-text);
+  overflow: auto;
+  max-height: 420px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+}
+
+.tool-inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tool-kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.tool-kv dt {
+  color: var(--cr-text-muted);
+}
+
+.tool-kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

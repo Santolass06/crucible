@@ -5,8 +5,13 @@ import {
   formatCve,
   formatImportedAt,
   isImported,
+  riskLabel,
   shortPath,
   validateQuery,
+  validateTemplateInputs,
+  validateTemplateVariable,
+  visibleTemplates,
+  formatArsenalCommand,
 } from "./model";
 
 function entry(overrides: Partial<ArsenalEntry> = {}): ArsenalEntry {
@@ -131,5 +136,72 @@ describe("formatImportedAt bounds", () => {
   it("renders an invalid or far-future timestamp as an em dash", () => {
     expect(formatImportedAt(Number.MAX_SAFE_INTEGER)).toBe("—");
     expect(formatImportedAt(Number.NaN)).toBe("—");
+  });
+});
+
+describe("template gating and validation", () => {
+  const template = {
+    schema: "crucible.arsenal/v1",
+    id: "tcp-port-check",
+    name: "TCP port check",
+    description: "Read-only TCP connect check.",
+    mode: "safe" as const,
+    command: "nmap",
+    args: ["-sT", "-Pn", "-p", "{PORT}", "{IP}"],
+    variables: ["IP", "PORT"],
+    requires: ["nmap"],
+    risk: "read-only",
+    timeoutMs: 60000,
+    warning: null,
+    references: ["https://nmap.org/book/man-briefoptions.html"],
+  };
+
+  it("filters templates by the current Safety Mode", () => {
+    const intrusive = { ...template, id: "intrusive", mode: "intrusive" as const };
+    const destructive = {
+      ...template,
+      id: "destructive",
+      mode: "destructive" as const,
+      warning: "Disruptive.",
+    };
+    expect(visibleTemplates([template, intrusive, destructive], "safe").map((item) => item.id)).toEqual([
+      "tcp-port-check",
+    ]);
+    expect(
+      visibleTemplates([template, intrusive, destructive], "intrusive").map((item) => item.id),
+    ).toEqual(["tcp-port-check", "intrusive"]);
+    expect(
+      visibleTemplates([template, intrusive, destructive], "destructive").map((item) => item.id),
+    ).toEqual(["tcp-port-check", "intrusive", "destructive"]);
+  });
+
+  it("validates typed template variables", () => {
+    expect(validateTemplateVariable("IP", "192.168.1.10")).toBe("");
+    expect(validateTemplateVariable("IP", "::1")).toBe("");
+    expect(validateTemplateVariable("IP", "127.0.0.1;id")).toContain("IPv4 or IPv6");
+    expect(validateTemplateVariable("IP", "localhost")).toContain("IPv4 or IPv6");
+    expect(validateTemplateVariable("PORT", "443")).toBe("");
+    expect(validateTemplateVariable("PORT", "0")).toContain("1 to 65535");
+    expect(validateTemplateVariable("PORT", "65536")).toContain("1 to 65535");
+    expect(validateTemplateVariable("MAC", "AA-BB-CC-DD-EE-FF")).toBe("");
+    expect(validateTemplateVariable("MAC", "aa:bb:cc:dd:ee")).toContain("MAC");
+    expect(validateTemplateVariable("MASK", "24")).toBe("");
+    expect(validateTemplateVariable("MASK", "33")).toContain("0 to 32");
+    expect(validateTemplateVariable("USER", "bob")).toBe("");
+    expect(validateTemplateVariable("USER", "bob smith")).toContain("without whitespace");
+    expect(validateTemplateVariable("USER", "bob\n")).toContain("control");
+    expect(validateTemplateVariable("UNKNOWN", "x")).toContain("Unsupported");
+  });
+
+  it("reports every invalid template input and formats the command", () => {
+    const errors = validateTemplateInputs(template, { IP: "999.1.1.1", PORT: "70000" });
+    expect(Object.keys(errors).sort()).toEqual(["IP", "PORT"]);
+    expect(validateTemplateInputs(template, { IP: "127.0.0.1", PORT: "80" })).toEqual({});
+    expect(
+      formatArsenalCommand({ tool: "nmap", args: ["-sT", "-p", "80", "127.0.0.1"] }),
+    ).toBe("nmap -sT -p 80 127.0.0.1");
+    expect(riskLabel("read-only")).toBe("Read-only");
+    expect(riskLabel("disruption")).toBe("Disruption");
+    expect(riskLabel("other")).toBe("other");
   });
 });

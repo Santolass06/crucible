@@ -12,10 +12,34 @@ type ToolboxPageProps = {
   refreshing: boolean;
   onRefresh: () => void;
   onNavigate: (destination: Destination) => void;
-  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi") => void;
+  onOpenModule: (
+    module:
+      | "terminal"
+      | "nmap"
+      | "lan"
+      | "nuclei"
+      | "arsenal"
+      | "cve"
+      | "audit"
+      | "wifi"
+      | "hydra"
+      | "cameradar"
+      | "reports",
+  ) => void;
 };
 
-type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi";
+type WorkbenchModule =
+  | "terminal"
+  | "nmap"
+  | "lan"
+  | "nuclei"
+  | "arsenal"
+  | "cve"
+  | "audit"
+  | "wifi"
+  | "hydra"
+  | "cameradar"
+  | "reports";
 
 type ModuleCard = {
   name: string;
@@ -56,8 +80,8 @@ const MODULES: ModuleCard[] = [
   },
   {
     name: "Arsenal",
-    milestone: "M2",
-    description: "Read-only SearchSploit search and reviewed import; no exploit execution.",
+    milestone: "M4A",
+    description: "SearchSploit import plus curated argv templates with typed variables, Safety Mode gating, preview, confirmation and run history.",
     icon: "folder",
     open: "arsenal",
   },
@@ -83,6 +107,27 @@ const MODULES: ModuleCard[] = [
     open: "wifi",
   },
   {
+    name: "Hydra",
+    milestone: "M4A",
+    description: "Validated service, target, credential fields and private wordlists; bounded argv plan, cancel and parsed findings.",
+    icon: "key",
+    open: "hydra",
+  },
+  {
+    name: "Cameradar",
+    milestone: "M4A",
+    description: "One-host RTSP camera scan, plain-output parser and private redacted Markdown or JSON export.",
+    icon: "search",
+    open: "cameradar",
+  },
+  {
+    name: "Reports",
+    milestone: "M4A",
+    description: "Project Markdown or JSON evidence bundle with SHA-256 manifest, findings and redaction on by default.",
+    icon: "hard-drive",
+    open: "reports",
+  },
+  {
     name: "BLE",
     milestone: "M5",
     description: "Advertisement scan, GATT explorer, Fast Pair model lookup, and WhisperPair checks.",
@@ -92,7 +137,7 @@ const MODULES: ModuleCard[] = [
   {
     name: "Metasploit",
     milestone: "M4",
-    description: "Raw msfconsole, curated presets, module browser, sessions, and user modules.",
+    description: "Raw msfconsole, curated presets, module browser, sessions, and user modules. Scheduled for Sprint 09.",
     icon: "terminal",
     open: null,
   },

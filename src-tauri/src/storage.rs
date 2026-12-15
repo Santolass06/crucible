@@ -11,12 +11,13 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
+use crate::settings::SafetyMode;
 use crate::tools::ToolReport;
 
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -211,9 +212,21 @@ CREATE TABLE IF NOT EXISTS crack_runs (
     started_at INTEGER NOT NULL,
     finished_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS arsenal_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    template_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    started_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS wifi_handshakes_project_idx ON wifi_handshakes(project_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS wordlists_created_idx ON wordlists(created_at DESC);
 CREATE INDEX IF NOT EXISTS crack_runs_handshake_idx ON crack_runs(handshake_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS arsenal_runs_project_idx ON arsenal_runs(project_id, started_at DESC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -250,6 +263,8 @@ const MAX_QUERY_CHARS: usize = 512;
 const MAX_HANDSHAKE_LIST: usize = 200;
 const MAX_WORDLIST_LIST: usize = 200;
 const MAX_CRACK_RUNS: usize = 200;
+const MAX_ARSENAL_RUNS: usize = 500;
+const MAX_ARSENAL_RUN_LIST: usize = 200;
 const MAX_HANDSHAKE_NAME_CHARS: usize = 120;
 const MAX_HANDSHAKE_TEXT_CHARS: usize = 4000;
 const MAX_INDEX_TITLE_CHARS: usize = 500;
@@ -768,6 +783,20 @@ pub struct CrackRunRecord {
     pub message: String,
     pub started_at: i64,
     pub finished_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArsenalRunRecord {
+    pub id: String,
+    pub project_id: String,
+    pub template_id: String,
+    pub name: String,
+    pub mode: SafetyMode,
+    pub tool: String,
+    pub args: Vec<String>,
+    pub job_id: String,
+    pub started_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1887,6 +1916,79 @@ impl Store {
         })
     }
 
+    pub fn insert_arsenal_run(&self, record: &ArsenalRunRecord) -> Result<(), AppError> {
+        validate_arsenal_run(record)?;
+        let args_json = serde_json::to_string(&record.args)?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            connection.execute(
+                "INSERT INTO arsenal_runs (id, project_id, template_id, name, mode, tool, \
+                 args_json, job_id, started_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.template_id,
+                    record.name,
+                    record.mode.as_str(),
+                    record.tool,
+                    args_json,
+                    record.job_id,
+                    record.started_at
+                ],
+            )?;
+            connection.execute(
+                "DELETE FROM arsenal_runs WHERE project_id = ?1 AND id NOT IN \
+                 (SELECT id FROM arsenal_runs WHERE project_id = ?1 \
+                  ORDER BY started_at DESC, id DESC LIMIT ?2)",
+                params![record.project_id, MAX_ARSENAL_RUNS as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_arsenal_runs(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<ArsenalRunRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_ARSENAL_RUN_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, template_id, name, mode, tool, args_json, job_id, \
+                 started_at FROM arsenal_runs WHERE (?1 IS NULL OR project_id = ?1) \
+                 ORDER BY started_at DESC, rowid DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![project_id, limit as i64], |row| {
+                let args_json: String = row.get(6)?;
+                let args: Vec<String> = serde_json::from_str(&args_json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(6, Type::Text, Box::new(error))
+                })?;
+                let mode: String = row.get(4)?;
+                let mode = SafetyMode::parse(&mode)
+                    .ok_or_else(|| rusqlite::Error::InvalidColumnType(4, mode, Type::Text))?;
+                Ok(ArsenalRunRecord {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    template_id: row.get(2)?,
+                    name: row.get(3)?,
+                    mode,
+                    tool: row.get(5)?,
+                    args,
+                    job_id: row.get(7)?,
+                    started_at: row.get(8)?,
+                })
+            })?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
     pub fn index_document(
         &self,
         kind: SearchKind,
@@ -2409,6 +2511,27 @@ fn validate_wordlist(record: &WordlistRecord) -> Result<(), AppError> {
     Ok(())
 }
 
+fn validate_arsenal_run(record: &ArsenalRunRecord) -> Result<(), AppError> {
+    validate_audit_id("arsenal run id", &record.id)?;
+    validate_audit_id("arsenal run job id", &record.job_id)?;
+    validate_audit_text("arsenal run project", &record.project_id, 1, 128)?;
+    validate_audit_text("arsenal run template", &record.template_id, 1, 64)?;
+    validate_audit_text("arsenal run name", &record.name, 1, MAX_INDEX_TITLE_CHARS)?;
+    validate_audit_text("arsenal run tool", &record.tool, 1, 64)?;
+    if record.args.len() > 64 {
+        return Err(AppError::invalid("arsenal run has too many arguments"));
+    }
+    for argument in &record.args {
+        if argument.chars().count() > 4096 || argument.chars().any(char::is_control) {
+            return Err(AppError::invalid("arsenal run argument is invalid"));
+        }
+    }
+    if record.started_at <= 0 {
+        return Err(AppError::invalid("arsenal run timestamp is invalid"));
+    }
+    Ok(())
+}
+
 fn validate_crack_run(record: &CrackRunRecord) -> Result<(), AppError> {
     validate_audit_id("crack run id", &record.id)?;
     validate_audit_id("crack run handshake id", &record.handshake_id)?;
@@ -2764,7 +2887,37 @@ const SECRET_FLAGS: &[&str] = &[
     "--script-args",
 ];
 
-fn redacted_args(tool: &str, args: &[String]) -> Vec<String> {
+pub(crate) fn secret_arg_values(tool: &str, args: &[String]) -> Vec<String> {
+    let mut secrets = Vec::new();
+    let mut secret_next = false;
+    for argument in args {
+        if secret_next {
+            if !argument.is_empty() {
+                secrets.push(argument.clone());
+            }
+            secret_next = false;
+            continue;
+        }
+        let lower = argument.to_ascii_lowercase();
+        let hydra_secret = tool == "hydra" && lower == "-p";
+        if hydra_secret || SECRET_FLAGS.iter().any(|flag| lower == *flag) {
+            secret_next = true;
+            continue;
+        }
+        for flag in SECRET_FLAGS {
+            if let Some(value) = lower
+                .strip_prefix(&format!("{flag}="))
+                .and_then(|_| argument.split_once('=').map(|(_, value)| value))
+                && !value.is_empty()
+            {
+                secrets.push(value.to_string());
+            }
+        }
+    }
+    secrets
+}
+
+pub(crate) fn redacted_args(tool: &str, args: &[String]) -> Vec<String> {
     let mut output = Vec::with_capacity(args.len());
     let mut redact_next = false;
     for argument in args {
@@ -3530,7 +3683,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v4_database_migrates_to_v5_and_adds_wifi_tables() {
+    fn schema_v4_database_migrates_to_current_and_adds_wifi_tables() {
         let directory = tempfile::tempdir().expect("temp dir");
         let path = directory.path().join("db.sqlite3");
         {
@@ -3593,8 +3746,8 @@ mod tests {
             .with_connection(|connection| {
                 let version: i64 =
                     connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-                assert_eq!(version, 5);
-                for table in ["wifi_handshakes", "wordlists", "crack_runs"] {
+                assert_eq!(version, SCHEMA_VERSION);
+                for table in ["wifi_handshakes", "wordlists", "crack_runs", "arsenal_runs"] {
                     let count: i64 = connection.query_row(
                         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
                         [table],
@@ -3605,6 +3758,69 @@ mod tests {
                 Ok(())
             })
             .expect("schema v5 tables");
+    }
+
+    #[test]
+    fn schema_v5_database_migrates_to_v6_without_losing_wifi_rows() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        let store = Store::open(&path).expect("create schema");
+        drop(store);
+        {
+            let connection = Connection::open(&path).expect("open v5");
+            connection
+                .execute_batch(
+                    "DROP TABLE arsenal_runs;
+                     INSERT INTO wifi_handshakes (id, project_id, name, bssid, ssid, channel, kind,
+                        hash_type, source, path, sha256, size_bytes, status, verify_detail, cracked,
+                        passphrase, crack_status, crack_tool, crack_message, created_at, updated_at, cracked_at)
+                     VALUES ('hs-v5', 'scratch', 'Lab handshake', '02:00:00:00:00:01', 'Lab', 6, 'pcap',
+                        'wpa-handshake', 'import', '/tmp/hs-v5.cap', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                        512, 'verified', '1 handshake', 0, NULL, 'idle', NULL, NULL, 100, 100, NULL);
+                     INSERT INTO wordlists (id, name, path, source, sha256, size_bytes, line_count, created_at)
+                     VALUES ('wl-v5', 'Lab list', '/tmp/wl-v5.txt', 'import', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 32, 3, 100);
+                     PRAGMA user_version = 5;",
+                )
+                .expect("seed v5 wifi rows");
+        }
+        let store = Store::open(&path).expect("migrate v5 to v6");
+        let handshakes = store.list_handshakes(Some("scratch")).expect("handshakes");
+        assert_eq!(handshakes.len(), 1);
+        assert_eq!(handshakes[0].id, "hs-v5");
+        let wordlists = store.list_wordlists().expect("wordlists");
+        assert_eq!(wordlists.len(), 1);
+        assert_eq!(wordlists[0].id, "wl-v5");
+        let run = ArsenalRunRecord {
+            id: "arsenal-v6".to_string(),
+            project_id: "scratch".to_string(),
+            template_id: "tcp-port-check".to_string(),
+            name: "TCP port check".to_string(),
+            mode: SafetyMode::Safe,
+            tool: "nmap".to_string(),
+            args: vec![
+                "-sT".to_string(),
+                "-p".to_string(),
+                "80".to_string(),
+                "127.0.0.1".to_string(),
+            ],
+            job_id: "job-v6".to_string(),
+            started_at: 100,
+        };
+        store
+            .insert_arsenal_run(&run)
+            .expect("insert run after migration");
+        assert_eq!(
+            store.list_arsenal_runs(Some("scratch"), 20).expect("runs"),
+            vec![run]
+        );
+        store
+            .with_connection(|connection| {
+                let version: i64 =
+                    connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+                assert_eq!(version, SCHEMA_VERSION);
+                Ok(())
+            })
+            .expect("version");
     }
 
     fn sample_handshake(project_id: &str) -> HandshakeRecord {

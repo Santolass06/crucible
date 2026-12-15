@@ -7,14 +7,26 @@ import { PageHeader } from "../components/PageHeader";
 import { Section } from "../components/Section";
 import {
   MAX_QUERY_LENGTH,
+  formatArsenalCommand,
   formatCve,
   formatImportedAt,
   isImported,
+  riskLabel,
   shortPath,
   validateQuery,
+  validateTemplateInputs,
+  visibleTemplates,
 } from "../features/arsenal/model";
-import type { ArsenalEntry, ExploitSearchHit } from "../platform/api";
+import type { ArsenalTemplatesController } from "../features/arsenal/useArsenalTemplates";
+import type { SafetyMode } from "../features/safety/model";
+import type {
+  ArsenalEntry,
+  ArsenalPlan,
+  ArsenalTemplate,
+  ExploitSearchHit,
+} from "../platform/api";
 import "./arsenal.css";
+import "./tools.css";
 
 type ArsenalPageProps = {
   results: ExploitSearchHit[];
@@ -22,6 +34,9 @@ type ArsenalPageProps = {
   searching: boolean;
   error: string;
   notice: string;
+  safetyMode: SafetyMode;
+  projectId: string;
+  templates: ArsenalTemplatesController;
   onSearch: (query: string) => void;
   onImport: (hit: ExploitSearchHit) => void;
   onBack: () => void;
@@ -33,16 +48,174 @@ function importedIso(importedAt: number): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+const VARIABLE_PLACEHOLDERS: Record<string, string> = {
+  IP: "192.168.1.10",
+  PORT: "443",
+  MAC: "aa:bb:cc:dd:ee:ff",
+  GW: "192.168.1.1",
+  MASK: "24",
+  USER: "admin",
+};
+
+function TemplateRunnerCard({
+  template,
+  controller,
+  projectId,
+}: {
+  template: ArsenalTemplate;
+  controller: ArsenalTemplatesController;
+  projectId: string;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(template.variables.map((variable) => [variable, ""])),
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [plan, setPlan] = useState<ArsenalPlan | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+
+  function resetPlan() {
+    setPlan(null);
+    setConfirmed(false);
+  }
+
+  function updateValue(variable: string, value: string) {
+    setValues((current) => ({ ...current, [variable]: value }));
+    setErrors((current) => {
+      if (!current[variable]) return current;
+      const next = { ...current };
+      delete next[variable];
+      return next;
+    });
+    resetPlan();
+  }
+
+  async function handlePreview() {
+    resetPlan();
+    const nextErrors = validateTemplateInputs(template, values);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+    const result = await controller.plan(template.id, values);
+    if (result) setPlan(result);
+  }
+
+  async function handleRun() {
+    if (!plan || !confirmed) return;
+    const result = await controller.run(template.id, values, true, projectId);
+    if (result) setConfirmed(false);
+  }
+
+  return (
+    <article className="tool-card" aria-label={`${template.name} template`}>
+      <header className="tool-card-head">
+        <div>
+          <h3>{template.name}</h3>
+          <p>{template.description}</p>
+        </div>
+        <div className="tool-badge-row">
+          <Badge tone={template.mode === "safe" ? "safe" : template.mode === "intrusive" ? "lab" : "danger"}>
+            {template.mode}
+          </Badge>
+          <Badge tone="neutral">{riskLabel(template.risk)}</Badge>
+          <Badge tone="info" icon="terminal">
+            {template.command}
+          </Badge>
+        </div>
+      </header>
+      <p className="muted-note">
+        {template.id} · {template.timeoutMs} ms timeout · references:{" "}
+        {template.references.join(", ")}
+      </p>
+      {template.warning ? <p className="tool-warning">{template.warning}</p> : null}
+      <div className="tool-variable-grid">
+        {template.variables.map((variable) => (
+          <div className="field" key={variable}>
+            <label htmlFor={`${template.id}-${variable}`}>{`{${variable}}`}</label>
+            <input
+              id={`${template.id}-${variable}`}
+              className="input mono"
+              value={values[variable] ?? ""}
+              onChange={(event) => updateValue(variable, event.target.value)}
+              placeholder={VARIABLE_PLACEHOLDERS[variable] ?? ""}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              aria-invalid={errors[variable] ? true : undefined}
+              aria-describedby={errors[variable] ? `${template.id}-${variable}-error` : undefined}
+            />
+            {errors[variable] ? (
+              <p className="form-error" id={`${template.id}-${variable}-error`} role="alert">
+                {errors[variable]}
+              </p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      <p className="muted-note">
+        Arguments are substituted as a single argv element, never through a shell. The template is
+        validated against the global Safety Mode again when it starts.
+      </p>
+      <div className="tool-actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            void handlePreview();
+          }}
+          disabled={controller.loading}
+        >
+          <Icon name="search" size={14} />
+          Preview plan
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            void handleRun();
+          }}
+          disabled={!plan || !confirmed || controller.busy}
+        >
+          <Icon name="terminal" size={14} />
+          {controller.busy ? "Starting…" : "Confirm and run"}
+        </button>
+      </div>
+      {plan ? (
+        <div className="tool-plan" role="status">
+          <div className="tool-plan-head">
+            <Badge tone="safe" icon="check">
+              Plan resolved
+            </Badge>
+            <span className="muted-note">No command has run yet.</span>
+          </div>
+          <code className="mono tool-command">{formatArsenalCommand(plan)}</code>
+          {plan.warning ? <p className="tool-warning">{plan.warning}</p> : null}
+          <label className="tool-check">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              onChange={(event) => setConfirmed(event.target.checked)}
+            />
+            <span>I reviewed the resolved command and target.</span>
+          </label>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
 export function ArsenalPage({
   results,
   entries,
   searching,
   error,
   notice,
+  safetyMode,
+  projectId,
+  templates,
   onSearch,
   onImport,
   onBack,
 }: ArsenalPageProps) {
+  const allowedTemplates = visibleTemplates(templates.templates, safetyMode);
   const [query, setQuery] = useState("");
   const [formError, setFormError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
@@ -97,6 +270,83 @@ export function ArsenalPage({
           <span>{notice}</span>
         </div>
       ) : null}
+
+      {templates.error ? <ErrorBanner title="Arsenal templates failed" message={templates.error} /> : null}
+      {templates.notice ? (
+        <div className="notice" role="status">
+          <Icon name="info" size={14} />
+          <span>{templates.notice}</span>
+        </div>
+      ) : null}
+
+      <Section
+        title="Curated templates"
+        description="Mode-filtered command templates with typed variables. Preview resolves the argv first; running requires confirmation and re-checks the global Safety Mode."
+        actions={
+          <Badge tone="accent" icon="terminal">
+            {allowedTemplates.length} available in {safetyMode}
+          </Badge>
+        }
+      >
+        {allowedTemplates.length > 0 ? (
+          <div className="tool-card-list">
+            {allowedTemplates.map((template) => (
+              <TemplateRunnerCard
+                key={template.id}
+                template={template}
+                controller={templates}
+                projectId={projectId}
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon="terminal"
+            title={templates.loading ? "Loading templates…" : "No templates in this Safety Mode"}
+            description="Templates whose required Safety Mode is above the current mode are hidden, not shown with a lock."
+          />
+        )}
+        {templates.runs.length > 0 ? (
+          <div className="table-wrap arsenal-table-wrap">
+            <table className="data-table arsenal-table" aria-label="Arsenal run history">
+              <thead>
+                <tr>
+                  <th scope="col">Template</th>
+                  <th scope="col">Mode</th>
+                  <th scope="col">Arguments</th>
+                  <th scope="col">Job</th>
+                  <th scope="col">Started</th>
+                </tr>
+              </thead>
+              <tbody>
+                {templates.runs.map((run) => (
+                  <tr key={run.id}>
+                    <td data-label="Template">{run.name}</td>
+                    <td data-label="Mode">
+                      <Badge tone={run.mode === "safe" ? "safe" : run.mode === "intrusive" ? "lab" : "danger"}>
+                        {run.mode}
+                      </Badge>
+                    </td>
+                    <td data-label="Arguments" className="cell-wrap">
+                      <code className="mono">
+                        {run.tool} {run.args.join(" ")}
+                      </code>
+                    </td>
+                    <td data-label="Job" className="mono">
+                      {run.jobId}
+                    </td>
+                    <td data-label="Started">
+                      <time className="mono" dateTime={importedIso(run.startedAt)}>
+                        {formatImportedAt(run.startedAt)}
+                      </time>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </Section>
 
       <Section
         title="SearchSploit"
@@ -321,8 +571,8 @@ export function ArsenalPage({
         )}
 
         <p className="muted-note section-note">
-          Import only entries you have reviewed for an authorized target. Templates and execution
-          are a later milestone.
+          Import only entries you have reviewed for an authorized target. Imported SearchSploit
+          entries remain metadata; curated command templates run only through the gated section above.
         </p>
       </Section>
     </div>

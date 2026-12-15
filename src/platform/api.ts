@@ -524,6 +524,336 @@ export async function arsenalImport(hit: ExploitSearchHit): Promise<ArsenalEntry
   return invoke<ArsenalEntry>("arsenal_import", { hit });
 }
 
+export type ArsenalTemplate = {
+  schema: string;
+  id: string;
+  name: string;
+  description: string;
+  mode: SafetyMode;
+  command: string;
+  args: string[];
+  variables: string[];
+  requires: string[];
+  risk: string;
+  timeoutMs: number;
+  warning: string | null;
+  references: string[];
+};
+
+export type ArsenalPlan = {
+  templateId: string;
+  name: string;
+  description: string;
+  mode: SafetyMode;
+  risk: string;
+  tool: string;
+  args: string[];
+  timeoutMs: number;
+  warning: string | null;
+  references: string[];
+};
+
+export type ArsenalRunRecord = {
+  id: string;
+  projectId: string;
+  templateId: string;
+  name: string;
+  mode: SafetyMode;
+  tool: string;
+  args: string[];
+  jobId: string;
+  startedAt: number;
+};
+
+const DEMO_ARSENAL_TEMPLATES: ArsenalTemplate[] = [
+  {
+    schema: "crucible.arsenal/v1",
+    id: "tcp-port-check",
+    name: "TCP port check",
+    description: "Read-only TCP connect check against one port on the target.",
+    mode: "safe",
+    command: "nmap",
+    args: ["-sT", "-Pn", "-n", "-p", "{PORT}", "{IP}"],
+    variables: ["IP", "PORT"],
+    requires: ["nmap"],
+    risk: "read-only",
+    timeoutMs: 60000,
+    warning: null,
+    references: ["https://nmap.org/book/man-briefoptions.html"],
+  },
+];
+
+function demoResolveArsenal(templateId: string, values: Record<string, string>): ArsenalPlan {
+  const template = DEMO_ARSENAL_TEMPLATES.find((candidate) => candidate.id === templateId);
+  if (!template) throw new Error(`unknown Arsenal template: ${templateId}`);
+  if (Object.keys(values).sort().join(",") !== [...template.variables].sort().join(",")) {
+    throw new Error("Arsenal template values must supply exactly the declared variables");
+  }
+  const args = template.args.map((argument) =>
+    argument.replace(/\{([A-Z_]+)\}/g, (match, name: string) => values[name] ?? match),
+  );
+  return {
+    templateId: template.id,
+    name: template.name,
+    description: template.description,
+    mode: template.mode,
+    risk: template.risk,
+    tool: template.command,
+    args,
+    timeoutMs: template.timeoutMs,
+    warning: template.warning,
+    references: [...template.references],
+  };
+}
+
+export async function arsenalTemplates(): Promise<ArsenalTemplate[]> {
+  if (!isTauri()) return DEMO_ARSENAL_TEMPLATES.map((template) => ({ ...template, args: [...template.args] }));
+  return invoke<ArsenalTemplate[]>("arsenal_templates");
+}
+
+export async function arsenalPlan(
+  templateId: string,
+  values: Record<string, string>,
+): Promise<ArsenalPlan> {
+  if (!isTauri()) return demoResolveArsenal(templateId, values);
+  return invoke<ArsenalPlan>("arsenal_plan", { templateId, values });
+}
+
+export async function arsenalRun(
+  templateId: string,
+  values: Record<string, string>,
+  confirmed: boolean,
+  projectId?: string,
+): Promise<ArsenalRunRecord> {
+  if (!isTauri()) {
+    if (!confirmed) throw new Error("review and confirm the resolved Arsenal command before running");
+    const plan = demoResolveArsenal(templateId, values);
+    const now = Date.now();
+    const jobId = `demo-job-${demoState.jobs.length + 1}`;
+    demoState.jobs.unshift({
+      id: jobId,
+      projectId: projectId ?? demoState.settings.active_project_id ?? "scratch",
+      tool: plan.tool,
+      args: [...plan.args],
+      cwd: null,
+      status: "exited",
+      exitCode: 0,
+      startedAt: now,
+      finishedAt: now,
+      outputPath: null,
+    });
+    return {
+      id: `arsenal-demo-${now}`,
+      projectId: projectId ?? "scratch",
+      templateId,
+      name: plan.name,
+      mode: plan.mode,
+      tool: plan.tool,
+      args: plan.args,
+      jobId,
+      startedAt: now,
+    };
+  }
+  return invoke<ArsenalRunRecord>("arsenal_run", { templateId, values, confirmed, projectId });
+}
+
+export async function arsenalRuns(projectId?: string, limit = 20): Promise<ArsenalRunRecord[]> {
+  if (!isTauri()) return [];
+  return invoke<ArsenalRunRecord[]>("arsenal_runs", { projectId, limit });
+}
+
+export type HydraService = {
+  id: string;
+  label: string;
+  defaultPort: number;
+};
+
+export type HydraRequest = {
+  target: string;
+  service: string;
+  port?: number | null;
+  username?: string | null;
+  userlistId?: string | null;
+  password?: string | null;
+  wordlistId?: string | null;
+  tasks?: number | null;
+  timeoutMs?: number | null;
+};
+
+export type HydraPlan = {
+  target: string;
+  service: string;
+  port: number;
+  tasks: number;
+  timeoutMs: number;
+  args: string[];
+};
+
+export type HydraFinding = {
+  port: number;
+  service: string;
+  host: string;
+  login: string;
+  password: string;
+};
+
+const DEMO_HYDRA_SERVICES: HydraService[] = [
+  { id: "ssh", label: "SSH", defaultPort: 22 },
+  { id: "ftp", label: "FTP", defaultPort: 21 },
+  { id: "rdp", label: "RDP", defaultPort: 3389 },
+  { id: "smb", label: "SMB", defaultPort: 445 },
+  { id: "mysql", label: "MySQL", defaultPort: 3306 },
+  { id: "postgres", label: "PostgreSQL", defaultPort: 5432 },
+  { id: "telnet", label: "Telnet", defaultPort: 23 },
+  { id: "smtp", label: "SMTP", defaultPort: 25 },
+  { id: "pop3", label: "POP3", defaultPort: 110 },
+  { id: "imap", label: "IMAP", defaultPort: 143 },
+  { id: "vnc", label: "VNC", defaultPort: 5900 },
+  { id: "http-get", label: "HTTP GET", defaultPort: 80 },
+  { id: "https-get", label: "HTTPS GET", defaultPort: 443 },
+];
+
+export async function hydraServices(): Promise<HydraService[]> {
+  if (!isTauri()) return DEMO_HYDRA_SERVICES.map((service) => ({ ...service }));
+  return invoke<HydraService[]>("hydra_services");
+}
+
+export async function hydraPlan(request: HydraRequest): Promise<HydraPlan> {
+  if (!isTauri()) {
+    const service = DEMO_HYDRA_SERVICES.find((candidate) => candidate.id === request.service);
+    if (!service) throw new Error(`unknown Hydra service: ${request.service}`);
+    if (!request.target || /\s/.test(request.target) || request.target.startsWith("-")) {
+      throw new Error("target must be one host or IP address without spaces");
+    }
+    if ((request.username ? 1 : 0) + (request.userlistId ? 1 : 0) !== 1) {
+      throw new Error("provide exactly one username or username list");
+    }
+    if ((request.password ? 1 : 0) + (request.wordlistId ? 1 : 0) !== 1) {
+      throw new Error("provide exactly one password or password list");
+    }
+    const port = request.port ?? service.defaultPort;
+    const tasks = request.tasks ?? 4;
+    const loginArgs = request.username ? ["-l", request.username] : ["-L", `/tmp/wordlists/${request.userlistId}`];
+    const passwordArgs = request.password ? ["-p", request.password] : ["-P", `/tmp/wordlists/${request.wordlistId}`];
+    return {
+      target: request.target,
+      service: service.id,
+      port,
+      tasks,
+      timeoutMs: request.timeoutMs ?? 300000,
+      args: ["-t", String(tasks), "-f", "-I", ...loginArgs, ...passwordArgs, `${service.id}://${request.target}:${port}`],
+    };
+  }
+  return invoke<HydraPlan>("hydra_plan", { request });
+}
+
+export async function hydraParseOutput(text: string): Promise<HydraFinding[]> {
+  if (!isTauri()) {
+    return [{
+      port: 22,
+      service: "ssh",
+      host: "127.0.0.1",
+      login: "demo",
+      password: "demo",
+    }].filter(() => text.trim().length > 0);
+  }
+  return invoke<HydraFinding[]>("hydra_parse_output", { text });
+}
+
+export type CameradarPlan = {
+  target: string;
+  args: string[];
+  timeoutMs: number;
+};
+
+export type CameraCredential = {
+  camera: string | null;
+  username: string;
+  password: string;
+};
+
+export type CameradarReport = {
+  target: string;
+  cameras: string[];
+  credentials: CameraCredential[];
+};
+
+export type CameradarExportView = {
+  format: string;
+  redacted: boolean;
+  path: string;
+  content: string;
+  sha256: string;
+};
+
+export async function cameradarPlan(target: string): Promise<CameradarPlan> {
+  if (!isTauri()) {
+    if (!target || /\s/.test(target) || target.includes("/")) {
+      throw new Error("target must be a valid IPv4 address or hostname");
+    }
+    return { target, args: ["--targets", target, "--ui", "plain"], timeoutMs: 600000 };
+  }
+  return invoke<CameradarPlan>("cameradar_plan", { target });
+}
+
+export async function cameradarParseOutput(target: string, text: string): Promise<CameradarReport> {
+  if (!isTauri()) {
+    const cameras = Array.from(new Set(text.match(/rtsp:\/\/[^\s"')]+/g) ?? []));
+    return { target, cameras, credentials: [] };
+  }
+  return invoke<CameradarReport>("cameradar_parse_output", { target, text });
+}
+
+export async function cameradarExport(
+  report: CameradarReport,
+  format: "markdown" | "json",
+  redacted: boolean,
+): Promise<CameradarExportView> {
+  if (!isTauri()) {
+    const content = JSON.stringify({ ...report, redacted });
+    return {
+      format,
+      redacted,
+      path: `/tmp/crucible-demo-cameradar-${Date.now()}.${format === "json" ? "json" : "md"}`,
+      content,
+      sha256: "0".repeat(64),
+    };
+  }
+  return invoke<CameradarExportView>("cameradar_export", { report, format, redacted });
+}
+
+export type ProjectReportView = {
+  projectId: string;
+  format: string;
+  redacted: boolean;
+  path: string;
+  content: string;
+  sha256: string;
+  evidenceCount: number;
+  generatedAt: number;
+};
+
+export async function reportBuild(
+  projectId: string,
+  format: "markdown" | "json",
+  redacted: boolean,
+): Promise<ProjectReportView> {
+  if (!isTauri()) {
+    const now = Date.now();
+    return {
+      projectId,
+      format,
+      redacted,
+      path: `/tmp/crucible-demo-report-${now}.${format === "json" ? "json" : "md"}`,
+      content: `# Project evidence report\n\nRedacted: ${redacted}\n`,
+      sha256: "0".repeat(64),
+      evidenceCount: 0,
+      generatedAt: now,
+    };
+  }
+  return invoke<ProjectReportView>("report_build", { projectId, format, redacted });
+}
+
 export type CveSeverity = "critical" | "high" | "medium" | "low" | "info";
 export type CveModule = "lan" | "smb" | "rdp" | "wifi" | "ble" | "camera" | "web" | "msf";
 export type CveDeviceClass =

@@ -199,9 +199,9 @@ impl JobStream {
 }
 
 #[derive(Clone)]
-struct JobControl {
-    pgid: u32,
-    finished: watch::Sender<bool>,
+pub(crate) struct JobControl {
+    pub(crate) pgid: u32,
+    pub(crate) finished: watch::Sender<bool>,
 }
 
 pub struct JobRunner {
@@ -225,11 +225,11 @@ impl JobRunner {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn control(&self, job_id: &str) -> Option<JobControl> {
+    pub(crate) fn control(&self, job_id: &str) -> Option<JobControl> {
         self.jobs().get(job_id).cloned()
     }
 
-    fn spawn(
+    pub(crate) fn spawn(
         &self,
         job_id: &str,
         binary: &Path,
@@ -410,7 +410,7 @@ async fn wait_finished(finished: &mut watch::Receiver<bool>) -> bool {
     )
 }
 
-async fn cancel_control(control: &JobControl) -> Result<(), AppError> {
+pub(crate) async fn cancel_control(control: &JobControl) -> Result<(), AppError> {
     let mut finished = control.finished.subscribe();
     if *finished.borrow() {
         return Ok(());
@@ -429,20 +429,20 @@ async fn cancel_control(control: &JobControl) -> Result<(), AppError> {
     }
 }
 
-#[tauri::command]
-pub async fn run_job(
-    app: AppHandle,
-    runner: State<'_, JobRunner>,
-    store: State<'_, Store>,
+pub(crate) async fn start_job(
+    app: &AppHandle,
+    runner: &JobRunner,
+    store: &Store,
     spec: JobSpec,
     project_id: Option<String>,
 ) -> Result<String, AppError> {
     spec.validate()?;
-    if spec.tool == "nmap" {
-        crate::nmap::validate_job_args(&spec.args)?;
-    }
-    if spec.tool == "nuclei" {
-        crate::nuclei::validate_job_args(&spec.args)?;
+    match spec.tool.as_str() {
+        "nmap" => crate::nmap::validate_job_args(&spec.args)?,
+        "nuclei" => crate::nuclei::validate_job_args(&spec.args)?,
+        "hydra" => crate::hydra::validate_job_args(&spec.args)?,
+        "cameradar" => crate::cameradar::validate_job_args(&spec.args)?,
+        _ => {}
     }
     let binary = tools::resolve_binary(&spec.tool)?;
     let project_id = project_id.unwrap_or_else(|| "scratch".to_string());
@@ -456,21 +456,31 @@ pub async fn run_job(
         spec.cwd.as_ref().map(|path| path.display().to_string()),
     );
     store.insert_job(&record)?;
-    let log_sink: Arc<dyn JobEventSink> =
-        match JobLogSink::new(store.inner().clone(), record.clone()) {
-            Ok(sink) => Arc::new(sink),
-            Err(error) => {
-                let _ = store.finish_job(&record.id, JobStatus::Failed, None);
-                return Err(error);
-            }
-        };
-    let tauri_sink: Arc<dyn JobEventSink> = Arc::new(TauriJobEventSink::new(app));
+    let log_sink: Arc<dyn JobEventSink> = match JobLogSink::new(store.clone(), record.clone()) {
+        Ok(sink) => Arc::new(sink),
+        Err(error) => {
+            let _ = store.finish_job(&record.id, JobStatus::Failed, None);
+            return Err(error);
+        }
+    };
+    let tauri_sink: Arc<dyn JobEventSink> = Arc::new(TauriJobEventSink::new(app.clone()));
     let sink: Arc<dyn JobEventSink> = Arc::new(CompositeSink::new(vec![log_sink, tauri_sink]));
     if let Err(error) = runner.spawn(&record.id, &binary, &spec, sink) {
         let _ = store.finish_job(&record.id, JobStatus::Failed, None);
         return Err(error);
     }
     Ok(record.id)
+}
+
+#[tauri::command]
+pub async fn run_job(
+    app: AppHandle,
+    runner: State<'_, JobRunner>,
+    store: State<'_, Store>,
+    spec: JobSpec,
+    project_id: Option<String>,
+) -> Result<String, AppError> {
+    start_job(&app, runner.inner(), store.inner(), spec, project_id).await
 }
 
 #[tauri::command]
