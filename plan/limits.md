@@ -1347,3 +1347,317 @@ The Home Audit timing comes from the persisted events of the synthetic
 `10.60.0.0/24` runs in `/tmp/s6-proof` described in `plan/sprint-06.md`; its
 fixtures are in `scripts/audit_fixture.py`. WiFi timings and behavior come from
 `docs/proof/sprint-07-wifi.md`.
+
+## Proof run: product, Doctor and tests, after Sprint 08 (M4A Arsenal, Hydra, Cameradar, reports)
+
+Date: 2026-12-15. Code at `46b18df` (Sprint 08 feature code `d532793`,
+CI record `46b18df`); this proof document follows that code. The measurements
+were taken on the working tree with the same source, after the Sprint 08 gate
+and CI were green. This section supersedes the post-Sprint-07 numbers above.
+
+Environment: the same Arch/Omarchy reference host. Startup is the release
+binary (9,741,160 bytes, `npx tauri build --no-bundle`, no warnings, 95,412 ms)
+in a headless Sway output at 1920x1080 with software rendering. Window mapping
+is polled with `swaymsg`, the first painted frame with `grim` and `identify`.
+Benchmarks are warm release-mode tests; ranges are three runs unless stated.
+
+Startup used two data sets. The migration set copied the Sprint 06 schema-v4
+`/tmp/s6-proof` database into `/tmp/crucible-ui-v4`; its first run migrated it
+to schema v6 and the next two runs were warm. The second set used the existing
+`/tmp/crucible-ui` schema-v5 database, whose first run had already migrated to
+v6; all three runs were warm. The Home Audit scan timing is unchanged from
+Sprint 06 and comes from the persisted events of the synthetic
+`10.60.0.0/24` runs in `/tmp/s6-proof`; the audit code did not change in
+Sprint 08. WiFi injection and capture values are unchanged from the Sprint 07
+real MT7612U proof in `docs/proof/sprint-07-wifi.md`.
+
+### Product
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| first window mapped | 128-231 ms | 1.28-2.31 ms | WebKit/GTK window creation; migration set includes v4 to v6 |
+| first painted frame | 1141-1291 ms | 11.41-12.91 ms | WebKit layout, paint and compositing |
+| terminal open + close | 0.867-1.026 ms | 8.67-10.26 us | fork/exec + PTY allocation |
+| `list_jobs` (10k jobs, 50 rows) | 0.137-0.156 ms | 1.37-1.56 us | one indexed SQLite query + mutex |
+| FTS search (10k documents) | 2.858-3.171 ms | 28.58-31.71 us | FTS tokenizer + query + mutex |
+| job log tail (8 MB, 100 lines) | 0.069-0.097 ms | 0.69-0.97 us | 64 KiB window open/seek/read/close |
+| same 8 MB, full read | 3.357-4.924 ms | 33.57-49.24 us | linear read of the whole file |
+| Home Audit scan stage (synthetic /24) | 2.028-2.553 s | 20.28-25.53 ms | three concurrent 1.5 s discovery windows + probes |
+| `crucible-helper self-check` via `sudo -n` | 13-19 ms | 0.13-0.19 ms | `sudo` + helper process spawn |
+| WiFi injection probe on MT7612U (unchanged) | 9.055 s | 90.55 ms | bounded 30-try probe runtime |
+| WiFi capture (unchanged) | 10 s requested | 100 ms | deliberate bounded observation window |
+
+The window target is below the cost of creating and painting a WebKit window
+before the first Crucible frame. The paint target is roughly one hundredth of
+the measured frame. The terminal target is 9-10 us, below one `/usr/bin/true`
+spawn (1 ms); the DB list target (1.37-1.56 us) is below one sysfs
+open/read/close (1.606-2.317 us); the FTS target (28.6-31.7 us) is below a
+simple indexed SQLite list query (137-156 us); the log-tail target is below one
+open/seek/read/close sequence.
+
+At 8 MB the fixed-window tail is 49-57x faster than reading the whole file
+across paired runs (35-71x using run extremes), and the ratio grows with file
+size, but that is an implementation comparison, not 100x faster than the
+current tail itself. It no longer reaches 100x at this size in this run.
+
+The Home Audit scan contains three concurrent 1500 ms discovery windows
+(mDNS, SSDP and ONVIF), already 59-74 times the 100x target before Nmap, HTTP,
+TLS, RTSP or ONVIF probes. The helper self-check target of 0.13-0.19 ms is
+below a single `/usr/bin/true` spawn and far below `sudo -n true` (11-16 ms) and
+the helper self-check itself (13-19 ms). The real injection probe and a
+requested 10 s capture have their own deliberate runtime; their 100x targets
+are below tool startup and the observation window semantics.
+
+### Doctor
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| `doctor.build_report` cold | 23.422-26.444 ms | 234-264 us | version probes for 6 installed tools (14 registry entries) + adapter/sysfs collection |
+| `doctor.build_report` warm | 1.917-2.376 ms | 19.2-23.8 us | adapter/sysfs collection + version cache |
+| `tools.detect_all` cold | 11.665-19.216 ms | 117-192 us | process spawn per installed tool |
+| `tools.detect_all` warm | 0.082-0.126 ms | 0.82-1.26 us | in-memory cache lookup |
+| `adapters.collect` | 1.382-2.186 ms | 13.8-21.9 us | directory + sysfs reads |
+| `settings.get` median | 0.0001 ms | 1 ns | function call + mutex |
+| one `/usr/bin/true` spawn | 1 ms | 10 us | kernel fork/exec |
+| one `nmap --version` | 3-4 ms | 30-40 us | external binary startup |
+| one sysfs open/read/close | 1.606-2.317 us | 0.016-0.023 us | kernel + filesystem |
+| one `ip -4` query | 2 ms | 20 us | external binary startup |
+| one `sudo -n true` | 11-16 ms | 0.11-0.16 ms | sudo/polkit path + process spawn |
+| `crucible-helper self-check` via `sudo -n` | 13-19 ms | 0.13-0.19 ms | sudo + helper process spawn |
+
+Cold Doctor cannot reach 234-264 us because one `/usr/bin/true` costs 1 ms
+(3.8-4.3 times the whole target), one `nmap --version` costs 3-4 ms and the
+installed-tool probes themselves run in that cold path. Cold tool detection
+cannot either, for the same spawn floor. Warm Doctor cannot reach 19-24 us
+because `adapters.collect` alone costs 1.382-2.186 ms and the warm cache only
+removes the version probes, not adapter/sysfs collection. `settings.get` is
+already a lock and clone; a 1 ns path is below the cost of the mutex and
+function call. Audit scope also starts trusted `ip` processes; one query is
+2 ms, already above the Home Audit scan target before any network probe.
+
+Removing the external probes, adapter evidence or root helper boundary would
+make the Doctor faster and useless. The fixed floor is the evidence itself.
+
+### Tests
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| full `scripts/test.sh` gate (warm) | 6783-7190 ms | 67.83-71.90 ms | guards + lint + build + compile + Lean models |
+| release build (`npx tauri build --no-bundle`) | 95412 ms | 954 ms | rustc/link + WebKit release build |
+| `guards.py` alone | 463-474 ms | 4.63-4.74 ms | Python startup + file scan + pack validation + Arsenal guard |
+| `npm run lint` | 1103-1107 ms | 11.03-11.07 ms | Node startup + ESLint |
+| `npm run build` | 2858-2880 ms | 28.58-28.80 ms | Node startup + Vite/TypeScript |
+| Rust test run | 3137-3184 ms | 31.37-31.84 ms | cargo + 302 Rust tests + Lean differentials |
+| `scripts/models.sh` | 1399-1465 ms | 13.99-14.65 ms | Lean typecheck of both models |
+| `cargo fmt --check` | 262-267 ms | 2.62-2.67 ms | rustfmt process |
+| `cargo clippy -D warnings` | 135-157 ms | 1.35-1.57 ms | cargo + rustc |
+| one `python3 -c pass` | 16-26 ms | 0.16-0.26 ms | Python startup |
+| one `node -e 0` | 29-37 ms | 0.29-0.37 ms | Node startup |
+| one `cargo --version` | 7-8 ms | 0.07-0.08 ms | cargo startup |
+
+The gate now runs **470 tests** (302 Rust + 168 frontend; 5 Rust tests are
+ignored manual benchmarks or environment-specific checks). At the 100x target
+of 67.83-71.90 ms, each test would have 144-153 us including guard, lint,
+build, compilation and both Lean models. `cargo fmt --check` alone takes
+262-267 ms, 3.6-3.9 times the entire gate target; `clippy` alone takes
+135-157 ms; `guards.py` takes 463-474 ms; `scripts/models.sh` takes
+1.40-1.47 s; `npm run lint` takes 1.103-1.107 s; `npm run build` takes
+2.858-2.880 s; the Rust test run takes 3.137-3.184 s. Even making every test
+free would leave the gate above its 100x target. The release build target of
+954 ms is about one hundredth of the measured 95.4 s rustc/link/WebKit build.
+
+### Why 100x faster is impossible, formally
+
+Amdahl's law: if a fraction of a workload has a fixed cost `F`, the optimized
+time cannot be below `F`. If the current time is `T`, 100x faster requires
+`T/100 >= F`, or `F <= T/100`. In the tables above the fixed floor is already
+above `T/100` on the dominant paths of all three layers:
+
+- **Product:** WebKit window creation and paint (1.28-2.31 ms / 11.4-12.9 ms
+  targets vs 128-231 ms / 1141-1291 ms actual), fork/exec + PTY (8.7-10.3 us
+  target vs 0.87-1.03 ms), the SQLite/FTS prepare/step and mutexes
+  (1.37-1.56 us and 28.6-31.7 us targets vs 0.137-0.156 ms and
+  2.858-3.171 ms), the log-tail syscall (0.69-0.97 us target), the Home
+  Audit's three 1.5 s discovery windows (20-26 ms target), the WiFi helper
+  process boundary (0.13-0.19 ms target vs 13-19 ms), the real injection probe
+  (9.055 s vs 90.55 ms target) and the 10 s capture window (vs 100 ms target).
+- **Doctor:** external `--version` processes for installed tools, adapter
+  sysfs reads (1.382-2.186 ms), the mutex/function-call floor of settings,
+  trusted `ip` queries for audit scope, and sudo + helper startup.
+- **Tests:** rustfmt, clippy, Python startup, Node startup, cargo, the compiler,
+  release linking and two Lean model typechecks. These run once per gate
+  regardless of test count.
+
+Only paths whose fixed floor is negligible can beat 100x. The only such
+observed comparison remains the fixed-window log tail relative to a full-file
+read (49-57x across paired runs at 8 MB, growing with file size), which is an
+alternative implementation, not 100x faster than the current tail. The
+release build target is 954 ms while the actual toolchain/link step is 95.4 s,
+and the gate target is smaller than `cargo fmt --check` alone. A micro
+operation could be rewritten in theory, but the product, Doctor and gate are
+dominated by floors outside the rewritten code.
+
+### Why "100x safer" is not a statement
+
+Security is a partial order over threats and properties, not a ratio scale. The
+trusted computing base now includes Linux, 250 normal Rust packages (412
+packages in `Cargo.lock` including build and dev dependencies), 144 dynamic
+system libraries for the app (5 for the helper) including WebKitGTK,
+JavaScriptCoreGTK, GTK, GLib, libsoup, libc, Wayland/X11, SQLite, Rust std, the
+root-owned `crucible-helper` binary, Linux network namespaces,
+cfg80211/mac80211 and the MT7612U driver/firmware, NetworkManager,
+sudo/pkexec, and external tools including Nmap, `ip`, `iw`, `rfkill`, `nmcli`,
+`ethtool`, `openssl`, `airodump-ng`, `aireplay-ng` and `aircrack-ng`; Hydra and
+Cameradar are registered optional tools and are absent on the reference host.
+None is verified by this repository. The app's own code is now about 30.6k
+Rust lines and 17.7k frontend lines inside that base (the Sprint 08 modules and pages
+measured 2.5k Rust lines and 2.4k frontend lines, including the updated Arsenal
+page and its CSS). Sprint 08 adds build-embedded
+Arsenal template content, a gated command runner, exact Hydra and Cameradar
+argv validation, RTSP userinfo stripping, and a report builder that reads job
+logs, CVE runs, audits, handshakes and Arsenal runs and writes private 0600
+files. Hydra and Cameradar add external tool surface when installed; the
+report path adds a file-reading/writing data boundary. That is not a monotone
+safety improvement.
+
+A 100x risk reduction would require a complete threat model and a verified
+trusted computing base, and it would still fail against an adversary who
+chooses a new strategy. A change that removes one class of root-code or
+network-abuse risk can be worth everything in one threat model and nothing in
+another; counting findings can be gamed by renaming them. The app intentionally
+executes network tools, moves radios and talks to LAN devices; removing that
+capability would make it safer and useless.
+
+What is provable is categorical: no generic root runner, no shell, strict CSP,
+argv-only execution, no `unsafe`, private 0600/0700 settings/logs/journal/
+captures, bounded output/requests/timeouts/captures, helper UID drop and
+capability bounding, wiphy-only namespace move, target-only rfkill, regulatory
+watchdog/restore, no global `pkill`/`airmon-ng check kill`, shared-adapter
+explicit opt-in and transient monitor cleanup, capability matrix hiding
+unproven actions, Destructive gate for deauth/WPS, bounded targeted deauth
+with broadcast off by default, WPS/PIN redaction, masked adapter MACs in UI,
+URL userinfo rejection, process-tree termination, one Safety Mode boundary,
+audit level ceiling, destructive home-audit content refused, per-device
+intrusive opt-in gated in Rust and Lean, one scope guard that rejects
+public/CGNAT/link-local/VPN/loopback/wide targets, gateway containment,
+one-attestation scope declaration, off-link ONVIF/UPnP target rejection, XML
+entity/XXE rejection, no redirects or body storage in CVE checks,
+in-scope-only probes, link-loss cancellation with no auto-resume, search that
+never indexes MAC/OUI/serial, share-report redaction at build time, and
+migrations that preserve v3/v4/v5 rows. Sprint 08 adds: Arsenal variables are
+typed and substituted into one argv element, a template run requires explicit
+confirmation and a live Safety Mode check, Hydra/Cameradar jobs must match
+Crucible's exact argv shape in `run_job`, RTSP userinfo is stripped, and the
+project report removes handshake passphrases/SSIDs/BSSIDs and secret argv
+values when redacted while files use `create_new` 0600. Those are invariants
+with tests, not a multiplier.
+
+### Why zero bugs, zero errors and zero warnings cannot be proven
+
+Rice's theorem: every non-trivial semantic property of partial computable
+functions is undecidable. "This program is correct for all inputs" is
+non-trivial; program equivalence is undecidable. A finite suite samples inputs.
+The compiler, kernel, WebKit, hardware, firmware and external tools are
+additional assumptions. "Zero errors" for all runtime inputs and "zero warnings"
+for all future compilers and linters cannot be proven either; even compiler
+diagnostics are finite checks against one toolchain and one set of flags.
+
+At this commit the gate has **zero known failing checks and zero known
+compiler/lint warnings**: `scripts/test.sh` is green, release build has no
+warnings, clippy runs with `-D warnings`, ESLint with `--max-warnings 0`,
+`cargo fmt --check` passes, and `scripts/models.sh` typechecks both Lean models.
+That is a statement about the checks that ran, not a universal zero.
+
+This is empirical, not only theoretical. Before Sprint 07, four bugs escaped
+green gates: the M2A raw-stdout Nuclei bug, ten M2B audit findings (one medium
+and nine low), the M2.5 stale `included` bug, and the Sprint 06 schema-v3
+migration crash (`CREATE INDEX jobs_audit_idx` before `audit_id`). Sprint 07
+added five defects that the unit suite alone did not catch until real
+hardware/app/lab testing; all were fixed and locked before the final gate and
+CI. Sprint 08 added two defects caught during development and before the final
+gate: template and target validation trimmed trailing control characters
+(`PORT="80\n"` was accepted until the variable validation test;
+`127.0.0.1\n` was accepted by Hydra/Cameradar target validation), and the Hydra
+IPv6 plan produced `ssh://[::1]:22` that its own `validate_job_args` rejected.
+Both were fixed and locked with
+`variable_values_are_validated_and_never_split_arguments`,
+`plan_validates_the_target_and_builds_exact_args`, and the IPv6 assertion in
+`plan_validates_single_credentials_and_service_url`.
+
+The 302 Rust and 168 frontend tests establish zero known failing checks at
+this commit, not zero bugs for all inputs. A green gate is evidence, not a
+proof.
+
+### What can be guaranteed
+
+- Budgets: Doctor cold <= 50 ms (measured 23.42-26.44 ms) and warm <= 5 ms
+  (1.92-2.38 ms); terminal open <= 2 ms (0.87-1.03 ms); DB list <= 5 ms
+  (0.137-0.156 ms); FTS <= 50 ms (2.858-3.171 ms); log tail <= 1 ms
+  (0.069-0.097 ms); WiFi helper self-check 13-19 ms is a privileged boundary,
+  not a latency budget.
+- Startup in headless Sway software rendering: 128-156 ms window and
+  1141-1197 ms paint warm on schema v6; the v4-to-v6 migration run measured
+  231 ms window and 1291 ms paint (overall 128-231 ms window, 1141-1291 ms
+  paint). The earlier Hyprland run measured 155-192 ms window and 618-682 ms
+  paint; the first-content budget is a target for the reference Hyprland host,
+  not headless software rendering.
+- Home Audit synthetic `/24` scan stage: 2.028-2.553 s across persisted
+  Safe/Intrusive/retest runs, well under the 10-minute budget; link-loss abort
+  in 2.754 s with partial evidence kept. The audit code is unchanged from
+  Sprint 06; no live audit was rerun in this proof.
+- WiFi real proof: isolated MT7612U session with `wlo1` route/gateway intact;
+  monitor channel 6; injection probe passed in 9.055 s; 10 s capture stored
+  private 0600 PCAP/CSV; MAC change/restore; clean stop restored NetworkManager,
+  managed type and `wlo1`; kill -9 + relaunch recovered namespace/journal
+  automatically; hwsim lab handshake verified and cracked to
+  `cruciblelabpass` (`docs/proof/sprint-07-wifi.md`). Not rerun here.
+- M4A real app proof: Arsenal `tcp-port-check` resolved and ran
+  `nmap -sT -Pn -n -p 18080 127.0.0.1` against a loopback fixture after the
+  review checkbox, job exit 0, `18080/tcp open`, `arsenal_runs` persisted;
+  redacted Hydra/Cameradar plans rendered; redacted project report saved with
+  2 evidence items and matching SHA-256 hashes
+  (`docs/proof/sprint-08-m4a.md`).
+- Categorical security invariants listed above, with tests for template
+  validation/confirmation/mode gates, exact Hydra/Cameradar argv, RTSP
+  userinfo stripping, report redaction and private exclusive files.
+- Quality evidence: 302 Rust + 168 frontend tests (470 total), Lean Safety
+  mode, audit model (780-line differential) and WiFi model (336-line
+  differential), twelve CVE entries, two Arsenal templates and thirteen
+  variants x three fixtures, real Home Audit `/24` runs in
+  `plan/sprint-05.md` and `plan/sprint-06.md`, real WiFi proof in
+  `docs/proof/sprint-07-wifi.md`, M4A proof in
+  `docs/proof/sprint-08-m4a.md`, screenshots `docs/screenshots/m4a-arsenal.png`,
+  `docs/screenshots/m4a-hydra.png`, `docs/screenshots/m4a-cameradar.png` and
+  `docs/screenshots/m4a-reports.png`, CI green, zero known gate warnings.
+- Residual risk: Linux/WebKit/SQLite/NetworkManager/cfg80211/USB WiFi
+  firmware/external tools and root helper; Hydra and Cameradar absent on the
+  reference host; full mutation report not completed (Tauri rebuild cost),
+  Lean not installed in CI, real RF deauth/WPS and physical shared-adapter
+  mode not rerun, full IEEE OUI database and token-bucket timing still
+  pending. The Home Audit timing is from persisted synthetic events because
+  the audit code is unchanged.
+
+### Reproduce
+
+```sh
+scripts/bench.sh
+scripts/bench-sprint2.sh
+scripts/test.sh
+npm run lint
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
+python3 scripts/guards.py
+scripts/models.sh
+npx tauri build --no-bundle
+```
+
+Startup was measured with `/tmp/proof-startup-s8.sh` on a headless Sway output.
+The migration set copied `/tmp/s6-proof/state/data` (schema v4) to
+`/tmp/crucible-ui-v4`; the first run migrated it to v6 (231 ms window,
+1291 ms paint) and the next two measured 128-133 ms window, 1141-1163 ms paint.
+The warm set on `/tmp/crucible-ui` (schema v6) measured 145-156 ms window,
+1171-1197 ms paint. The Home Audit timing comes from the persisted events of
+the synthetic `10.60.0.0/24` runs in `/tmp/s6-proof`; its fixtures are in
+`scripts/audit_fixture.py`. WiFi timings and behavior come from
+`docs/proof/sprint-07-wifi.md`.
