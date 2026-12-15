@@ -1,6 +1,6 @@
 # Sprint 07 — M3 WiFi isolation
 
-Status: done (gate-green; proof in `docs/proof/sprint-07-wifi.md`)
+Status: done (gate-green; CI 49444144020 green on 4dd540d; proof in `docs/proof/sprint-07-wifi.md`)
 Mode: gate-driven; backend and proof first, UI last
 
 ## Goal
@@ -129,7 +129,7 @@ Destructive mode. All file outputs are user-owned and 0600/0700.
   of the returned adapter; stop now brings the interface down and sets managed
   inside the namespace before move-back, and only unmanages adapters that were
   connected/connecting).
-- CI: recorded in `plan/CONTEXT.md` after the final push.
+- CI: run 49444144020 is green in 4m34s on code/proof commit `4dd540d`.
 
 ## Residual
 

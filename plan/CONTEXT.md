@@ -32,9 +32,9 @@ plans, schema v5 WiFi tables and 0600 evidence, plus a Lean WiFi model and
 `docs/screenshots/m2.5-link-loss.png`, reports
 `docs/proof/sprint-06-audit-report.md` and
 `docs/proof/sprint-06-retest-report.md`, and the earlier thin-slice proof in
-`plan/sprint-05.md`. CI run 49378818239 is green on the code/proof commit
-`679544f`; the post-Sprint-06 proof code is `7ce9482` and CI run 49424927661 is
-green on docs `64b0aaf`. The current 100x/zero-bug impossibility proof for
+`plan/sprint-05.md`. Sprint 07 proof code is `4dd540d` and CI run 49444144020
+is green in 4m34s on `4dd540d`. Earlier CI runs: 49378818239 on `679544f`,
+49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for
 product, Doctor and tests is at the end of `plan/limits.md` (after Sprint 06,
 rerun on `7ce9482`; it found and locked the v3 to v4 migration bug).
 Mutation testing was attempted with `cargo mutants --in-place` on the diff;
