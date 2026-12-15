@@ -17,12 +17,14 @@ import {
 import { TermsGate } from "./components/TermsGate";
 import { searchHitActions } from "./features/search/actions";
 import { useHomeAudit } from "./features/audit/useHomeAudit";
+import { useWifi } from "./features/wifi/useWifi";
 import { HomePage } from "./pages/HomePage";
 import { LabPage } from "./pages/LabPage";
 import { LocalNetworkPage } from "./pages/LocalNetworkPage";
 import { NucleiPage } from "./pages/NucleiPage";
 import { CvePage } from "./pages/CvePage";
 import { HomeAuditPage } from "./pages/HomeAuditPage";
+import { WifiPage } from "./pages/WifiPage";
 import { ArsenalPage } from "./pages/ArsenalPage";
 import { NmapPage } from "./pages/NmapPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -56,6 +58,7 @@ import {
   runJob,
   search,
   searchReindex,
+  wifiRecover,
   setActiveProject,
   setSafetyMode,
   type Adapter,
@@ -168,8 +171,11 @@ function App() {
   const [cveRunning, setCveRunning] = useState(false);
   const [cveError, setCveError] = useState("");
   const [cveNotice, setCveNotice] = useState("");
-  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit">("overview");
+  const [toolboxView, setToolboxView] = useState<"overview" | "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi">("overview");
   const audit = useHomeAudit();
+  const wifi = useWifi(() => {
+    void refreshJobs();
+  });
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -258,6 +264,13 @@ function App() {
       setTools(doctorResult.value.tools);
       setAdapters(doctorResult.value.adapters);
       setReport(doctorResult.value);
+      if (doctorResult.value.stale_netns && doctorResult.value.helper) {
+        void wifiRecover()
+          .then(() => {
+            void refreshReadings();
+          })
+          .catch(() => undefined);
+      }
     } else {
       setTools([]);
       setAdapters([]);
@@ -530,13 +543,14 @@ function App() {
     resetScroll();
   }
 
-  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit") {
+  function handleOpenModule(module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi") {
     setJobError("");
     setJobNotice("");
     setToolboxView(module);
     setDestination("toolbox");
     setPaletteOpen(false);
     if (module === "audit") void audit.open(activeProjectId);
+    if (module === "wifi") void wifi.open(activeProjectId);
     resetScroll();
   }
 
@@ -609,9 +623,16 @@ function App() {
     setSafetySaving(true);
     setActionError("");
     try {
+      const rank = { safe: 0, intrusive: 1, destructive: 2 } as const;
+      const lowered = rank[mode] < rank[settings.safety_mode];
       await setSafetyMode(mode);
       setSettings((current) => (current ? { ...current, safety_mode: mode } : current));
-      setNotice(`Safety Mode changed to ${SAFETY_LABELS[mode]}.`);
+      setNotice(
+        lowered
+          ? `Safety Mode changed to ${SAFETY_LABELS[mode]}. Active WiFi capture/deauth/WPS stopped and the adapter restored when needed.`
+          : `Safety Mode changed to ${SAFETY_LABELS[mode]}.`,
+      );
+      if (lowered) void wifi.refresh(activeProjectId);
       setCvePack(null);
       void refreshCve();
     } catch (error) {
@@ -862,6 +883,14 @@ function App() {
       run: () => handleOpenModule("audit"),
     },
     {
+      id: "run-wifi",
+      group: "Run",
+      label: "Open WiFi isolation",
+      detail: "Adapter selection, monitor capture, deauth, WPS, handshakes and wordlists",
+      icon: "wifi",
+      run: () => handleOpenModule("wifi"),
+    },
+    {
       id: "project-scratch",
       group: "Project",
       label: "Switch to Scratch",
@@ -1038,7 +1067,15 @@ function App() {
           ) : null}
           {destination === "lab" ? <LabPage safetyMode={mode} /> : null}
           {destination === "toolbox" ? (
-            toolboxView === "lan" ? (
+            toolboxView === "wifi" ? (
+              <WifiPage
+                controller={wifi}
+                safetyMode={mode}
+                projectId={activeProjectId}
+                projectName={activeProject.name}
+                onBack={closeModule}
+              />
+            ) : toolboxView === "lan" ? (
               <LocalNetworkPage
                 report={lanReport}
                 scanning={lanScanning}

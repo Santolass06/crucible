@@ -12,10 +12,10 @@ type ToolboxPageProps = {
   refreshing: boolean;
   onRefresh: () => void;
   onNavigate: (destination: Destination) => void;
-  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit") => void;
+  onOpenModule: (module: "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi") => void;
 };
 
-type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit";
+type WorkbenchModule = "terminal" | "nmap" | "lan" | "nuclei" | "arsenal" | "cve" | "audit" | "wifi";
 
 type ModuleCard = {
   name: string;
@@ -78,9 +78,9 @@ const MODULES: ModuleCard[] = [
   {
     name: "WiFi",
     milestone: "M3",
-    description: "Monitor mode, handshake capture, deauth, and WPS on the external adapter.",
+    description: "Isolated monitor mode, scan, bounded capture, injection-gated deauth/WPS, MAC restore, handshakes and wordlists on the external adapter.",
     icon: "wifi",
-    open: null,
+    open: "wifi",
   },
   {
     name: "BLE",
@@ -199,7 +199,7 @@ export function ToolboxPage({
 
       <Section
         title="Workbench modules"
-        description="Terminal and Nmap run locally in M1. WiFi, BLE, and Metasploit remain roadmap surfaces."
+        description="Terminal, Nmap and WiFi run locally. BLE and Metasploit remain roadmap surfaces."
         actions={<Badge tone="accent">{availableModules} available</Badge>}
       >
         <div className="module-grid">

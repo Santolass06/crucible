@@ -17,6 +17,8 @@ pub const TRUSTED_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bi
 pub struct Captured {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
 }
 
 pub fn sanitize_environment(command: &mut Command) {
@@ -88,7 +90,12 @@ where
         (status, stdout, stderr)
     };
     match timeout(patience, joined).await {
-        Ok((Ok(_), stdout, stderr)) => Ok(Captured { stdout, stderr }),
+        Ok((Ok(status), stdout, stderr)) => Ok(Captured {
+            stdout,
+            stderr,
+            exit_code: status.code(),
+            timed_out: false,
+        }),
         Ok((Err(error), _, _)) => Err(AppError::new(format!(
             "failed to wait for {}: {error}",
             binary.display()
@@ -154,11 +161,16 @@ where
         let _ = sender.send(status);
     });
     match receiver.recv_timeout(patience) {
-        Ok(Ok(_status)) => {
+        Ok(Ok(status)) => {
             let stdout = stdout_reader.join().unwrap_or_default();
             let stderr = stderr_reader.join().unwrap_or_default();
             let _ = waiter.join();
-            Ok(Captured { stdout, stderr })
+            Ok(Captured {
+                stdout,
+                stderr,
+                exit_code: status.code(),
+                timed_out: false,
+            })
         }
         Ok(Err(error)) => {
             let _ = stdout_reader.join();
@@ -191,6 +203,97 @@ where
             )))
         }
     }
+}
+
+pub fn capture_argv_blocking_graceful<S>(
+    binary: &Path,
+    args: &[S],
+    patience: Duration,
+    grace: Duration,
+    limit: usize,
+) -> Result<Captured, AppError>
+where
+    S: AsRef<OsStr>,
+{
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command as BlockingCommand, Stdio as BlockingStdio};
+    use std::sync::mpsc;
+    use std::thread;
+
+    let mut command = BlockingCommand::new(binary);
+    command
+        .args(args)
+        .stdin(BlockingStdio::null())
+        .stdout(BlockingStdio::piped())
+        .stderr(BlockingStdio::piped())
+        .process_group(0)
+        .env_clear()
+        .env("PATH", TRUSTED_PATH)
+        .env("LC_ALL", "C.UTF-8")
+        .env("TERM", "dumb");
+    if let Some(home) = std::env::var_os("HOME").filter(|home| Path::new(home).is_absolute()) {
+        command.env("HOME", home);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| AppError::new(format!("failed to run {}: {error}", binary.display())))?;
+    let pid = child.id();
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| AppError::new("stdout pipe is unavailable"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| AppError::new("stderr pipe is unavailable"))?;
+    let stdout_reader = thread::spawn(move || read_capped_blocking(stdout, limit));
+    let stderr_reader = thread::spawn(move || read_capped_blocking(stderr, limit));
+    let (sender, receiver) = mpsc::channel();
+    let waiter = thread::spawn(move || {
+        let status = child.wait();
+        let _ = sender.send(status);
+    });
+    let mut exit_code = None;
+    let mut timed_out = false;
+    let mut wait_error = None;
+    match receiver.recv_timeout(patience) {
+        Ok(Ok(status)) => exit_code = status.code(),
+        Ok(Err(error)) => wait_error = Some(error.to_string()),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            timed_out = true;
+            let _ = signal_process(pid, Signal::SIGINT);
+            let _ = signal_group(pid, Signal::SIGINT);
+            match receiver.recv_timeout(grace) {
+                Ok(Ok(status)) => exit_code = status.code(),
+                Ok(Err(error)) => wait_error = Some(error.to_string()),
+                Err(_) => {
+                    let _ = signal_process(pid, Signal::SIGKILL);
+                    let _ = signal_group(pid, Signal::SIGKILL);
+                    if let Ok(Ok(status)) = receiver.recv_timeout(grace) {
+                        exit_code = status.code();
+                    }
+                }
+            }
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            wait_error = Some("process channel closed".to_string());
+        }
+    }
+    let _ = waiter.join();
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    if let Some(error) = wait_error {
+        return Err(AppError::new(format!(
+            "failed to wait for {}: {error}",
+            binary.display()
+        )));
+    }
+    Ok(Captured {
+        stdout,
+        stderr,
+        exit_code,
+        timed_out,
+    })
 }
 
 fn read_capped_blocking<R: std::io::Read>(mut reader: R, limit: usize) -> Vec<u8> {

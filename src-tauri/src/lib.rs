@@ -18,6 +18,7 @@ mod settings;
 pub mod storage;
 pub mod terminal;
 mod tools;
+pub mod wifi;
 
 use std::sync::Arc;
 
@@ -203,6 +204,7 @@ pub fn run() {
         .manage(JobRunner::default())
         .manage(cve::CveGate::default())
         .manage(audit::AuditGate::default())
+        .manage(wifi::WifiState::new())
         .invoke_handler(tauri::generate_handler![
             app_info,
             settings::get_settings,
@@ -228,6 +230,33 @@ pub fn run() {
             audit::audit_delete,
             audit::audit_report,
             audit::audit_retest,
+            wifi::wifi_inventory,
+            wifi::wifi_select_adapter,
+            wifi::wifi_status,
+            wifi::wifi_start,
+            wifi::wifi_monitor,
+            wifi::wifi_scan,
+            wifi::wifi_probe,
+            wifi::wifi_capture,
+            wifi::wifi_deauth,
+            wifi::wifi_wps,
+            wifi::wifi_mac,
+            wifi::wifi_stop,
+            wifi::wifi_recover,
+            wifi::handshake_import,
+            wifi::handshake_list,
+            wifi::handshake_verify,
+            wifi::handshake_rename,
+            wifi::handshake_export,
+            wifi::handshake_delete,
+            wifi::wordlist_list,
+            wifi::wordlist_import,
+            wifi::wordlist_generate,
+            wifi::wordlist_preview,
+            wifi::wordlist_delete,
+            wifi::crack_start,
+            wifi::crack_cancel,
+            wifi::crack_runs,
             terminal_open,
             terminal_write,
             terminal_resize,

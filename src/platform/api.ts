@@ -1450,3 +1450,684 @@ export async function auditReport(
   }
   return invoke<AuditReport>("audit_report", { auditId, format, redacted });
 }
+
+export type AdapterIdentity = {
+  mac: string;
+  phy: string;
+  usbPath: string;
+};
+
+export type SavedAdapter = {
+  identity: AdapterIdentity;
+  shared: boolean;
+  savedAt: number;
+};
+
+export type ProbeRecord = {
+  identity: AdapterIdentity;
+  shared: boolean;
+  monitorProven: boolean;
+  injectionProven: boolean;
+  detail: string;
+  checkedAt: number;
+};
+
+export type WifiAdapter = {
+  name: string;
+  driver: string;
+  bus: "usb" | "pci" | "other";
+  mac: string;
+  permanentMac: string;
+  phy: string;
+  usbPath: string;
+  modes: string[];
+  internal: boolean;
+  monitorSupported: boolean;
+  netnsSupported: boolean;
+  rfkillIndex: number | null;
+  rfkillSoft: boolean;
+  rfkillHard: boolean;
+  eligibleIsolated: boolean;
+  eligibleShared: boolean;
+  reason: string | null;
+};
+
+export type WifiInventory = {
+  adapters: WifiAdapter[];
+  selection: SavedAdapter | null;
+  probe: ProbeRecord | null;
+  helperInstalled: boolean;
+  staleNetns: boolean;
+};
+
+export type WifiSessionView = {
+  helperInstalled: boolean;
+  active: boolean;
+  shared: boolean;
+  phase: string;
+  adapter: AdapterIdentity | null;
+  monitor: boolean;
+  monitorAvailable: boolean;
+  channel: number | null;
+  injectionProven: boolean;
+  namespaceExists: boolean;
+  stale: boolean;
+  recovered: boolean | null;
+  internalDefaultIntact: boolean | null;
+};
+
+export type WifiAp = {
+  bssid: string;
+  ssid: string;
+  frequency: number;
+  channel: number;
+  signalDbm: number;
+  security: string;
+  privacy: boolean;
+  cipher: string;
+  authentication: string;
+  width: string;
+  wps: boolean;
+  clients: number;
+};
+
+export type WifiClient = {
+  mac: string;
+  bssid: string;
+  signalDbm: number;
+  packets: number;
+  probedSsids: string[];
+};
+
+export type AirodumpSnapshot = {
+  aps: WifiAp[];
+  clients: WifiClient[];
+};
+
+export type WifiScanResult = {
+  aps: WifiAp[];
+  scannedAt: number;
+  jobId: string;
+};
+
+export type HandshakeRecord = {
+  id: string;
+  projectId: string;
+  name: string;
+  bssid: string | null;
+  ssid: string | null;
+  channel: number | null;
+  kind: string;
+  hashType: string;
+  source: string;
+  path: string;
+  sha256: string;
+  sizeBytes: number;
+  status: string;
+  verifyDetail: string;
+  cracked: boolean;
+  passphrase: string | null;
+  crackStatus: string;
+  crackTool: string | null;
+  crackMessage: string | null;
+  createdAt: number;
+  updatedAt: number;
+  crackedAt: number | null;
+};
+
+export type WifiCaptureResult = {
+  handshake: HandshakeRecord;
+  snapshot: AirodumpSnapshot;
+  jobId: string;
+};
+
+export type WifiCommandResult = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  jobId: string | null;
+};
+
+export type WpsEvent = {
+  kind: string;
+  bssid: string;
+  stage: string;
+  message: string;
+};
+
+export type WpsRunResult = {
+  events: WpsEvent[];
+  eventLines: string[];
+  status: string;
+  detail: string;
+  jobId: string;
+};
+
+export type WordlistRecord = {
+  id: string;
+  name: string;
+  path: string;
+  source: string;
+  sha256: string;
+  sizeBytes: number;
+  lineCount: number;
+  createdAt: number;
+};
+
+export type WordlistPreview = {
+  id: string;
+  lines: string[];
+  truncated: boolean;
+};
+
+export type CrackRunRecord = {
+  id: string;
+  handshakeId: string;
+  wordlistId: string | null;
+  tool: string;
+  hashType: string;
+  status: string;
+  message: string;
+  startedAt: number;
+  finishedAt: number;
+};
+
+export type CrackResult = {
+  handshake: HandshakeRecord;
+  run: CrackRunRecord;
+};
+
+const DEMO_WIFI_ADAPTERS: WifiAdapter[] = [
+  {
+    name: "wlx-crucible0",
+    driver: "mt76x2u",
+    bus: "usb",
+    mac: "02:00:00:00:01:01",
+    permanentMac: "02:00:00:00:01:01",
+    phy: "phy0",
+    usbPath: "usb2/2-1/2-1:1.0",
+    modes: ["managed", "monitor", "AP", "IBSS", "mesh", "P2P"],
+    internal: false,
+    monitorSupported: true,
+    netnsSupported: true,
+    rfkillIndex: 2,
+    rfkillSoft: false,
+    rfkillHard: false,
+    eligibleIsolated: true,
+    eligibleShared: true,
+    reason: null,
+  },
+  {
+    name: "wlo1",
+    driver: "rtw89",
+    bus: "pci",
+    mac: "02:00:00:00:01:02",
+    permanentMac: "02:00:00:00:01:02",
+    phy: "phy1",
+    usbPath: "pci0000:00/0000:02:00.0",
+    modes: ["managed", "monitor", "AP"],
+    internal: true,
+    monitorSupported: true,
+    netnsSupported: true,
+    rfkillIndex: 1,
+    rfkillSoft: false,
+    rfkillHard: false,
+    eligibleIsolated: false,
+    eligibleShared: true,
+    reason: "internal or default-route adapter: use Shared adapter with explicit opt-in",
+  },
+];
+
+const demoWifi: {
+  selection: SavedAdapter | null;
+  probe: ProbeRecord | null;
+  session: WifiSessionView;
+  scan: WifiScanResult | null;
+  handshakes: HandshakeRecord[];
+  wordlists: WordlistRecord[];
+  preview: WordlistPreview | null;
+  crackRuns: CrackRunRecord[];
+} = {
+  selection: null,
+  probe: null,
+  session: {
+    helperInstalled: true,
+    active: false,
+    shared: false,
+    phase: "host",
+    adapter: null,
+    monitor: false,
+    monitorAvailable: false,
+    channel: null,
+    injectionProven: false,
+    namespaceExists: false,
+    stale: false,
+    recovered: null,
+    internalDefaultIntact: null,
+  },
+  scan: null,
+  handshakes: [],
+  wordlists: [],
+  preview: null,
+  crackRuns: [],
+};
+
+function cloneSession(session: WifiSessionView): WifiSessionView {
+  return { ...session, adapter: session.adapter ? { ...session.adapter } : null };
+}
+
+export async function wifiInventory(): Promise<WifiInventory> {
+  if (!isTauri()) {
+    return {
+      adapters: DEMO_WIFI_ADAPTERS.map((adapter) => ({ ...adapter, modes: [...adapter.modes] })),
+      selection: demoWifi.selection ? { ...demoWifi.selection, identity: { ...demoWifi.selection.identity } } : null,
+      probe: demoWifi.probe,
+      helperInstalled: true,
+      staleNetns: demoWifi.session.stale,
+    };
+  }
+  return invoke<WifiInventory>("wifi_inventory");
+}
+
+export async function wifiSelectAdapter(
+  mac: string,
+  phy: string,
+  shared: boolean,
+  sharedAck: boolean,
+): Promise<WifiInventory> {
+  if (!isTauri()) {
+    const adapter = DEMO_WIFI_ADAPTERS.find((item) => item.phy === phy && item.permanentMac === mac);
+    if (!adapter) throw new Error("adapter is no longer present with that fingerprint");
+    if (shared && !sharedAck) throw new Error("shared adapter mode requires explicit acknowledgement");
+    if (!shared && !adapter.eligibleIsolated) throw new Error("the internal or non-USB adapter cannot be isolated");
+    demoWifi.selection = {
+      identity: { mac: adapter.permanentMac, phy: adapter.phy, usbPath: adapter.usbPath },
+      shared,
+      savedAt: Date.now(),
+    };
+    demoWifi.probe = null;
+    return wifiInventory();
+  }
+  return invoke<WifiInventory>("wifi_select_adapter", { mac, phy, shared, sharedAck });
+}
+
+export async function wifiStatus(): Promise<WifiSessionView> {
+  if (!isTauri()) return cloneSession(demoWifi.session);
+  return invoke<WifiSessionView>("wifi_status");
+}
+
+export async function wifiStart(): Promise<WifiSessionView> {
+  if (!isTauri()) {
+    if (!demoWifi.selection) throw new Error("select a WiFi adapter before starting a session");
+    demoWifi.session = {
+      helperInstalled: true,
+      active: true,
+      shared: demoWifi.selection.shared,
+      phase: "isolated",
+      adapter: { ...demoWifi.selection.identity },
+      monitor: false,
+      monitorAvailable: false,
+      channel: null,
+      injectionProven: false,
+      namespaceExists: !demoWifi.selection.shared,
+      stale: false,
+      recovered: null,
+      internalDefaultIntact: null,
+    };
+    return cloneSession(demoWifi.session);
+  }
+  return invoke<WifiSessionView>("wifi_start");
+}
+
+export async function wifiMonitor(channel: number): Promise<WifiSessionView> {
+  if (!isTauri()) {
+    if (!demoWifi.session.active) throw new Error("no active WiFi session");
+    demoWifi.session = {
+      ...demoWifi.session,
+      phase: "monitor",
+      monitor: true,
+      monitorAvailable: true,
+      channel,
+    };
+    return cloneSession(demoWifi.session);
+  }
+  return invoke<WifiSessionView>("wifi_monitor", { channel });
+}
+
+export async function wifiScan(projectId?: string): Promise<WifiScanResult> {
+  if (!isTauri()) {
+    const now = Date.now();
+    const result: WifiScanResult = {
+      aps: [
+        { bssid: "02:00:00:00:00:01", ssid: "Demo Lab", frequency: 2437, channel: 6, signalDbm: -44, security: "WPA2", privacy: true, cipher: "CCMP", authentication: "PSK", width: "20 MHz", wps: true, clients: 1 },
+        { bssid: "02:00:00:00:00:02", ssid: "Demo Guest", frequency: 5180, channel: 36, signalDbm: -68, security: "WPA3", privacy: true, cipher: "CCMP", authentication: "SAE", width: "80 MHz", wps: false, clients: 0 },
+      ],
+      scannedAt: now,
+      jobId: "demo-wifi-scan",
+    };
+    demoWifi.scan = result;
+    return { ...result, aps: result.aps.map((ap) => ({ ...ap })) };
+  }
+  return invoke<WifiScanResult>("wifi_scan", { projectId });
+}
+
+export async function wifiProbe(): Promise<WifiSessionView> {
+  if (!isTauri()) {
+    if (!demoWifi.session.monitor) throw new Error("enable monitor mode before probing injection");
+    demoWifi.session = { ...demoWifi.session, injectionProven: true };
+    if (demoWifi.selection) {
+      demoWifi.probe = {
+        identity: { ...demoWifi.selection.identity },
+        shared: demoWifi.selection.shared,
+        monitorProven: true,
+        injectionProven: true,
+        detail: "Demo injection probe passed",
+        checkedAt: Date.now(),
+      };
+    }
+    return cloneSession(demoWifi.session);
+  }
+  return invoke<WifiSessionView>("wifi_probe");
+}
+
+export async function wifiCapture(
+  projectId: string | null,
+  channel: number,
+  bssid: string | null,
+  durationMs: number,
+): Promise<WifiCaptureResult> {
+  if (!isTauri()) {
+    const now = Date.now();
+    const id = `hs-demo-${now.toString(36)}`;
+    const handshake: HandshakeRecord = {
+      id,
+      projectId: projectId ?? "scratch",
+      name: "Demo Lab capture",
+      bssid: bssid ?? "02:00:00:00:00:01",
+      ssid: "Demo Lab",
+      channel,
+      kind: "pcap",
+      hashType: "wpa-handshake",
+      source: "capture",
+      path: `/tmp/crucible-demo-${id}.cap`,
+      sha256: "0".repeat(64),
+      sizeBytes: 2048,
+      status: "verified",
+      verifyDetail: "1 handshake",
+      cracked: false,
+      passphrase: null,
+      crackStatus: "idle",
+      crackTool: null,
+      crackMessage: null,
+      createdAt: now,
+      updatedAt: now,
+      crackedAt: null,
+    };
+    demoWifi.handshakes.unshift(handshake);
+    return {
+      handshake,
+      snapshot: { aps: demoWifi.scan?.aps ?? [], clients: [] },
+      jobId: "demo-wifi-capture",
+    };
+  }
+  return invoke<WifiCaptureResult>("wifi_capture", { projectId, channel, bssid, durationMs });
+}
+
+export async function wifiDeauth(
+  projectId: string | null,
+  bssid: string,
+  client: string | null,
+  count: number,
+  broadcast: boolean,
+  channel: number,
+): Promise<WifiCommandResult> {
+  if (!isTauri()) {
+    if (demoState.settings.safety_mode !== "destructive") throw new Error("deauth requires the global Safety Mode to be Destructive");
+    if (!demoWifi.session.injectionProven) throw new Error("deauth requires a passing injection probe");
+    return { stdout: "Demo deauth frames sent", stderr: "", exitCode: 0, jobId: "demo-wifi-deauth" };
+  }
+  return invoke<WifiCommandResult>("wifi_deauth", { projectId, bssid, client, count, broadcast, channel });
+}
+
+export async function wifiWps(
+  projectId: string | null,
+  bssid: string,
+  channel: number,
+  durationMs: number,
+): Promise<WpsRunResult> {
+  if (!isTauri()) {
+    if (demoState.settings.safety_mode !== "destructive") throw new Error("WPS requires the global Safety Mode to be Destructive");
+    const events = [
+      { kind: "started", bssid, stage: "started", message: "WPS exchange started" },
+      { kind: "result", bssid, stage: "result", message: "weak nonce generation reported by the exchange" },
+      { kind: "finished", bssid, stage: "finished", message: "weak nonce generation reported by the exchange" },
+    ];
+    return {
+      events,
+      eventLines: events.map((event) => `CRUCIBLE:${JSON.stringify(event)}`),
+      status: "vulnerable",
+      detail: "weak nonce generation reported by the exchange",
+      jobId: "demo-wifi-wps",
+    };
+  }
+  return invoke<WpsRunResult>("wifi_wps", { projectId, bssid, channel, durationMs });
+}
+
+export async function wifiMac(mac: string): Promise<WifiSessionView> {
+  if (!isTauri()) return cloneSession(demoWifi.session);
+  return invoke<WifiSessionView>("wifi_mac", { mac });
+}
+
+export async function wifiStop(): Promise<WifiSessionView> {
+  if (!isTauri()) {
+    demoWifi.session = {
+      ...demoWifi.session,
+      active: false,
+      shared: false,
+      phase: "host",
+      adapter: null,
+      monitor: false,
+      monitorAvailable: false,
+      channel: null,
+      injectionProven: false,
+      namespaceExists: false,
+      stale: false,
+    };
+    return cloneSession(demoWifi.session);
+  }
+  return invoke<WifiSessionView>("wifi_stop");
+}
+
+export async function wifiRecover(): Promise<WifiSessionView> {
+  if (!isTauri()) {
+    demoWifi.session = { ...demoWifi.session, active: false, phase: "host", stale: false, recovered: false };
+    return cloneSession(demoWifi.session);
+  }
+  return invoke<WifiSessionView>("wifi_recover");
+}
+
+export async function handshakeImport(
+  projectId: string | null,
+  path: string,
+  bssid: string | null,
+  ssid: string | null,
+): Promise<HandshakeRecord> {
+  if (!isTauri()) {
+    const now = Date.now();
+    const record: HandshakeRecord = {
+      id: `hs-demo-${now.toString(36)}`,
+      projectId: projectId ?? "scratch",
+      name: path.split("/").pop() || "Imported handshake",
+      bssid,
+      ssid,
+      channel: null,
+      kind: path.endsWith(".22000") ? "hc22000" : "pcap",
+      hashType: path.endsWith(".22000") ? "wpa-pmkid" : "wpa-handshake",
+      source: "import",
+      path,
+      sha256: "0".repeat(64),
+      sizeBytes: 1024,
+      status: "verified",
+      verifyDetail: "Demo import",
+      cracked: false,
+      passphrase: null,
+      crackStatus: "idle",
+      crackTool: null,
+      crackMessage: null,
+      createdAt: now,
+      updatedAt: now,
+      crackedAt: null,
+    };
+    demoWifi.handshakes.unshift(record);
+    return { ...record };
+  }
+  return invoke<HandshakeRecord>("handshake_import", { projectId, path, bssid, ssid });
+}
+
+export async function handshakeList(projectId?: string): Promise<HandshakeRecord[]> {
+  if (!isTauri()) {
+    return demoWifi.handshakes
+      .filter((record) => !projectId || record.projectId === projectId)
+      .map((record) => ({ ...record }));
+  }
+  return invoke<HandshakeRecord[]>("handshake_list", { projectId });
+}
+
+export async function handshakeVerify(handshakeId: string): Promise<HandshakeRecord> {
+  if (!isTauri()) {
+    const record = demoWifi.handshakes.find((item) => item.id === handshakeId);
+    if (!record) throw new Error("unknown handshake");
+    record.status = "verified";
+    record.verifyDetail = "Demo verify";
+    record.updatedAt = Date.now();
+    return { ...record };
+  }
+  return invoke<HandshakeRecord>("handshake_verify", { handshakeId });
+}
+
+export async function handshakeRename(handshakeId: string, name: string): Promise<HandshakeRecord> {
+  if (!isTauri()) {
+    const record = demoWifi.handshakes.find((item) => item.id === handshakeId);
+    if (!record) throw new Error("unknown handshake");
+    record.name = name;
+    record.updatedAt = Date.now();
+    return { ...record };
+  }
+  return invoke<HandshakeRecord>("handshake_rename", { handshakeId, name });
+}
+
+export async function handshakeExport(handshakeId: string, destination: string): Promise<string> {
+  if (!isTauri()) return destination;
+  return invoke<string>("handshake_export", { handshakeId, destination });
+}
+
+export async function handshakeDelete(handshakeId: string): Promise<void> {
+  if (!isTauri()) {
+    const index = demoWifi.handshakes.findIndex((item) => item.id === handshakeId);
+    if (index >= 0) demoWifi.handshakes.splice(index, 1);
+    return;
+  }
+  await invoke("handshake_delete", { handshakeId });
+}
+
+export async function wordlistList(): Promise<WordlistRecord[]> {
+  if (!isTauri()) return demoWifi.wordlists.map((item) => ({ ...item }));
+  return invoke<WordlistRecord[]>("wordlist_list");
+}
+
+export async function wordlistImport(path: string, name: string): Promise<WordlistRecord> {
+  if (!isTauri()) {
+    const record: WordlistRecord = {
+      id: `wl-demo-${Date.now().toString(36)}`,
+      name,
+      path,
+      source: "import",
+      sha256: "0".repeat(64),
+      sizeBytes: 128,
+      lineCount: 8,
+      createdAt: Date.now(),
+    };
+    demoWifi.wordlists.unshift(record);
+    return { ...record };
+  }
+  return invoke<WordlistRecord>("wordlist_import", { path, name });
+}
+
+export async function wordlistGenerate(name: string, seeds: string[], digits: boolean): Promise<WordlistRecord> {
+  if (!isTauri()) {
+    const lines = Math.max(1, seeds.length * (digits ? 10003 : 3));
+    const record: WordlistRecord = {
+      id: `wl-demo-${Date.now().toString(36)}`,
+      name,
+      path: `/tmp/crucible-demo-${name}.txt`,
+      source: "generated",
+      sha256: "0".repeat(64),
+      sizeBytes: lines * 8,
+      lineCount: lines,
+      createdAt: Date.now(),
+    };
+    demoWifi.wordlists.unshift(record);
+    return { ...record };
+  }
+  return invoke<WordlistRecord>("wordlist_generate", { name, seeds, digits });
+}
+
+export async function wordlistPreview(wordlistId: string, limit = 50): Promise<WordlistPreview> {
+  if (!isTauri()) return { id: wordlistId, lines: ["demo", "demo0000", "DEMO"], truncated: false };
+  return invoke<WordlistPreview>("wordlist_preview", { wordlistId, limit });
+}
+
+export async function wordlistDelete(wordlistId: string): Promise<void> {
+  if (!isTauri()) {
+    const index = demoWifi.wordlists.findIndex((item) => item.id === wordlistId);
+    if (index >= 0) demoWifi.wordlists.splice(index, 1);
+    return;
+  }
+  await invoke("wordlist_delete", { wordlistId });
+}
+
+export async function crackStart(
+  handshakeId: string,
+  wordlistId: string,
+  tool: string,
+): Promise<CrackResult> {
+  if (!isTauri()) {
+    const handshake = demoWifi.handshakes.find((item) => item.id === handshakeId);
+    if (!handshake) throw new Error("unknown handshake");
+    const now = Date.now();
+    const found = handshake.hashType === "wpa-handshake";
+    if (found) {
+      handshake.cracked = true;
+      handshake.passphrase = "demo-lab-passphrase";
+      handshake.crackedAt = now;
+    }
+    handshake.crackStatus = found ? "found" : "exhausted";
+    handshake.crackTool = tool;
+    handshake.crackMessage = found ? "key recovered from the wordlist" : "wordlist exhausted without a match";
+    handshake.updatedAt = now;
+    const run: CrackRunRecord = {
+      id: `crack-demo-${now.toString(36)}`,
+      handshakeId,
+      wordlistId,
+      tool,
+      hashType: handshake.hashType,
+      status: handshake.crackStatus,
+      message: handshake.crackMessage,
+      startedAt: now,
+      finishedAt: now + 1,
+    };
+    demoWifi.crackRuns.unshift(run);
+    return { handshake: { ...handshake }, run };
+  }
+  return invoke<CrackResult>("crack_start", { handshakeId, wordlistId, tool });
+}
+
+export async function crackCancel(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("crack_cancel");
+}
+
+export async function crackRuns(handshakeId: string): Promise<CrackRunRecord[]> {
+  if (!isTauri()) return demoWifi.crackRuns.filter((run) => run.handshakeId === handshakeId);
+  return invoke<CrackRunRecord[]>("crack_runs", { handshakeId });
+}

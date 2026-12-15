@@ -1,0 +1,242 @@
+.wifi-page {
+  max-width: 1480px;
+}
+
+.wifi-back-icon {
+  transform: scaleX(-1);
+}
+
+.wifi-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--cr-border-subtle);
+  padding-bottom: 10px;
+}
+
+.wifi-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-surface);
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.wifi-tab.is-active {
+  border-color: var(--cr-accent);
+  background: var(--cr-accent-muted);
+  color: var(--cr-text);
+}
+
+.wifi-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--cr-border);
+  border-left: 2px solid var(--cr-safe);
+  border-radius: var(--cr-radius-sm);
+  background: var(--cr-sunken);
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.wifi-notice > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.wifi-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  margin: 0 0 12px;
+  border: 1px solid var(--cr-border);
+  border-left: 2px solid var(--cr-warn);
+  border-radius: var(--cr-radius-sm);
+  background: var(--cr-sunken);
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.wifi-warning > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--cr-warn);
+}
+
+.wifi-warning strong {
+  display: block;
+  color: var(--cr-text);
+  margin-bottom: 3px;
+}
+
+.wifi-warning p {
+  margin: 0 0 6px;
+  line-height: 1.5;
+}
+
+.wifi-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-sm);
+  background: var(--cr-surface);
+  font-size: 0.8125rem;
+}
+
+.wifi-fingerprint {
+  color: var(--cr-text-muted);
+  font-size: 0.75rem;
+}
+
+.wifi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wifi-refresh-row {
+  margin-top: 12px;
+}
+
+.wifi-session-actions {
+  margin-top: 12px;
+}
+
+.wifi-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.wifi-input-narrow {
+  width: 92px;
+}
+
+.wifi-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.wifi-card-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cr-border-subtle);
+}
+
+.wifi-card-form h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.wifi-result-block {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-sm);
+  background: var(--cr-sunken);
+}
+
+.wifi-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wifi-console {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-sm);
+  background: var(--cr-canvas);
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wifi-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wifi-small-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--cr-text-muted);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.wifi-row-selected > td {
+  background: var(--cr-accent-muted);
+}
+
+.wifi-manage-row > td {
+  background: var(--cr-sunken);
+  padding: 12px 14px;
+}
+
+.wifi-manage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.wifi-shared-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-sm);
+  background: var(--cr-sunken);
+  color: var(--cr-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.wifi-shared-ack input {
+  margin-top: 2px;
+  accent-color: var(--cr-accent);
+}
+
+.wifi-textarea {
+  min-height: 72px;
+  resize: vertical;
+  font-family: var(--cr-font-mono);
+}
+
+.wifi-page .form-error {
+  margin: 0 0 12px;
+  color: var(--cr-danger);
+  font-size: 0.8125rem;
+}

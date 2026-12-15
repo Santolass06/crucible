@@ -345,6 +345,72 @@ def check_audit_wiring(root):
     return errors
 
 
+def product_rust_text(path):
+    text = read(path)
+    index = text.find("\n#[cfg(test)]")
+    return text[:index] if index >= 0 else text
+
+
+def check_wifi_isolation(root):
+    errors = []
+    forbidden = (
+        ("airmon-ng check kill", "airmon-ng check kill is forbidden"),
+        ("rfkill unblock all", "global rfkill unblock is forbidden"),
+        ('"pkill"', "global pkill is forbidden"),
+        ('"killall"', "global killall is forbidden"),
+        ("pkill wpa_supplicant", "killing host wpa_supplicant is forbidden"),
+        ("killall wpa_supplicant", "killing host wpa_supplicant is forbidden"),
+    )
+    monitor_wlo1 = re.compile(r"wlo1[^\n]{0,120}(?:monitor|set\s+type)|(?:monitor|set\s+type\s+monitor)[^\n]{0,120}wlo1")
+    netdev_move = re.compile(r'"link"\s*,\s*"[^"]*"\s*,\s*"netns"')
+    reg_set = re.compile(r'"reg"\s*,\s*"set"')
+    for path in iter_files(root / "src-tauri/src", {".rs"}):
+        text = product_rust_text(path)
+        for number, line in enumerate(text.splitlines(), 1):
+            for token, message in forbidden:
+                if token in line:
+                    errors.append(f"{rel(path, root)}:{number}: {message}")
+            if monitor_wlo1.search(line):
+                errors.append(f"{rel(path, root)}:{number}: protected wlo1 must never enter monitor mode")
+            if netdev_move.search(line):
+                errors.append(f"{rel(path, root)}:{number}: use iw phy set netns name, never netdev netns move")
+            if reg_set.search(line) and path.name != "ops.rs":
+                errors.append(f"{rel(path, root)}:{number}: only the helper may restore the previous regulatory domain")
+    for path in iter_files(root / "src", {".ts", ".tsx"}):
+        if path.name.endswith(".test.ts") or path.name.endswith(".test.tsx"):
+            continue
+        text = read(path)
+        for number, line in enumerate(text.splitlines(), 1):
+            for token, message in forbidden:
+                if token in line:
+                    errors.append(f"{rel(path, root)}:{number}: {message}")
+    ops_path = root / "src-tauri/src/wifi/ops.rs"
+    if ops_path.is_file():
+        text = product_rust_text(ops_path)
+        for token in ('"phy"', '"set"', '"netns"', '"name"', '"setpriv"', '"--ambient-caps"', '"--bounding-set"'):
+            if token not in text:
+                errors.append(
+                    f"src-tauri/src/wifi/ops.rs: missing required isolation primitive {token}"
+                )
+        if '"NET_RAW"' not in text and "'NET_RAW'" not in text:
+            errors.append("src-tauri/src/wifi/ops.rs: capability list must stay explicit")
+    mod_path = root / "src-tauri/src/wifi/mod.rs"
+    if mod_path.is_file():
+        text = product_rust_text(mod_path)
+        for token in (
+            "deauth requires the global Safety Mode to be Destructive",
+            "WPS requires the global Safety Mode to be Destructive",
+            "NetnsStop",
+            "NetnsRecover",
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/wifi/mod.rs: missing WiFi gate or lifecycle step ({token})")
+    settings_path = root / "src-tauri/src/settings.rs"
+    if settings_path.is_file() and "stop_for_safety_drop" not in read(settings_path):
+        errors.append("src-tauri/src/settings.rs: lowering Safety Mode must stop active WiFi actions")
+    return errors
+
+
 def check_features_proof(root):
     path = root / "plan/features.md"
     if not path.is_file():
@@ -381,6 +447,7 @@ CHECKS = (
     check_ci_gate,
     check_csp,
     check_audit_wiring,
+    check_wifi_isolation,
     check_features_proof,
     check_pii,
 )
@@ -456,6 +523,13 @@ def self_test():
             shutil.copytree(source_pack, clean / "content/cve-pack")
         if run(clean):
             raise AssertionError(f"clean fixture failed: {run(clean)}")
+        bad_wifi = clean / "src-tauri/src/wifi_bad.rs"
+        bad_wifi.write_text('fn bad() { let _ = "airmon-ng check kill"; let _ = "iw dev wlo1 set type monitor"; let _ = ("ip", "link", "wlan1", "netns"); }\n')
+        wifi_errors = check_wifi_isolation(clean)
+        for needle in ("airmon-ng check kill", "wlo1", "netdev netns move"):
+            if not any(needle in error for error in wifi_errors):
+                raise AssertionError(f"wifi guard self-test did not catch {needle}: {wifi_errors}")
+        bad_wifi.unlink()
         if source_pack.is_dir():
             entry_path = clean / "content/cve-pack/entries/CVE-2017-7921.json"
             entry = json.loads(entry_path.read_text())

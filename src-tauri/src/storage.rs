@@ -16,7 +16,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -166,6 +166,54 @@ CREATE INDEX IF NOT EXISTS audit_checks_audit_idx ON audit_checks(audit_id, star
 CREATE UNIQUE INDEX IF NOT EXISTS audit_findings_source_idx ON audit_findings(audit_id, device_id, source_key);
 CREATE INDEX IF NOT EXISTS audit_findings_audit_idx ON audit_findings(audit_id, severity);
 CREATE INDEX IF NOT EXISTS audit_events_audit_idx ON audit_events(audit_id, at);
+CREATE TABLE IF NOT EXISTS wifi_handshakes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    bssid TEXT,
+    ssid TEXT,
+    channel INTEGER,
+    kind TEXT NOT NULL,
+    hash_type TEXT NOT NULL,
+    source TEXT NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    verify_detail TEXT NOT NULL,
+    cracked INTEGER NOT NULL,
+    passphrase TEXT,
+    crack_status TEXT NOT NULL,
+    crack_tool TEXT,
+    crack_message TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    cracked_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS wordlists (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    source TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    line_count INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS crack_runs (
+    id TEXT PRIMARY KEY,
+    handshake_id TEXT NOT NULL REFERENCES wifi_handshakes(id) ON DELETE CASCADE,
+    wordlist_id TEXT,
+    tool TEXT NOT NULL,
+    hash_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wifi_handshakes_project_idx ON wifi_handshakes(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS wordlists_created_idx ON wordlists(created_at DESC);
+CREATE INDEX IF NOT EXISTS crack_runs_handshake_idx ON crack_runs(handshake_id, started_at DESC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -199,6 +247,11 @@ const MAX_AUDIT_LIST: usize = 100;
 const MAX_QUERY_TERMS: usize = 16;
 const MAX_TERM_CHARS: usize = 64;
 const MAX_QUERY_CHARS: usize = 512;
+const MAX_HANDSHAKE_LIST: usize = 200;
+const MAX_WORDLIST_LIST: usize = 200;
+const MAX_CRACK_RUNS: usize = 200;
+const MAX_HANDSHAKE_NAME_CHARS: usize = 120;
+const MAX_HANDSHAKE_TEXT_CHARS: usize = 4000;
 const MAX_INDEX_TITLE_CHARS: usize = 500;
 const MAX_INDEX_BODY_CHARS: usize = 4000;
 const PROJECT_ID_ATTEMPTS: usize = 8;
@@ -663,6 +716,60 @@ pub struct AuditEvent {
     pub at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandshakeRecord {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub bssid: Option<String>,
+    pub ssid: Option<String>,
+    pub channel: Option<u8>,
+    pub kind: String,
+    pub hash_type: String,
+    pub source: String,
+    pub path: String,
+    pub sha256: String,
+    pub size_bytes: u64,
+    pub status: String,
+    pub verify_detail: String,
+    pub cracked: bool,
+    pub passphrase: Option<String>,
+    pub crack_status: String,
+    pub crack_tool: Option<String>,
+    pub crack_message: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub cracked_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordlistRecord {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub source: String,
+    pub sha256: String,
+    pub size_bytes: u64,
+    pub line_count: usize,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrackRunRecord {
+    pub id: String,
+    pub handshake_id: String,
+    pub wordlist_id: Option<String>,
+    pub tool: String,
+    pub hash_type: String,
+    pub status: String,
+    pub message: String,
+    pub started_at: i64,
+    pub finished_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolIndexRecord {
     pub id: String,
@@ -759,6 +866,18 @@ impl Store {
 
     pub fn reports_dir(&self) -> &Path {
         &self.reports_dir
+    }
+
+    pub fn handshakes_dir(&self) -> PathBuf {
+        self.data_dir.join("handshakes")
+    }
+
+    pub fn wordlists_dir(&self) -> PathBuf {
+        self.data_dir.join("wordlists")
+    }
+
+    pub fn captures_dir(&self) -> PathBuf {
+        self.data_dir.join("captures")
     }
 
     pub fn job_output_path(&self, job_id: &str) -> PathBuf {
@@ -1503,6 +1622,271 @@ impl Store {
         })
     }
 
+    pub fn insert_handshake(&self, record: &HandshakeRecord) -> Result<(), AppError> {
+        validate_handshake(record)?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            connection.execute(
+                "INSERT INTO wifi_handshakes (id, project_id, name, bssid, ssid, channel, kind, \
+                 hash_type, source, path, sha256, size_bytes, status, verify_detail, cracked, \
+                 passphrase, crack_status, crack_tool, crack_message, created_at, updated_at, cracked_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.name,
+                    record.bssid,
+                    record.ssid,
+                    record.channel.map(i64::from),
+                    record.kind,
+                    record.hash_type,
+                    record.source,
+                    record.path,
+                    record.sha256,
+                    i64::try_from(record.size_bytes).unwrap_or(i64::MAX),
+                    record.status,
+                    record.verify_detail,
+                    i64::from(record.cracked),
+                    record.passphrase,
+                    record.crack_status,
+                    record.crack_tool,
+                    record.crack_message,
+                    record.created_at,
+                    record.updated_at,
+                    record.cracked_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_handshake(&self, record: &HandshakeRecord) -> Result<(), AppError> {
+        validate_handshake(record)?;
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE wifi_handshakes SET name = ?2, bssid = ?3, ssid = ?4, channel = ?5, \
+                 kind = ?6, hash_type = ?7, source = ?8, path = ?9, sha256 = ?10, size_bytes = ?11, \
+                 status = ?12, verify_detail = ?13, cracked = ?14, passphrase = ?15, \
+                 crack_status = ?16, crack_tool = ?17, crack_message = ?18, updated_at = ?19, \
+                 cracked_at = ?20 WHERE id = ?1",
+                params![
+                    record.id,
+                    record.name,
+                    record.bssid,
+                    record.ssid,
+                    record.channel.map(i64::from),
+                    record.kind,
+                    record.hash_type,
+                    record.source,
+                    record.path,
+                    record.sha256,
+                    i64::try_from(record.size_bytes).unwrap_or(i64::MAX),
+                    record.status,
+                    record.verify_detail,
+                    i64::from(record.cracked),
+                    record.passphrase,
+                    record.crack_status,
+                    record.crack_tool,
+                    record.crack_message,
+                    record.updated_at,
+                    record.cracked_at
+                ],
+            )?;
+            if changed == 0 {
+                return Err(AppError::invalid(format!("unknown handshake: {}", record.id)));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn get_handshake(&self, id: &str) -> Result<Option<HandshakeRecord>, AppError> {
+        self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT id, project_id, name, bssid, ssid, channel, kind, hash_type, source, \
+                     path, sha256, size_bytes, status, verify_detail, cracked, passphrase, \
+                     crack_status, crack_tool, crack_message, created_at, updated_at, cracked_at \
+                     FROM wifi_handshakes WHERE id = ?1",
+                    [id],
+                    handshake_from_row,
+                )
+                .optional()
+                .map_err(AppError::from)
+        })
+    }
+
+    pub fn list_handshakes(
+        &self,
+        project_id: Option<&str>,
+    ) -> Result<Vec<HandshakeRecord>, AppError> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, name, bssid, ssid, channel, kind, hash_type, source, \
+                 path, sha256, size_bytes, status, verify_detail, cracked, passphrase, \
+                 crack_status, crack_tool, crack_message, created_at, updated_at, cracked_at \
+                 FROM wifi_handshakes WHERE (?1 IS NULL OR project_id = ?1) \
+                 ORDER BY created_at DESC, id DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(
+                params![project_id, MAX_HANDSHAKE_LIST as i64],
+                handshake_from_row,
+            )?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn delete_handshake(&self, id: &str) -> Result<Option<HandshakeRecord>, AppError> {
+        self.with_connection(|connection| {
+            let existing = connection
+                .query_row(
+                    "SELECT id, project_id, name, bssid, ssid, channel, kind, hash_type, source, \
+                     path, sha256, size_bytes, status, verify_detail, cracked, passphrase, \
+                     crack_status, crack_tool, crack_message, created_at, updated_at, cracked_at \
+                     FROM wifi_handshakes WHERE id = ?1",
+                    [id],
+                    handshake_from_row,
+                )
+                .optional()?;
+            connection.execute("DELETE FROM wifi_handshakes WHERE id = ?1", [id])?;
+            Ok(existing)
+        })
+    }
+
+    pub fn insert_wordlist(&self, record: &WordlistRecord) -> Result<(), AppError> {
+        validate_wordlist(record)?;
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO wordlists (id, name, path, source, sha256, size_bytes, line_count, created_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    record.id,
+                    record.name,
+                    record.path,
+                    record.source,
+                    record.sha256,
+                    i64::try_from(record.size_bytes).unwrap_or(i64::MAX),
+                    i64::try_from(record.line_count).unwrap_or(i64::MAX),
+                    record.created_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_wordlist(&self, id: &str) -> Result<Option<WordlistRecord>, AppError> {
+        self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT id, name, path, source, sha256, size_bytes, line_count, created_at \
+                     FROM wordlists WHERE id = ?1",
+                    [id],
+                    wordlist_from_row,
+                )
+                .optional()
+                .map_err(AppError::from)
+        })
+    }
+
+    pub fn list_wordlists(&self) -> Result<Vec<WordlistRecord>, AppError> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, name, path, source, sha256, size_bytes, line_count, created_at \
+                 FROM wordlists ORDER BY created_at DESC, id DESC LIMIT ?1",
+            )?;
+            let rows = statement.query_map([MAX_WORDLIST_LIST as i64], wordlist_from_row)?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn delete_wordlist(&self, id: &str) -> Result<Option<WordlistRecord>, AppError> {
+        self.with_connection(|connection| {
+            let existing = connection
+                .query_row(
+                    "SELECT id, name, path, source, sha256, size_bytes, line_count, created_at \
+                     FROM wordlists WHERE id = ?1",
+                    [id],
+                    wordlist_from_row,
+                )
+                .optional()?;
+            connection.execute("DELETE FROM wordlists WHERE id = ?1", [id])?;
+            Ok(existing)
+        })
+    }
+
+    pub fn insert_crack_run(&self, record: &CrackRunRecord) -> Result<(), AppError> {
+        validate_crack_run(record)?;
+        self.with_connection(|connection| {
+            let exists: Option<i64> = connection
+                .query_row(
+                    "SELECT 1 FROM wifi_handshakes WHERE id = ?1",
+                    [&record.handshake_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if exists.is_none() {
+                return Err(AppError::invalid("unknown handshake for crack run"));
+            }
+            connection.execute(
+                "INSERT INTO crack_runs (id, handshake_id, wordlist_id, tool, hash_type, status, \
+                 message, started_at, finished_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    record.id,
+                    record.handshake_id,
+                    record.wordlist_id,
+                    record.tool,
+                    record.hash_type,
+                    record.status,
+                    record.message,
+                    record.started_at,
+                    record.finished_at
+                ],
+            )?;
+            connection.execute(
+                "DELETE FROM crack_runs WHERE handshake_id = ?1 AND id NOT IN \
+                 (SELECT id FROM crack_runs WHERE handshake_id = ?1 ORDER BY started_at DESC, id DESC LIMIT ?2)",
+                params![record.handshake_id, MAX_CRACK_RUNS as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_crack_runs(&self, handshake_id: &str) -> Result<Vec<CrackRunRecord>, AppError> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, handshake_id, wordlist_id, tool, hash_type, status, message, \
+                 started_at, finished_at FROM crack_runs WHERE handshake_id = ?1 \
+                 ORDER BY started_at DESC, id DESC LIMIT ?2",
+            )?;
+            let rows =
+                statement.query_map(params![handshake_id, MAX_CRACK_RUNS as i64], |row| {
+                    Ok(CrackRunRecord {
+                        id: row.get(0)?,
+                        handshake_id: row.get(1)?,
+                        wordlist_id: row.get(2)?,
+                        tool: row.get(3)?,
+                        hash_type: row.get(4)?,
+                        status: row.get(5)?,
+                        message: row.get(6)?,
+                        started_at: row.get(7)?,
+                        finished_at: row.get(8)?,
+                    })
+                })?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
     pub fn index_document(
         &self,
         kind: SearchKind,
@@ -1880,6 +2264,169 @@ fn severity_rank(severity: &str) -> u8 {
         "low" => 1,
         _ => 0,
     }
+}
+
+fn handshake_from_row(row: &Row<'_>) -> rusqlite::Result<HandshakeRecord> {
+    let channel: Option<i64> = row.get(5)?;
+    let size_bytes: i64 = row.get(11)?;
+    let cracked: i64 = row.get(14)?;
+    Ok(HandshakeRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        name: row.get(2)?,
+        bssid: row.get(3)?,
+        ssid: row.get(4)?,
+        channel: channel.and_then(|value| u8::try_from(value).ok()),
+        kind: row.get(6)?,
+        hash_type: row.get(7)?,
+        source: row.get(8)?,
+        path: row.get(9)?,
+        sha256: row.get(10)?,
+        size_bytes: u64::try_from(size_bytes).unwrap_or(0),
+        status: row.get(12)?,
+        verify_detail: row.get(13)?,
+        cracked: cracked != 0,
+        passphrase: row.get(15)?,
+        crack_status: row.get(16)?,
+        crack_tool: row.get(17)?,
+        crack_message: row.get(18)?,
+        created_at: row.get(19)?,
+        updated_at: row.get(20)?,
+        cracked_at: row.get(21)?,
+    })
+}
+
+fn wordlist_from_row(row: &Row<'_>) -> rusqlite::Result<WordlistRecord> {
+    let size_bytes: i64 = row.get(5)?;
+    let line_count: i64 = row.get(6)?;
+    Ok(WordlistRecord {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        path: row.get(2)?,
+        source: row.get(3)?,
+        sha256: row.get(4)?,
+        size_bytes: u64::try_from(size_bytes).unwrap_or(0),
+        line_count: usize::try_from(line_count).unwrap_or(0),
+        created_at: row.get(7)?,
+    })
+}
+
+fn validate_handshake(record: &HandshakeRecord) -> Result<(), AppError> {
+    validate_audit_id("handshake id", &record.id)?;
+    validate_audit_text("handshake project", &record.project_id, 1, 128)?;
+    validate_audit_text("handshake name", &record.name, 1, MAX_HANDSHAKE_NAME_CHARS)?;
+    if let Some(bssid) = &record.bssid {
+        validate_mac_text("handshake bssid", bssid)?;
+    }
+    if let Some(ssid) = &record.ssid
+        && (ssid.chars().count() > 128 || ssid.chars().any(char::is_control))
+    {
+        return Err(AppError::invalid("handshake ssid is invalid"));
+    }
+    if let Some(channel) = record.channel
+        && !(1..=233).contains(&channel)
+    {
+        return Err(AppError::invalid("handshake channel is invalid"));
+    }
+    for (label, value, max) in [
+        ("handshake kind", &record.kind, 32),
+        ("handshake hash type", &record.hash_type, 80),
+        ("handshake source", &record.source, 32),
+        ("handshake status", &record.status, 32),
+        ("handshake crack status", &record.crack_status, 32),
+        ("handshake verify detail", &record.verify_detail, 2000),
+    ] {
+        validate_audit_text(label, value, 1, max)?;
+    }
+    validate_audit_text("handshake path", &record.path, 1, 1024)?;
+    if record
+        .path
+        .chars()
+        .any(|character| character == '\0' || character == '\n' || character == '\r')
+    {
+        return Err(AppError::invalid("handshake path is invalid"));
+    }
+    if record.sha256.len() != 64 || !record.sha256.chars().all(|value| value.is_ascii_hexdigit()) {
+        return Err(AppError::invalid("handshake hash is invalid"));
+    }
+    if let Some(passphrase) = &record.passphrase {
+        validate_handshake_secret(passphrase)?;
+    }
+    if let Some(tool) = &record.crack_tool {
+        validate_audit_text("handshake crack tool", tool, 1, 64)?;
+    }
+    if let Some(message) = &record.crack_message
+        && (message.chars().count() > MAX_HANDSHAKE_TEXT_CHARS
+            || message.chars().any(char::is_control))
+    {
+        return Err(AppError::invalid("handshake crack message is invalid"));
+    }
+    if record.created_at <= 0 || record.updated_at < record.created_at {
+        return Err(AppError::invalid("handshake timestamps are invalid"));
+    }
+    if let Some(cracked_at) = record.cracked_at
+        && cracked_at < record.created_at
+    {
+        return Err(AppError::invalid("handshake cracked time is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_handshake_secret(value: &str) -> Result<(), AppError> {
+    let length = value.chars().count();
+    if !(8..=63).contains(&length) || value.chars().any(char::is_control) {
+        return Err(AppError::invalid("handshake passphrase is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_mac_text(label: &str, value: &str) -> Result<(), AppError> {
+    let valid = value.len() == 17
+        && value.bytes().enumerate().all(|(index, byte)| {
+            if index % 3 == 2 {
+                byte == b':'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        });
+    if !valid {
+        return Err(AppError::invalid(format!("{label} is invalid")));
+    }
+    Ok(())
+}
+
+fn validate_wordlist(record: &WordlistRecord) -> Result<(), AppError> {
+    validate_audit_id("wordlist id", &record.id)?;
+    validate_audit_text("wordlist name", &record.name, 1, MAX_HANDSHAKE_NAME_CHARS)?;
+    validate_audit_text("wordlist path", &record.path, 1, 1024)?;
+    validate_audit_text("wordlist source", &record.source, 1, 32)?;
+    if record.sha256.len() != 64 || !record.sha256.chars().all(|value| value.is_ascii_hexdigit()) {
+        return Err(AppError::invalid("wordlist hash is invalid"));
+    }
+    if record.created_at <= 0 {
+        return Err(AppError::invalid("wordlist timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_crack_run(record: &CrackRunRecord) -> Result<(), AppError> {
+    validate_audit_id("crack run id", &record.id)?;
+    validate_audit_id("crack run handshake id", &record.handshake_id)?;
+    if let Some(wordlist_id) = &record.wordlist_id {
+        validate_audit_id("crack run wordlist id", wordlist_id)?;
+    }
+    validate_audit_text("crack run tool", &record.tool, 1, 64)?;
+    validate_audit_text("crack run hash type", &record.hash_type, 1, 80)?;
+    validate_audit_text("crack run status", &record.status, 1, 32)?;
+    if record.message.chars().count() > MAX_HANDSHAKE_TEXT_CHARS
+        || record.message.chars().any(char::is_control)
+    {
+        return Err(AppError::invalid("crack run message is invalid"));
+    }
+    if record.started_at <= 0 || record.finished_at < record.started_at {
+        return Err(AppError::invalid("crack run timestamps are invalid"));
+    }
+    Ok(())
 }
 
 fn validate_audit(record: &AuditRecord) -> Result<(), AppError> {
@@ -2873,7 +3420,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_v3_database_migrates_to_v4_without_losing_rows() {
+    fn schema_v3_database_migrates_to_current_without_losing_rows() {
         let directory = tempfile::tempdir().expect("temp dir");
         let path = directory.path().join("db.sqlite3");
         {
@@ -2917,7 +3464,7 @@ mod tests {
                 )
                 .expect("seed v3 schema");
         }
-        let store = Store::open(&path).expect("migrate v3 to v4");
+        let store = Store::open(&path).expect("migrate v3 to current");
         let jobs = store.list_jobs(Some("scratch"), 20).expect("jobs");
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].id, "job-old");
@@ -2932,7 +3479,7 @@ mod tests {
             .with_connection(|connection| {
                 let version: i64 =
                     connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-                assert_eq!(version, 4);
+                assert_eq!(version, SCHEMA_VERSION);
                 let index_count: i64 = connection.query_row(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'jobs_audit_idx'",
                     [],
@@ -2963,7 +3510,7 @@ mod tests {
             .with_connection(|connection| {
                 let version: i64 =
                     connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-                assert_eq!(version, 4);
+                assert_eq!(version, SCHEMA_VERSION);
                 let columns = |table: &str| -> Result<Vec<String>, AppError> {
                     let mut statement =
                         connection.prepare(&format!("PRAGMA table_info({table})"))?;
@@ -2980,6 +3527,213 @@ mod tests {
                 Ok(())
             })
             .expect("schema columns");
+    }
+
+    #[test]
+    fn schema_v4_database_migrates_to_v5_and_adds_wifi_tables() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open v4");
+            connection
+                .execute_batch(
+                    "CREATE TABLE projects (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        scope TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL
+                    );
+                    CREATE TABLE jobs (
+                        id TEXT PRIMARY KEY,
+                        project_id TEXT NOT NULL,
+                        tool TEXT NOT NULL,
+                        args_json TEXT NOT NULL,
+                        cwd TEXT,
+                        status TEXT NOT NULL,
+                        exit_code INTEGER,
+                        started_at INTEGER NOT NULL,
+                        finished_at INTEGER,
+                        output_path TEXT,
+                        audit_id TEXT,
+                        audit_stage TEXT
+                    );
+                    CREATE TABLE audits (
+                        id TEXT PRIMARY KEY,
+                        project_id TEXT NOT NULL,
+                        interface TEXT NOT NULL,
+                        subnet TEXT NOT NULL,
+                        gateway TEXT,
+                        level TEXT NOT NULL,
+                        global_mode_start TEXT NOT NULL,
+                        global_mode_end TEXT,
+                        status TEXT NOT NULL,
+                        abort_reason TEXT,
+                        attestation_at INTEGER NOT NULL,
+                        pack_version TEXT NOT NULL,
+                        app_version TEXT NOT NULL,
+                        started_at INTEGER NOT NULL,
+                        finished_at INTEGER,
+                        retest_of TEXT
+                    );
+                    INSERT INTO projects (id, name, scope, created_at, updated_at)
+                    VALUES ('scratch', 'Scratch', '', 1, 1);
+                    INSERT INTO jobs (id, project_id, tool, args_json, cwd, status, exit_code, started_at, finished_at, output_path, audit_id, audit_stage)
+                    VALUES ('job-v4', 'scratch', 'nmap', '[\"-sn\"]', NULL, 'exited', 0, 10, 20, NULL, NULL, NULL);
+                    INSERT INTO audits (id, project_id, interface, subnet, gateway, level, global_mode_start, status, attestation_at, pack_version, app_version, started_at, retest_of)
+                    VALUES ('audit-v4', 'scratch', 'lan0', '192.168.1.0/24', '192.168.1.1', 'safe', 'safe', 'completed', 10, '2026.12.1', '0.1.0', 10, NULL);
+                    PRAGMA user_version = 4;",
+                )
+                .expect("seed v4 schema");
+        }
+        let store = Store::open(&path).expect("migrate v4 to v5");
+        assert_eq!(store.list_jobs(Some("scratch"), 20).expect("jobs").len(), 1);
+        assert!(store.get_audit("audit-v4").expect("audit").is_some());
+        store
+            .with_connection(|connection| {
+                let version: i64 =
+                    connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+                assert_eq!(version, 5);
+                for table in ["wifi_handshakes", "wordlists", "crack_runs"] {
+                    let count: i64 = connection.query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                        [table],
+                        |row| row.get(0),
+                    )?;
+                    assert_eq!(count, 1, "missing table {table}");
+                }
+                Ok(())
+            })
+            .expect("schema v5 tables");
+    }
+
+    fn sample_handshake(project_id: &str) -> HandshakeRecord {
+        HandshakeRecord {
+            id: "hs-test-1".to_string(),
+            project_id: project_id.to_string(),
+            name: "Lab handshake".to_string(),
+            bssid: Some("02:00:00:00:00:01".to_string()),
+            ssid: Some("Lab".to_string()),
+            channel: Some(6),
+            kind: "pcap".to_string(),
+            hash_type: "wpa-handshake".to_string(),
+            source: "import".to_string(),
+            path: "/tmp/private/handshakes/hs-test-1.cap".to_string(),
+            sha256: "a".repeat(64),
+            size_bytes: 512,
+            status: "verified".to_string(),
+            verify_detail: "1 handshake".to_string(),
+            cracked: false,
+            passphrase: None,
+            crack_status: "idle".to_string(),
+            crack_tool: None,
+            crack_message: None,
+            created_at: 100,
+            updated_at: 100,
+            cracked_at: None,
+        }
+    }
+
+    #[test]
+    fn wordlists_and_handshakes_round_trip_with_validation() {
+        let store = Store::open_in_memory().expect("store");
+        let mut handshake = sample_handshake("scratch");
+        store
+            .insert_handshake(&handshake)
+            .expect("insert handshake");
+        assert_eq!(
+            store.list_handshakes(Some("scratch")).expect("list").len(),
+            1
+        );
+        assert_eq!(
+            store
+                .list_handshakes(Some("missing"))
+                .expect("filtered")
+                .len(),
+            0
+        );
+
+        handshake.cracked = true;
+        handshake.passphrase = Some("correcthorse".to_string());
+        handshake.crack_status = "found".to_string();
+        handshake.crack_tool = Some("aircrack-ng".to_string());
+        handshake.crack_message = Some("key recovered".to_string());
+        handshake.cracked_at = Some(200);
+        handshake.updated_at = 200;
+        store
+            .update_handshake(&handshake)
+            .expect("update handshake");
+        let loaded = store
+            .get_handshake("hs-test-1")
+            .expect("get")
+            .expect("present");
+        assert!(loaded.cracked);
+        assert_eq!(loaded.passphrase.as_deref(), Some("correcthorse"));
+
+        let mut bad = sample_handshake("scratch");
+        bad.id = "hs-bad".to_string();
+        bad.passphrase = Some("short".to_string());
+        bad.cracked = true;
+        assert!(store.insert_handshake(&bad).is_err());
+        bad.passphrase = None;
+        bad.sha256 = "not-a-hash".to_string();
+        assert!(store.insert_handshake(&bad).is_err());
+        bad.sha256 = "a".repeat(64);
+        bad.project_id = "missing".to_string();
+        assert!(store.insert_handshake(&bad).is_err());
+
+        let wordlist = WordlistRecord {
+            id: "wl-test-1".to_string(),
+            name: "Lab words".to_string(),
+            path: "/tmp/private/wordlists/wl-test-1.txt".to_string(),
+            source: "import".to_string(),
+            sha256: "b".repeat(64),
+            size_bytes: 32,
+            line_count: 4,
+            created_at: 100,
+        };
+        store.insert_wordlist(&wordlist).expect("insert wordlist");
+        assert_eq!(store.list_wordlists().expect("wordlists").len(), 1);
+        assert_eq!(
+            store
+                .get_wordlist("wl-test-1")
+                .expect("get")
+                .expect("present")
+                .line_count,
+            4
+        );
+
+        let run = CrackRunRecord {
+            id: "crack-1".to_string(),
+            handshake_id: "hs-test-1".to_string(),
+            wordlist_id: Some("wl-test-1".to_string()),
+            tool: "aircrack-ng".to_string(),
+            hash_type: "wpa-handshake".to_string(),
+            status: "found".to_string(),
+            message: "key recovered".to_string(),
+            started_at: 300,
+            finished_at: 400,
+        };
+        store.insert_crack_run(&run).expect("insert crack run");
+        assert_eq!(store.list_crack_runs("hs-test-1").expect("runs").len(), 1);
+        assert!(
+            store
+                .delete_handshake("hs-test-1")
+                .expect("delete")
+                .is_some()
+        );
+        assert!(
+            store
+                .list_crack_runs("hs-test-1")
+                .expect("cascade")
+                .is_empty()
+        );
+        assert!(
+            store
+                .delete_wordlist("wl-test-1")
+                .expect("delete wordlist")
+                .is_some()
+        );
     }
 
     #[test]

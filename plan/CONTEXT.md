@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Date: 2026-12-14. The repository is public at `Santolass06/crucible`. The
+Date: 2026-12-15. The repository is public at `Santolass06/crucible`. The
 detailed plan is closed (Topics 0–12). M0, M1, M2A, M2B and the full M2.5 Home
 Network Audit are implemented and gate-green: shell, settings, Safety Mode,
 tool registry, Doctor, adapters, runner, helper self-check, PTY terminal, Nmap
@@ -14,9 +14,18 @@ adds Safe and Intrusive levels with per-device intrusive opt-in, one reviewed
 intrusive Anpviz variant, mDNS/TLS/ONVIF/RTSP/SMB fingerprints, link-loss
 cancellation, retest lineage with resolved/open findings, audit/device/finding
 search indexing, `jobs.audit_id`/`audit_stage`, private redacted Markdown/JSON
-reports and a Lean audit model with a 780-vector differential test. The gate is
-241 Rust and 136 frontend tests (377 total); proof is in `plan/sprint-06.md`
-with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
+reports and a Lean audit model with a 780-vector differential test. M3 WiFi isolation is implemented and gate-green: adapter fingerprint
+selection, isolated whole-wiphy namespace sessions through the root helper,
+target-only rfkill, regulatory watchdog/restore, scan, monitor channel, bounded
+airodump capture, injection probe, gated deauth/WPS, MAC change/restore,
+handshake storage/import/export/verify, wordlists, aircrack-ng/hashcat crack
+plans, schema v5 WiFi tables and 0600 evidence, plus a Lean WiFi model and
+336-line differential test. Real MT7612U and kill -9 recovery proof is in
+`docs/proof/sprint-07-wifi.md` with screenshots
+`docs/screenshots/m3-wifi-session.png` and
+`docs/screenshots/m3-wifi-handshake-cracked.png`. The gate is
+279 Rust and 146 frontend tests (425 total); Sprint 06 proof is in
+`plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,
 `docs/screenshots/m2.5-retest-resolved.png`,
@@ -35,7 +44,8 @@ tests. No full mutation report is claimed.
 Downloaded CVE packs and signature/update verification are not implemented.
 Destructive home-audit content, default-credential attempts, HTTPS/SMB/RDP
 probes outside the home audit's fingerprint scope, a full IEEE OUI database and
-a timestamped token-bucket test remain deferred. M3 WiFi isolation is next.
+a timestamped token-bucket test remain deferred. M3 WiFi isolation is complete;
+M4 (Metasploit, Arsenal, Hydra, Cameradar, reports) is next.
 
 ## What this is
 
@@ -130,19 +140,21 @@ manager and diagnostics, and no VNC.
 
 ## Open questions
 
-- Probe the external MT7612U injection and band/channel matrix; the internal
-  RTL8852BE injection remains unknown and must be reported, not assumed.
+- Probe the external MT7612U band/channel matrix and real-RF deauth/WPS against
+  a spare lab AP; the injection probe (`aireplay-ng --test`) passed on the
+  external MT7612U. The internal RTL8852BE injection remains unknown and must
+  be reported, not assumed.
 - BLE lab devices available for WhisperPair testing.
 - Whether to publish the package in `omacom/omarchy-pkgs` later.
 - Which destructive variants ship in the first pack (BlueKeep active scan,
   CVE-2022-27255 crash probe, SMBGhost crash probe), and their exact warnings.
-- M0 implementation is complete; helper installation and polkit wiring are
-  still open.
+- M0 implementation is complete; helper packaging, polkit/sudoers wiring and
+  boot recovery unit are still open (helper was installed manually for the
+  Sprint 07 proof).
 - Content ships Safe variants for all twelve entries plus one reviewed
   Intrusive variant (Anpviz CVE-2024-35341 `config-xml-export`, per-device
   opt-in). Destructive content and default-credential attempts still need an
   owner decision and reviewed spare-device fixtures; the engine, policy model
   and UI gate already support the modes and refuse destructive content.
-- M2.5 is complete. The next product milestone is M3 WiFi isolation: adapter
-  assignment, monitor mode in the isolated namespace, capture, deauth, WPS
-  engine port, handshakes and cleanup.
+- M2.5 and M3 WiFi isolation are complete. The next product milestone is M4:
+  Metasploit profiles, Arsenal execution, Hydra, Cameradar and reports.

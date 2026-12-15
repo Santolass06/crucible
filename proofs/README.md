@@ -62,6 +62,29 @@ compares all 780 lines with `scope_policy_allows`, `usable_host`,
 Lean files. CI still does not install Lean and keeps the explicit skip; install
 Lean 4.36 or newer to run the differential in the gate.
 
+## WiFi Isolation Model
+
+`WifiModel.lean` is a self-contained model of the WiFi isolation state machine,
+capability matrix and per-action Safety Mode gate:
+
+- Phase machine: `Phase`, `Event`, `nextPhase`. Proved: `recover_always_recovers`,
+  `recovering_never_resumes`, `stopping_stops_to_restoring`,
+  `restoring_returns_host`.
+- Capability/action gate: `capabilityManaged`, `capabilityMonitor`,
+  `capabilityInjection`, `capabilityAp`, `actionAllowed`. Proved:
+  `deauth_needs_destructive`, `wps_needs_destructive`,
+  `capture_needs_monitor`, `shared_mac_needs_proof`.
+- Shared MAC gate: `sharedMacChangeAllowed`.
+
+`lean --run proofs/WifiModel.lean` prints 336 deterministic truth-table lines:
+80 phase transitions, 240 action/gate rows (four capability booleans x five
+actions x three Safety Modes) and 16 shared-MAC rows. The Rust test
+`the_lean_wifi_model_agrees_with_the_rust_policy` in
+`src-tauri/tests/wifi_model.rs` compares every line with `advance_phase`,
+`capability_matrix`, `action_allowed` and `shared_mac_change_allowed`.
+`wifi_model_vectors_are_non_empty_and_include_the_proven_cases` checks the
+proven cases.
+
 ## Follow-ups
 
 - CI does not install Lean yet. Add a pinned Lean 4 job, then turn the skip in

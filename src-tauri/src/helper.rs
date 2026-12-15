@@ -1,26 +1,84 @@
 use std::io::{Read, Write};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::wifi::ops;
+use crate::wifi::policy::AdapterIdentity;
+
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    verb: Verb,
-    #[serde(default)]
-    tool: Option<String>,
-    #[serde(default)]
-    args: Option<Vec<String>>,
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "verb", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Request {
+    #[serde(rename = "self-check")]
+    SelfCheck,
+    #[serde(rename = "netns.start")]
+    NetnsStart {
+        adapter: AdapterIdentity,
+        shared: bool,
+        shared_ack: bool,
+    },
+    #[serde(rename = "netns.monitor")]
+    NetnsMonitor { channel: u32 },
+    #[serde(rename = "netns.scan")]
+    NetnsScan,
+    #[serde(rename = "netns.probe")]
+    NetnsProbe,
+    #[serde(rename = "netns.capture")]
+    NetnsCapture {
+        prefix: String,
+        #[serde(default)]
+        bssid: Option<String>,
+        duration_ms: u64,
+    },
+    #[serde(rename = "netns.deauth")]
+    NetnsDeauth {
+        bssid: String,
+        #[serde(default)]
+        client: Option<String>,
+        count: u32,
+        #[serde(default)]
+        broadcast: bool,
+        channel: u32,
+    },
+    #[serde(rename = "netns.wps")]
+    NetnsWps {
+        bssid: String,
+        channel: u32,
+        duration_ms: u64,
+    },
+    #[serde(rename = "netns.mac")]
+    NetnsMac { mac: String },
+    #[serde(rename = "netns.stop")]
+    NetnsStop,
+    #[serde(rename = "netns.recover")]
+    NetnsRecover,
+    #[serde(rename = "netns.state")]
+    NetnsState,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Verb {
-    SelfCheck,
+impl Request {
+    pub fn verb_name(&self) -> &'static str {
+        match self {
+            Request::SelfCheck => "self-check",
+            Request::NetnsStart { .. } => "netns.start",
+            Request::NetnsMonitor { .. } => "netns.monitor",
+            Request::NetnsScan => "netns.scan",
+            Request::NetnsProbe => "netns.probe",
+            Request::NetnsCapture { .. } => "netns.capture",
+            Request::NetnsDeauth { .. } => "netns.deauth",
+            Request::NetnsWps { .. } => "netns.wps",
+            Request::NetnsMac { .. } => "netns.mac",
+            Request::NetnsStop => "netns.stop",
+            Request::NetnsRecover => "netns.recover",
+            Request::NetnsState => "netns.state",
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HelperResponse {
     pub ok: bool,
     pub verb: String,
@@ -30,16 +88,46 @@ pub struct HelperResponse {
     pub euid: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stdout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timed_out: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
 }
 
 impl HelperResponse {
-    fn error(verb: &str, message: impl Into<String>) -> Self {
+    pub fn error(verb: &str, message: impl Into<String>) -> Self {
         Self {
             ok: false,
             verb: verb.to_string(),
             version: None,
             euid: None,
             error: Some(message.into()),
+            stdout: None,
+            stderr: None,
+            exit_code: None,
+            timed_out: None,
+            data: None,
+        }
+    }
+
+    pub fn success(verb: &str, data: serde_json::Value) -> Self {
+        Self {
+            ok: true,
+            verb: verb.to_string(),
+            version: None,
+            euid: None,
+            error: None,
+            stdout: None,
+            stderr: None,
+            exit_code: None,
+            timed_out: None,
+            data: (!data.is_null()).then_some(data),
         }
     }
 
@@ -50,7 +138,28 @@ impl HelperResponse {
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             euid: Some(nix::unistd::geteuid().as_raw()),
             error: None,
+            stdout: None,
+            stderr: None,
+            exit_code: None,
+            timed_out: None,
+            data: None,
         }
+    }
+}
+
+fn allowed_fields(verb: &str) -> Option<&'static [&'static str]> {
+    match verb {
+        "self-check" => Some(&["verb"]),
+        "netns.start" => Some(&["verb", "adapter", "shared", "shared_ack"]),
+        "netns.monitor" => Some(&["verb", "channel"]),
+        "netns.scan" | "netns.probe" | "netns.stop" | "netns.recover" | "netns.state" => {
+            Some(&["verb"])
+        }
+        "netns.capture" => Some(&["verb", "prefix", "bssid", "duration_ms"]),
+        "netns.deauth" => Some(&["verb", "bssid", "client", "count", "broadcast", "channel"]),
+        "netns.wps" => Some(&["verb", "bssid", "channel", "duration_ms"]),
+        "netns.mac" => Some(&["verb", "mac"]),
+        _ => None,
     }
 }
 
@@ -61,25 +170,28 @@ pub fn handle_request(input: &str) -> HelperResponse {
             format!("request exceeds {MAX_REQUEST_BYTES} bytes"),
         );
     }
-    let request: Request = match serde_json::from_str(input) {
+    let value: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => {
+            return HelperResponse::error("unknown", format!("invalid request: {error}"));
+        }
+    };
+    if let Some(object) = value.as_object()
+        && let Some(verb) = object.get("verb").and_then(|value| value.as_str())
+        && let Some(allowed) = allowed_fields(verb)
+        && let Some(unknown) = object.keys().find(|key| !allowed.contains(&key.as_str()))
+    {
+        return HelperResponse::error("unknown", format!("unknown field: {unknown}"));
+    }
+    let request: Request = match serde_json::from_value(value) {
         Ok(request) => request,
         Err(error) => {
             return HelperResponse::error("unknown", format!("invalid request: {error}"));
         }
     };
-    match request.verb {
-        Verb::SelfCheck => {
-            if request.tool.is_some()
-                || request
-                    .args
-                    .as_ref()
-                    .is_some_and(|arguments| !arguments.is_empty())
-            {
-                HelperResponse::error("self-check", "self-check does not accept tool or args")
-            } else {
-                HelperResponse::self_check()
-            }
-        }
+    match request {
+        Request::SelfCheck => HelperResponse::self_check(),
+        _ => ops::execute(&request, &ops::RealHost, Path::new(ops::RUN_DIR)),
     }
 }
 
@@ -166,5 +278,28 @@ mod tests {
                 .as_deref()
                 .is_some_and(|error| error.contains("exceeds"))
         );
+    }
+
+    #[test]
+    fn helper_parses_typed_netns_requests() {
+        let payload = serde_json::json!({
+            "verb": "netns.monitor",
+            "channel": 6
+        })
+        .to_string();
+        let request: Request = serde_json::from_str(&payload).expect("parse monitor");
+        assert_eq!(request.verb_name(), "netns.monitor");
+        let unknown = serde_json::from_str::<Request>(
+            r#"{"verb":"netns.monitor","channel":6,"interface":"wlo1"}"#,
+        );
+        assert!(unknown.is_err());
+        let start = serde_json::json!({
+            "verb": "netns.start",
+            "adapter": {"mac":"00:c0:ca:00:00:01","phy":"phy0","usbPath":"usb2/2-1/2-1:1.0"},
+            "shared": false,
+            "shared_ack": false
+        })
+        .to_string();
+        assert!(serde_json::from_str::<Request>(&start).is_ok());
     }
 }

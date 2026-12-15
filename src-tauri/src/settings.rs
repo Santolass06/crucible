@@ -142,14 +142,20 @@ pub fn get_settings(state: State<'_, SettingsStore>) -> Result<Settings, AppErro
 }
 
 #[tauri::command]
-pub fn set_safety_mode(
+pub async fn set_safety_mode(
     state: State<'_, SettingsStore>,
+    wifi: State<'_, crate::wifi::WifiState>,
     mode: SafetyMode,
 ) -> Result<Settings, AppError> {
-    state.update(|mut settings| {
+    let previous = state.get()?.safety_mode;
+    let updated = state.update(|mut settings| {
         settings.safety_mode = mode;
         settings
-    })
+    })?;
+    if mode.rank() < previous.rank() {
+        crate::wifi::stop_for_safety_drop(wifi.inner()).await;
+    }
+    Ok(updated)
 }
 
 #[tauri::command]

@@ -123,6 +123,15 @@ Proof:
 - A handshake captured in a lab is cracked with a known wordlist.
 - A guard fails if code tries to put `wlo1` into monitor mode.
 
+Status: M3 is done in `plan/sprint-07.md` and
+`docs/proof/sprint-07-wifi.md`: fingerprint adapter selection, isolated wiphy
+namespace sessions, target-only rfkill and regulatory watchdog, shared-adapter
+transient monitor path, scan/monitor/capture/deauth/WPS/MAC operations,
+handshake storage and aircrack-ng/hashcat crack plans, wordlists, schema v5,
+Lean WiFi model and real MT7612U plus hwsim lab proof. Real RF deauth/WPS
+against a physical lab AP and physical shared-adapter mode remain explicitly
+recorded residuals.
+
 ## M4 — Metasploit, Arsenal, Hydra, Cameradar, reports (5–7 days)
 
 Deliverables:
