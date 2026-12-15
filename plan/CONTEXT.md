@@ -24,9 +24,10 @@ with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/proof/sprint-06-audit-report.md` and
 `docs/proof/sprint-06-retest-report.md`, and the earlier thin-slice proof in
 `plan/sprint-05.md`. CI run 49378818239 is green on the code/proof commit
-`679544f`. The current 100x/zero-bug impossibility proof for product, Doctor and
-tests is at the end of `plan/limits.md` (after Sprint 06, rerun on `7ce9482`; it
-found and locked the v3 to v4 migration bug).
+`679544f`; the post-Sprint-06 proof code is `7ce9482` and CI run 49424927661 is
+green on docs `64b0aaf`. The current 100x/zero-bug impossibility proof for
+product, Doctor and tests is at the end of `plan/limits.md` (after Sprint 06,
+rerun on `7ce9482`; it found and locked the v3 to v4 migration bug).
 Mutation testing was attempted with `cargo mutants --in-place` on the diff;
 the Tauri rebuild cost (tens to hundreds of seconds per mutant) prevented a
 complete run, and two partial link-monitor survivors were killed with new unit

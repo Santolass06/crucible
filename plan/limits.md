@@ -739,7 +739,8 @@ Home Audit synthetic run is described in `plan/sprint-05.md`; its fixture is
 ## Proof run: product, Doctor and tests, after Sprint 06 (full M2.5)
 
 Date: 2026-12-14 to 2026-12-15. Code at `7ce9482` (Sprint 06 feature code `be81500`, proof
-fixes `679544f`, migration fix `7ce9482`), docs updated in this commit. This
+fixes `679544f`, migration fix `7ce9482`), docs at `64b0aaf`; CI run
+49424927661 is green in 3m10s on `64b0aaf`. This
 run repeats the three-layer proof on the full M2.5 product and supersedes the
 post-thin-slice numbers above. It also found a real upgrade bug, recorded under
 "zero bugs" below.
