@@ -1,6 +1,6 @@
 # Sprint 08 — M4A Arsenal execution, Hydra, Cameradar and report bundle
 
-Status: done (gate-green; proof in `docs/proof/sprint-08-m4a.md`; CI recorded in CONTEXT.md)
+Status: done (gate-green; CI 49486918522 green on d532793; proof in `docs/proof/sprint-08-m4a.md`)
 Mode: gate-driven; backend and proof first, UI last
 
 ## Goal
@@ -104,6 +104,7 @@ the console/session lifecycle and lab target guard get their own proof.
   `docs/screenshots/m4a-hydra.png`, `docs/screenshots/m4a-cameradar.png`,
   `docs/screenshots/m4a-reports.png`; report:
   `docs/proof/m4a-project-report.md`.
+- CI: run 49486918522 green in 3m54s on code/proof commit `d532793`.
 
 ## Residual
 
