@@ -1353,7 +1353,8 @@ fixtures are in `scripts/audit_fixture.py`. WiFi timings and behavior come from
 Date: 2026-12-15. Code at `46b18df` (Sprint 08 feature code `d532793`,
 CI record `46b18df`); this proof document follows that code. The measurements
 were taken on the working tree with the same source, after the Sprint 08 gate
-and CI were green. This section supersedes the post-Sprint-07 numbers above.
+and CI were green. CI run 49506926268 is green in 3m18s on proof commit
+`90ef8b6`. This section supersedes the post-Sprint-07 numbers above.
 
 Environment: the same Arch/Omarchy reference host. Startup is the release
 binary (9,741,160 bytes, `npx tauri build --no-bundle`, no warnings, 95,412 ms)

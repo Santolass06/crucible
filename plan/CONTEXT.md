@@ -46,7 +46,8 @@ is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
 at the end of `plan/limits.md` (after Sprint 08/M4A, measured on `46b18df`;
 the product run migrated a v4 database to v6 and the M4A proof is in
-`docs/proof/sprint-08-m4a.md`).
+`docs/proof/sprint-08-m4a.md`). CI 49506926268 is green in 3m18s on the proof
+commit.
 Mutation testing was attempted with `cargo mutants --in-place` on the diff;
 the Tauri rebuild cost (tens to hundreds of seconds per mutant) prevented a
 complete run, and two partial link-monitor survivors were killed with new unit
