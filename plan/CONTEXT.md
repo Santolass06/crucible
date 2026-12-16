@@ -99,7 +99,8 @@ gate is now **391 Rust + 226 frontend = 617 passing tests** (12 Rust
 ignored); Sprint 12 proof is in `plan/sprint-12.md` and
 `docs/proof/sprint-12-ble-hfp.md` with screenshots
 `m5-settings-ble-privacy.png`, `m5-ble-hfp-diagnostics.png` and
-`m5-ble-hfp-failclosed.png`. Sprint 10 proof code is `7f175e3` and CI
+`m5-ble-hfp-failclosed.png`; code/proof commit `450566f`, CI run 49933984301
+green in 5m4s. Sprint 10 proof code is `7f175e3` and CI
 run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 `e46b939` and CI run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,

@@ -21,7 +21,7 @@ upload and pairing agent callbacks were exercised with unit/mock tests.
   `0b6f7ad66377b80e4cefd18b0b07bc9a98afda3649c24b1b82424b8c1ad6c8ac`;
   helper 2,977,768 bytes SHA-256
   `b68dbd5b803a8452992a3e82aec39952357009f04c85f8430159d1ec60d10273`.
-- CI run: to be recorded after the feature/proof push.
+- CI run **49933984301** is green in **5m4s** on code/proof commit `450566f`.
 
 ## Automated proof
 

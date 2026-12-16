@@ -94,6 +94,7 @@ never persisted, logged, exported or uploaded.
 
 ## Proof
 
+- CI: run 49933984301 green in 5m4s on code/proof commit `450566f`.
 - Gate: `scripts/test.sh` green (guards self-test and guards, ESLint, Vitest,
   Vite build, rustfmt, clippy `-D warnings`, Rust tests, Lean models);
   **391 Rust passed + 12 ignored + 226 frontend = 617 passing**; main bundle
