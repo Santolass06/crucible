@@ -27,7 +27,8 @@ carried the BlueZ scan proof.
   `c2d7c0e7d1bdea2ae0920b1d32621d178e8270c5f3f17e95fbd5d5f5d311f618`.
   An earlier full release build took 230,005 ms and was also warning-free; the
   final binary was rebuilt after the evidence-table CSS fix and used for the
-  final app screenshot.
+  final app screenshot. CI run 49914887641 is green in 5m13s on code/proof
+  commit `5497ac0`.
 
 ## Automated protocol and safety proof
 

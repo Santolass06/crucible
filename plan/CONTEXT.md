@@ -81,8 +81,8 @@ write gateway), and GeoMac (offline SVG world map, filters, pins, explicit
 Apple WLoc lookup via fixed-argv HTTPS curl, atomic JSON import, masked
 KML/CSV private exports). The gate is now **376 Rust + 219 frontend = 595
 tests** (12 Rust ignored); Sprint 11 proof is in `plan/sprint-11.md` and
-`docs/proof/sprint-11-ble-geomac.md` (CI run recorded after push); Sprint 10
-proof code is `7f175e3` and CI
+`docs/proof/sprint-11-ble-geomac.md`, code `5497ac0`, CI run 49914887641 green
+in 5m13s on `5497ac0`; Sprint 10 proof code is `7f175e3` and CI
 run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 `e46b939` and CI run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
