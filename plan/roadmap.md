@@ -211,9 +211,12 @@ Status: M5A (Sprint 11) is implemented in `plan/sprint-11.md` and
 history, GATT explorer, embedded 25-key/2,878-row WhisperPair model database,
 passive/active WhisperPair verification gated by Safety Mode, loopback Fast
 Pair simulator modes, Destructive single-target lab chain with zeroized
-unpersisted keys and GeoMac offline map/WLoc/import/KML/CSV. HFP capture,
-privacy levels A/B/C and the real BlueZ pairing agent for an owned physical
-accessory remain for the next BLE lab sprint.
+unpersisted keys and GeoMac offline map/WLoc/import/KML/CSV. The BLE lab
+continuation (Sprint 12, `plan/sprint-12.md` and
+`docs/proof/sprint-12-ble-hfp.md`) adds HFP AG diagnostics/capture, privacy
+levels A/B/C with encrypted local recordings and explicit user-endpoint HTTPS
+upload at C, and the scoped real BlueZ pairing agent; physical headsets and a
+physical owned Fast Pair accessory remain hardware residuals.
 
 Proof:
 

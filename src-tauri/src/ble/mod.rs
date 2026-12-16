@@ -2,8 +2,10 @@ pub mod adv;
 pub mod bluez;
 pub mod crypto;
 pub mod engine;
+pub mod hfp;
 pub mod models;
 pub mod observation;
+pub mod pairing;
 pub mod sim;
 pub mod transport;
 
@@ -27,6 +29,13 @@ use crate::ble::engine::{
     CancelFlag, EngineInput, EngineOutcome, EngineTimeouts, ModelMaterial, RunEvidence, RunKind,
     TargetInfo, mask_mac, run_engine, simulated_model_material,
 };
+use crate::ble::hfp::{
+    HfpBackend, HfpCaptureParams, HfpCaptureView, HfpDiagnosticsView, HfpRecordingView,
+    HfpUploadView, SystemHfpBackend, check_capture_scope as check_hfp_capture_scope,
+    decode_recording_for_upload, mask_node_address, next_hfp_id, precreate_temp_capture,
+    recording_path, recording_view, run_capture_session, upload_file, upload_host,
+    validate_capture_duration, validate_upload_request, write_private_new,
+};
 use crate::ble::models::{
     FastPairModelCatalog, FastPairModelView, catalog_info, lookup_model, public_key_xy,
     search_models,
@@ -36,7 +45,8 @@ use crate::ble::transport::{GattTransport, LabScope, TcpGattTransport};
 use crate::error::AppError;
 use crate::settings::{SafetyMode, SettingsStore};
 use crate::storage::{
-    BleAdvertisementRecord, BleDeviceRecord, BleRunRecord, SCRATCH_PROJECT_ID, Store, now_millis,
+    BleAdvertisementRecord, BleDeviceRecord, BleRunRecord, SCRATCH_PROJECT_ID, Store,
+    create_private_dir, now_millis,
 };
 
 const LAB_FOCUS_TTL_MS: i64 = 10 * 60 * 1000;
@@ -205,6 +215,28 @@ struct OperationRuntime {
     cancel: Option<CancelFlag>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HfpStateView {
+    pub active: Option<HfpCaptureView>,
+    pub last: Option<HfpRecordingView>,
+    pub error: Option<String>,
+}
+
+struct HfpActive {
+    view: HfpCaptureView,
+    stop_tx: watch::Sender<Option<bool>>,
+    done_rx: watch::Receiver<bool>,
+    result: Arc<Mutex<Option<Result<HfpRecordingView, String>>>>,
+}
+
+#[derive(Default)]
+struct HfpRuntime {
+    active: Option<HfpActive>,
+    last: Option<HfpRecordingView>,
+    error: Option<String>,
+}
+
 struct SimSession {
     view: BleSimView,
     public_key_xy: [u8; 64],
@@ -223,6 +255,8 @@ pub struct BleState {
     operation: Mutex<OperationRuntime>,
     sim: Mutex<Option<SimSession>>,
     lab: Mutex<Option<LabFocus>>,
+    hfp_backend: Arc<dyn HfpBackend>,
+    hfp: Arc<Mutex<HfpRuntime>>,
 }
 
 impl Default for BleState {
@@ -239,6 +273,8 @@ impl BleState {
             operation: Mutex::new(OperationRuntime::default()),
             sim: Mutex::new(None),
             lab: Mutex::new(None),
+            hfp_backend: Arc::new(SystemHfpBackend::new()),
+            hfp: Arc::new(Mutex::new(HfpRuntime::default())),
         }
     }
 
@@ -403,11 +439,46 @@ fn active_lab(state: &BleState) -> Option<BleLabView> {
     None
 }
 
+fn reap_finished_hfp(runtime: &mut HfpRuntime) {
+    let finished = runtime
+        .active
+        .as_ref()
+        .is_some_and(|active| *active.done_rx.borrow());
+    if !finished {
+        return;
+    }
+    let Some(active) = runtime.active.take() else {
+        return;
+    };
+    let outcome = lock(&active.result).take();
+    match outcome {
+        Some(Ok(recording)) => {
+            runtime.last = Some(recording);
+            runtime.error = None;
+        }
+        Some(Err(error)) => {
+            runtime.error = Some(error);
+        }
+        None => {
+            runtime.error = Some("HFP capture finished without a result".to_string());
+        }
+    }
+}
+
 pub fn drop_for_safety(state: &BleState) {
     if let Some(cancel) = lock(&state.operation).cancel.clone() {
         cancel.cancel();
     }
     lock(&state.lab).take();
+    if let Some(active) = lock(&state.hfp).active.as_ref() {
+        let _ = active.stop_tx.send(Some(false));
+    }
+}
+
+pub fn on_privacy_level_change(state: &BleState) {
+    if let Some(active) = lock(&state.hfp).active.as_ref() {
+        let _ = active.stop_tx.send(Some(false));
+    }
 }
 
 pub fn required_mode_for_kind(kind: RunKind) -> SafetyMode {
@@ -916,6 +987,9 @@ pub fn ble_lab_focus(
 #[tauri::command]
 pub fn ble_lab_release(state: State<'_, BleState>) -> Result<(), AppError> {
     lock(&state.lab).take();
+    if let Some(active) = lock(&state.hfp).active.as_ref() {
+        let _ = active.stop_tx.send(Some(false));
+    }
     Ok(())
 }
 
@@ -1130,6 +1204,320 @@ pub fn ble_run(store: State<'_, Store>, id: String) -> Result<BleRunView, AppErr
     Ok(run_view(&record))
 }
 
+#[tauri::command]
+pub async fn ble_hfp_diagnostics(
+    state: State<'_, BleState>,
+    address: Option<String>,
+) -> Result<HfpDiagnosticsView, AppError> {
+    Ok(state.hfp_backend.diagnostics(address.as_deref()).await)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn ble_hfp_start(
+    state: State<'_, BleState>,
+    store: State<'_, Store>,
+    settings: State<'_, SettingsStore>,
+    project_id: Option<String>,
+    address: String,
+    address_type: String,
+    duration_s: u64,
+    keep: bool,
+) -> Result<HfpCaptureView, AppError> {
+    let duration_s = validate_capture_duration(duration_s).map_err(AppError::invalid)?;
+    let target = TargetInfo::new(&address, &address_type).map_err(AppError::invalid)?;
+    let snapshot = settings.get()?;
+    let level = snapshot.ble_privacy_level;
+    let lab_match = {
+        let now = now_millis();
+        let mut guard = lock(&state.lab);
+        match guard.as_ref() {
+            Some(focus) if focus.expires_at > now => focus.target.address == target.address,
+            Some(_) => {
+                guard.take();
+                false
+            }
+            None => false,
+        }
+    };
+    check_hfp_capture_scope(level, snapshot.safety_mode, lab_match).map_err(AppError::invalid)?;
+    {
+        let mut runtime = lock(&state.hfp);
+        reap_finished_hfp(&mut runtime);
+        if runtime.active.is_some() {
+            return Err(AppError::invalid("an HFP AG capture is already running"));
+        }
+        runtime.error = None;
+    }
+    let project = project_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(SCRATCH_PROJECT_ID)
+        .to_string();
+    store
+        .get_project(&project)?
+        .ok_or_else(|| AppError::invalid(format!("unknown project: {project}")))?;
+    let mut diagnostics = state.hfp_backend.diagnostics(Some(&target.address)).await;
+    let Some(card) = diagnostics
+        .cards
+        .iter()
+        .find(|card| card.address == target.address)
+        .cloned()
+    else {
+        return Err(AppError::invalid(
+            diagnostics
+                .verification_error
+                .or(diagnostics.diagnostics_error)
+                .unwrap_or_else(|| {
+                    format!(
+                        "no BlueZ audio card is present for {}; pair or connect an HFP AG target first",
+                        mask_mac(&target.address)
+                    )
+                }),
+        ));
+    };
+    let Some(profile) = card.ag_profile.clone() else {
+        return Err(AppError::invalid(format!(
+            "no available HFP Audio Gateway profile exists on {}; enable bluez5 hfp_ag in PipeWire/WirePlumber first",
+            mask_node_address(&card.name)
+        )));
+    };
+    if !diagnostics.capture_supported {
+        if !diagnostics.target_ag_active {
+            state
+                .hfp_backend
+                .set_card_profile(&card.name, &profile)
+                .await
+                .map_err(AppError::new)?;
+            diagnostics = state.hfp_backend.diagnostics(Some(&target.address)).await;
+        }
+        if !diagnostics.capture_supported {
+            return Err(AppError::invalid(
+                diagnostics
+                    .verification_error
+                    .or(diagnostics.diagnostics_error)
+                    .unwrap_or_else(|| {
+                        "no verified bluez5 HFP Audio/Source for this target; refusing to record the host microphone or another source"
+                            .to_string()
+                    }),
+            ));
+        }
+    }
+    let Some(source_node) = diagnostics.target_source_node.clone() else {
+        return Err(AppError::invalid(
+            "no verified bluez5 HFP Audio/Source for this target; capture was not started",
+        ));
+    };
+    let codec = diagnostics
+        .target_codec
+        .clone()
+        .unwrap_or_else(|| "cvsd".to_string());
+    let sample_rate_hz = diagnostics.target_sample_rate_hz.unwrap_or(16_000);
+    let started_at = now_millis();
+    let id = next_hfp_id(started_at);
+    let (temp_path, _) = precreate_temp_capture(store.data_dir(), &id)?;
+    let process = match state
+        .hfp_backend
+        .start_recorder(&source_node, sample_rate_hz, &temp_path)
+        .await
+    {
+        Ok(process) => process,
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(AppError::new(error));
+        }
+    };
+    let params = HfpCaptureParams {
+        id,
+        project_id: project,
+        address: target.address.clone(),
+        address_type: target.address_type.clone(),
+        source_node,
+        card: card.name.clone(),
+        profile,
+        codec,
+        sample_rate_hz,
+        privacy_level: level,
+        keep_on_stop: keep,
+        duration_s,
+        started_at,
+        expires_at: started_at + duration_s as i64 * 1000,
+    };
+    let view = params.view();
+    let (stop_tx, stop_rx) = watch::channel(None::<bool>);
+    let (done_tx, done_rx) = watch::channel(false);
+    let result: Arc<Mutex<Option<Result<HfpRecordingView, String>>>> = Arc::new(Mutex::new(None));
+    let result_slot = result.clone();
+    let store_clone = store.inner().clone();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(duration_s);
+    tokio::spawn(async move {
+        let outcome =
+            run_capture_session(store_clone, params, temp_path, process, stop_rx, deadline).await;
+        *lock(&result_slot) = Some(outcome);
+        let _ = done_tx.send(true);
+    });
+    lock(&state.hfp).active = Some(HfpActive {
+        view: view.clone(),
+        stop_tx,
+        done_rx,
+        result,
+    });
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn ble_hfp_stop(
+    state: State<'_, BleState>,
+    keep: bool,
+) -> Result<HfpRecordingView, AppError> {
+    let Some(active) = lock(&state.hfp).active.take() else {
+        return Err(AppError::invalid("no HFP AG capture is running"));
+    };
+    if !*active.done_rx.borrow() {
+        let _ = active.stop_tx.send(Some(keep));
+        let mut done = active.done_rx.clone();
+        tokio::time::timeout(Duration::from_secs(8), done.changed())
+            .await
+            .map_err(|_| AppError::new("HFP AG capture did not stop in time"))?
+            .map_err(|_| AppError::new("HFP AG capture signal channel closed"))?;
+    }
+    let outcome = lock(&active.result).take();
+    match outcome {
+        Some(Ok(recording)) => {
+            let mut runtime = lock(&state.hfp);
+            runtime.last = Some(recording.clone());
+            runtime.error = None;
+            Ok(recording)
+        }
+        Some(Err(error)) => {
+            lock(&state.hfp).error = Some(error.clone());
+            Err(AppError::new(error))
+        }
+        None => {
+            let error = "HFP AG capture stopped without a result".to_string();
+            lock(&state.hfp).error = Some(error.clone());
+            Err(AppError::new(error))
+        }
+    }
+}
+
+#[tauri::command]
+pub fn ble_hfp_state(state: State<'_, BleState>) -> Result<HfpStateView, AppError> {
+    let mut runtime = lock(&state.hfp);
+    reap_finished_hfp(&mut runtime);
+    Ok(HfpStateView {
+        active: runtime.active.as_ref().map(|active| active.view.clone()),
+        last: runtime.last.clone(),
+        error: runtime.error.clone(),
+    })
+}
+
+#[tauri::command]
+pub fn ble_hfp_recordings(
+    store: State<'_, Store>,
+    project_id: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<HfpRecordingView>, AppError> {
+    Ok(store
+        .list_ble_hfp_recordings(project_id.as_deref(), limit.unwrap_or(50))?
+        .iter()
+        .map(recording_view)
+        .collect())
+}
+
+#[tauri::command]
+pub fn ble_hfp_delete(
+    store: State<'_, Store>,
+    state: State<'_, BleState>,
+    id: String,
+) -> Result<HfpRecordingView, AppError> {
+    let record = store
+        .get_ble_hfp_recording(&id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown HFP recording {id}")))?;
+    if record.deleted {
+        return Ok(recording_view(&record));
+    }
+    if let Some(file_name) = &record.file_name {
+        let path = recording_path(store.data_dir(), file_name)?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    store.mark_ble_hfp_recording_deleted(&id)?;
+    let updated = store
+        .get_ble_hfp_recording(&id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown HFP recording {id}")))?;
+    let view = recording_view(&updated);
+    let mut runtime = lock(&state.hfp);
+    if runtime.last.as_ref().is_some_and(|last| last.id == id) {
+        runtime.last = Some(view.clone());
+    }
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn ble_hfp_upload(
+    store: State<'_, Store>,
+    settings: State<'_, SettingsStore>,
+    id: String,
+    endpoint: String,
+    confirmed: bool,
+) -> Result<HfpUploadView, AppError> {
+    let snapshot = settings.get()?;
+    let endpoint = validate_upload_request(
+        snapshot.ble_privacy_level,
+        snapshot.safety_mode,
+        confirmed,
+        &endpoint,
+    )
+    .map_err(AppError::invalid)?;
+    let host = upload_host(&endpoint);
+    let record = store
+        .get_ble_hfp_recording(&id)?
+        .ok_or_else(|| AppError::invalid(format!("unknown HFP recording {id}")))?;
+    if !record.kept || record.deleted {
+        return Err(AppError::invalid(
+            "only a kept, non-deleted HFP recording can be uploaded",
+        ));
+    }
+    let Some(file_name) = record.file_name.clone() else {
+        return Err(AppError::invalid("HFP recording has no stored file"));
+    };
+    let bytes = decode_recording_for_upload(store.data_dir(), &file_name, record.encrypted)?;
+    let upload_dir = store.data_dir().join("ble").join("hfp").join("uploads");
+    create_private_dir(&upload_dir)?;
+    let temp_name = format!("upload-{}.wav", next_hfp_id(now_millis()));
+    let temp_path = upload_dir.join(temp_name);
+    write_private_new(&temp_path, &bytes)?;
+    let result = upload_file(&endpoint, &temp_path).await;
+    let _ = std::fs::remove_file(&temp_path);
+    let at = now_millis();
+    match result {
+        Ok(()) => {
+            store.update_ble_hfp_upload(&id, "uploaded", Some(&host), at)?;
+            let updated = store
+                .get_ble_hfp_recording(&id)?
+                .ok_or_else(|| AppError::invalid(format!("unknown HFP recording {id}")))?;
+            Ok(HfpUploadView {
+                recording: recording_view(&updated),
+                uploaded: true,
+                host: host.clone(),
+                message: format!("Recording uploaded once to {host} over HTTPS."),
+            })
+        }
+        Err(error) => {
+            let _ = store.update_ble_hfp_upload(&id, "failed", Some(&host), at);
+            Err(AppError::new(format!(
+                "HFP upload to {host} failed: {}; failure recorded, no retry was sent",
+                error.message
+            )))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1194,6 +1582,76 @@ mod tests {
         assert!(cancel.is_cancelled());
         assert!(lock(&state.lab).is_none());
         end_operation(&state);
+    }
+
+    #[test]
+    fn privacy_change_and_safety_drop_cancel_active_hfp_capture() {
+        let state = BleState::new();
+        let (stop_tx, stop_rx) = watch::channel(None::<bool>);
+        let (_done_tx, done_rx) = watch::channel(false);
+        let view = HfpCaptureParams {
+            id: "hfp-gate-1".to_string(),
+            project_id: "scratch".to_string(),
+            address: "AA:BB:CC:DD:EE:FF".to_string(),
+            address_type: "random".to_string(),
+            source_node: "bluez_input.AA_BB_CC_DD_EE_FF.0".to_string(),
+            card: "bluez_card.AA_BB_CC_DD_EE_FF".to_string(),
+            profile: "headset-audio-gateway".to_string(),
+            codec: "msbc".to_string(),
+            sample_rate_hz: 16_000,
+            privacy_level: crate::settings::BlePrivacyLevel::C,
+            keep_on_stop: true,
+            duration_s: 30,
+            started_at: 1_000,
+            expires_at: 31_000,
+        }
+        .view();
+        *lock(&state.hfp) = HfpRuntime {
+            active: Some(HfpActive {
+                view,
+                stop_tx,
+                done_rx,
+                result: Arc::new(Mutex::new(None)),
+            }),
+            last: None,
+            error: None,
+        };
+        on_privacy_level_change(&state);
+        assert_eq!(*stop_rx.borrow(), Some(false));
+        drop(state);
+
+        let state = BleState::new();
+        let (stop_tx, stop_rx) = watch::channel(None::<bool>);
+        let (_done_tx, done_rx) = watch::channel(false);
+        let view = HfpCaptureParams {
+            id: "hfp-gate-2".to_string(),
+            project_id: "scratch".to_string(),
+            address: "AA:BB:CC:DD:EE:FF".to_string(),
+            address_type: "random".to_string(),
+            source_node: "bluez_input.AA_BB_CC_DD_EE_FF.0".to_string(),
+            card: "bluez_card.AA_BB_CC_DD_EE_FF".to_string(),
+            profile: "headset-audio-gateway".to_string(),
+            codec: "msbc".to_string(),
+            sample_rate_hz: 16_000,
+            privacy_level: crate::settings::BlePrivacyLevel::A,
+            keep_on_stop: false,
+            duration_s: 30,
+            started_at: 1_000,
+            expires_at: 31_000,
+        }
+        .view();
+        *lock(&state.hfp) = HfpRuntime {
+            active: Some(HfpActive {
+                view,
+                stop_tx,
+                done_rx,
+                result: Arc::new(Mutex::new(None)),
+            }),
+            last: None,
+            error: None,
+        };
+        drop_for_safety(&state);
+        assert_eq!(*stop_rx.borrow(), Some(false));
     }
 
     #[test]

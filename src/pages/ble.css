@@ -394,3 +394,110 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+
+.hfp-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.hfp-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+
+.hfp-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-canvas);
+}
+
+.hfp-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 420px;
+  padding: 10px 12px;
+  border: 1px solid var(--cr-warn-border);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-warn-surface);
+}
+
+.hfp-timer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+  padding: 6px 8px;
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-surface);
+  font-size: 0.76rem;
+  color: var(--cr-text-secondary);
+}
+
+.hfp-timer-bar {
+  display: block;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--cr-warn-text);
+  transform-origin: left center;
+  animation-name: hfp-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes hfp-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.hfp-recordings-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.hfp-recordings-table td {
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hfp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hfp-upload-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-surface);
+}
+
+.hfp-upload-form h4 {
+  margin: 0;
+  font-size: 0.86rem;
+}

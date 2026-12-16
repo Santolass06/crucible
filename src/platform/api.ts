@@ -11,11 +11,14 @@ export type AppInfo = {
   terms_version: string;
 };
 
+export type BlePrivacyLevel = "a" | "b" | "c";
+
 export type Settings = {
   safety_mode: SafetyMode;
   terms_accepted_version: string | null;
   theme: "dark" | "light";
   active_project_id: string | null;
+  ble_privacy_level: BlePrivacyLevel;
 };
 
 export type ToolReport = {
@@ -178,6 +181,7 @@ const demoState: { settings: Settings; projects: Project[]; jobs: JobRecord[] } 
     terms_accepted_version: null,
     theme: "dark",
     active_project_id: null,
+    ble_privacy_level: "a",
   },
   projects: DEMO_PROJECTS.map((project) => ({ ...project })),
   jobs: [],
@@ -224,6 +228,14 @@ export async function acceptTerms(version: string): Promise<void> {
     return;
   }
   await invoke("accept_terms", { version });
+}
+
+export async function setBlePrivacyLevel(level: BlePrivacyLevel): Promise<void> {
+  if (!isTauri()) {
+    demoState.settings.ble_privacy_level = level;
+    return;
+  }
+  await invoke("set_ble_privacy_level", { level });
 }
 
 export async function doctor(): Promise<DoctorReport> {

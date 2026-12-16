@@ -58,6 +58,19 @@ pub async fn capture_argv<S>(
 where
     S: AsRef<OsStr>,
 {
+    capture_argv_with_env(binary, args, &[], patience, limit).await
+}
+
+pub async fn capture_argv_with_env<S>(
+    binary: &Path,
+    args: &[S],
+    envs: &[(&str, std::ffi::OsString)],
+    patience: Duration,
+    limit: usize,
+) -> Result<Captured, AppError>
+where
+    S: AsRef<OsStr>,
+{
     let mut command = Command::new(binary);
     command
         .args(args)
@@ -67,6 +80,9 @@ where
         .kill_on_drop(true)
         .process_group(0);
     sanitize_environment(&mut command);
+    for (key, value) in envs {
+        command.env(key, value);
+    }
     let mut child = command
         .spawn()
         .map_err(|error| AppError::new(format!("failed to run {}: {error}", binary.display())))?;
@@ -469,6 +485,30 @@ mod tests {
             error.message
         );
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[tokio::test]
+    async fn capture_with_env_passes_the_wire_runtime_directory_after_scrubbing() {
+        let env = which::which("env").expect("env binary");
+        let captured = capture_argv_with_env(
+            &env,
+            &[] as &[&str],
+            &[(
+                "XDG_RUNTIME_DIR",
+                std::ffi::OsString::from("/run/user/1000"),
+            )],
+            Duration::from_secs(5),
+            64 * 1024,
+        )
+        .await
+        .expect("capture env");
+        let text = String::from_utf8_lossy(&captured.stdout);
+        assert!(
+            text.lines()
+                .any(|line| line == "XDG_RUNTIME_DIR=/run/user/1000")
+        );
+        assert!(text.lines().any(|line| line == "LC_ALL=C.UTF-8"));
+        assert!(!text.lines().any(|line| line.starts_with("LD_PRELOAD=")));
     }
 
     #[tokio::test]

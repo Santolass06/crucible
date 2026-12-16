@@ -5,6 +5,13 @@ import {
   bleDevices,
   bleFilterCheck,
   bleGattExplore,
+  bleHfpDelete,
+  bleHfpDiagnostics,
+  bleHfpRecordings,
+  bleHfpStart,
+  bleHfpState,
+  bleHfpStop,
+  bleHfpUpload,
   bleLabFocus,
   bleLabRelease,
   bleModelCatalog,
@@ -29,6 +36,10 @@ import {
   type FastPairModelCatalog,
   type FastPairModelView,
   type GattExploreView,
+  type HfpDiagnosticsView,
+  type HfpRecordingView,
+  type HfpStartRequest,
+  type HfpStateView,
 } from "../../platform/ble-api";
 import { verdictLabel } from "./model";
 
@@ -47,9 +58,13 @@ export type BleController = {
   gatt: GattExploreView | null;
   runs: BleRunView[];
   selectedRun: BleRunView | null;
+  hfpDiagnostics: HfpDiagnosticsView | null;
+  hfpState: HfpStateView | null;
+  hfpRecordings: HfpRecordingView[];
   loading: boolean;
   busy: boolean;
   gattLoading: boolean;
+  hfpBusy: boolean;
   error: string;
   notice: string;
   open: (projectId?: string) => Promise<void>;
@@ -75,6 +90,17 @@ export type BleController = {
     kind: "passive" | "probe" | "lab_chain",
   ) => Promise<BleRunView | null>;
   cancelOperation: () => Promise<void>;
+  loadHfpDiagnostics: (address?: string | null) => Promise<void>;
+  refreshHfp: (projectId?: string) => Promise<void>;
+  startHfp: (projectId: string | undefined, request: Omit<HfpStartRequest, "projectId">) => Promise<void>;
+  stopHfp: (keep: boolean) => Promise<void>;
+  deleteHfp: (projectId: string | undefined, id: string) => Promise<void>;
+  uploadHfp: (
+    projectId: string | undefined,
+    id: string,
+    endpoint: string,
+    confirmed: boolean,
+  ) => Promise<void>;
   selectRun: (run: BleRunView | null) => void;
   clearMessages: () => void;
 };
@@ -90,9 +116,13 @@ export function useBle(): BleController {
   const [gatt, setGatt] = useState<GattExploreView | null>(null);
   const [runs, setRuns] = useState<BleRunView[]>([]);
   const [selectedRun, setSelectedRun] = useState<BleRunView | null>(null);
+  const [hfpDiagnostics, setHfpDiagnostics] = useState<HfpDiagnosticsView | null>(null);
+  const [hfpState, setHfpState] = useState<HfpStateView | null>(null);
+  const [hfpRecordings, setHfpRecordings] = useState<HfpRecordingView[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [gattLoading, setGattLoading] = useState(false);
+  const [hfpBusy, setHfpBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const selectedDeviceRef = useRef<string | null>(null);
@@ -102,19 +132,39 @@ export function useBle(): BleController {
     setError("");
     setNotice("");
     try {
-      const [statusResult, devicesResult, catalogResult, runsResult] = await Promise.allSettled([
+      const [
+        statusResult,
+        devicesResult,
+        catalogResult,
+        runsResult,
+        hfpDiagnosticsResult,
+        hfpStateResult,
+        hfpRecordingsResult,
+      ] = await Promise.allSettled([
         bleStatus(),
         bleDevices(100),
         bleModelCatalog(),
         bleRuns(projectId, 50),
+        bleHfpDiagnostics(null),
+        bleHfpState(),
+        bleHfpRecordings(projectId, 50),
       ]);
       if (statusResult.status === "fulfilled") setStatus(statusResult.value);
       if (devicesResult.status === "fulfilled") setDevices(devicesResult.value);
       if (catalogResult.status === "fulfilled") setCatalog(catalogResult.value);
       if (runsResult.status === "fulfilled") setRuns(runsResult.value);
-      const failure = [statusResult, devicesResult, catalogResult, runsResult].find(
-        (result) => result.status === "rejected",
-      );
+      if (hfpDiagnosticsResult.status === "fulfilled") setHfpDiagnostics(hfpDiagnosticsResult.value);
+      if (hfpStateResult.status === "fulfilled") setHfpState(hfpStateResult.value);
+      if (hfpRecordingsResult.status === "fulfilled") setHfpRecordings(hfpRecordingsResult.value);
+      const failure = [
+        statusResult,
+        devicesResult,
+        catalogResult,
+        runsResult,
+        hfpDiagnosticsResult,
+        hfpStateResult,
+        hfpRecordingsResult,
+      ].find((result) => result.status === "rejected");
       if (failure && failure.status === "rejected") {
         setError(`BLE setup failed. ${describeError(failure.reason)}`);
       }
@@ -125,14 +175,19 @@ export function useBle(): BleController {
 
   async function refresh(projectId?: string) {
     try {
-      const [statusValue, devicesValue, runsValue] = await Promise.all([
-        bleStatus(),
-        bleDevices(100),
-        bleRuns(projectId, 50),
-      ]);
+      const [statusValue, devicesValue, runsValue, hfpStateValue, hfpRecordingsValue] =
+        await Promise.all([
+          bleStatus(),
+          bleDevices(100),
+          bleRuns(projectId, 50),
+          bleHfpState(),
+          bleHfpRecordings(projectId, 50),
+        ]);
       setStatus(statusValue);
       setDevices(devicesValue);
       setRuns(runsValue);
+      setHfpState(hfpStateValue);
+      setHfpRecordings(hfpRecordingsValue);
       const selected = selectedDeviceRef.current;
       if (selected) {
         try {
@@ -140,6 +195,17 @@ export function useBle(): BleController {
         } catch {
           selectedDeviceRef.current = null;
           setDetail(null);
+        }
+        try {
+          setHfpDiagnostics(await bleHfpDiagnostics(selected));
+        } catch {
+          setHfpDiagnostics(null);
+        }
+      } else {
+        try {
+          setHfpDiagnostics(await bleHfpDiagnostics(null));
+        } catch {
+          setHfpDiagnostics(null);
         }
       }
     } catch (caught) {
@@ -206,9 +272,113 @@ export function useBle(): BleController {
     setGatt(null);
     if (!address) {
       setDetail(null);
+      await loadHfpDiagnostics(null);
       return;
     }
     await run("BLE device detail", () => bleDeviceDetail(address), setBusy, setDetail);
+    if (selectedDeviceRef.current === address) {
+      await loadHfpDiagnostics(address);
+    }
+  }
+
+  async function loadHfpDiagnostics(address?: string | null) {
+    try {
+      setHfpDiagnostics(await bleHfpDiagnostics(address ?? null));
+    } catch (caught) {
+      setError(`HFP diagnostics failed. ${describeError(caught)}`);
+    }
+  }
+
+  async function refreshHfp(projectId?: string) {
+    try {
+      const [diagnosticsValue, stateValue, recordingsValue] = await Promise.all([
+        bleHfpDiagnostics(selectedDeviceRef.current),
+        bleHfpState(),
+        bleHfpRecordings(projectId, 50),
+      ]);
+      setHfpDiagnostics(diagnosticsValue);
+      setHfpState(stateValue);
+      setHfpRecordings(recordingsValue);
+    } catch (caught) {
+      setError(`HFP refresh failed. ${describeError(caught)}`);
+    }
+  }
+
+  async function startHfp(projectId: string | undefined, request: Omit<HfpStartRequest, "projectId">) {
+    await run(
+      "HFP AG capture start",
+      () => bleHfpStart({ ...request, projectId }),
+      setHfpBusy,
+      (value) => {
+        setHfpState((current) => ({
+          active: value,
+          last: current?.last ?? null,
+          error: null,
+        }));
+        setNotice(
+          `HFP AG capture started for ${value.addressMasked} from ${value.sourceNodeMasked} (${value.codec.toUpperCase()} ${value.sampleRateHz} Hz, max ${value.durationS} s). Records are ${request.keep ? "kept" : "deleted"} on stop.`,
+        );
+      },
+    );
+  }
+
+  async function stopHfp(keep: boolean) {
+    const result = await run(
+      "HFP AG capture stop",
+      () => bleHfpStop(keep),
+      setHfpBusy,
+      (value) => {
+        setHfpState({ active: null, last: value, error: null });
+        setHfpRecordings((current) => [value, ...current.filter((entry) => entry.id !== value.id)].slice(0, 50));
+        setNotice(
+          value.kept
+            ? `HFP capture stopped and kept (${value.bytes} bytes, ${value.encrypted ? "encrypted" : "plain 0600 WAV"}, SHA-256 ${value.sha256.slice(0, 12)}…).`
+            : `HFP capture stopped and deleted; metadata and SHA-256 ${value.sha256.slice(0, 12)}… recorded.`,
+        );
+      },
+    );
+    if (result) void loadHfpDiagnostics(selectedDeviceRef.current);
+  }
+
+  async function deleteHfp(projectId: string | undefined, id: string) {
+    await run(
+      "HFP recording delete",
+      () => bleHfpDelete(id),
+      setHfpBusy,
+      (value) => {
+        setHfpRecordings((current) => current.map((entry) => (entry.id === value.id ? value : entry)));
+        setHfpState((current) =>
+          current ? { ...current, last: current.last?.id === value.id ? value : current.last } : current,
+        );
+        setNotice(`HFP recording ${value.id} deleted; metadata and hash remain for audit.`);
+      },
+    );
+    void projectId;
+  }
+
+  async function uploadHfp(
+    projectId: string | undefined,
+    id: string,
+    endpoint: string,
+    confirmed: boolean,
+  ) {
+    await run(
+      "HFP recording upload",
+      () => bleHfpUpload(id, endpoint, confirmed),
+      setHfpBusy,
+      (value) => {
+        setHfpRecordings((current) =>
+          current.map((entry) => (entry.id === value.recording.id ? value.recording : entry)),
+        );
+        setHfpState((current) =>
+          current
+            ? { ...current, last: current.last?.id === value.recording.id ? value.recording : current.last }
+            : current,
+        );
+        setNotice(`${value.message} Status recorded as ${value.recording.uploadStatus}.`);
+      },
+    );
+    void projectId;
   }
 
   async function purgeHistory() {
@@ -343,9 +513,13 @@ export function useBle(): BleController {
     gatt,
     runs,
     selectedRun,
+    hfpDiagnostics,
+    hfpState,
+    hfpRecordings,
     loading,
     busy,
     gattLoading,
+    hfpBusy,
     error,
     notice,
     open,
@@ -367,6 +541,12 @@ export function useBle(): BleController {
     verify,
     simVerify,
     cancelOperation,
+    loadHfpDiagnostics,
+    refreshHfp,
+    startHfp,
+    stopHfp,
+    deleteHfp,
+    uploadHfp,
     selectRun: setSelectedRun,
     clearMessages: () => {
       setError("");

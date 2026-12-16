@@ -1,8 +1,14 @@
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
+use std::pin::Pin;
 use std::str::FromStr;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use bluer::agent::{
+    Agent, AuthorizeService, ReqError, ReqResult, RequestAuthorization, RequestConfirmation,
+    RequestPasskey, RequestPinCode,
+};
 use bluer::gatt::WriteOp;
 use bluer::gatt::remote::{Characteristic, CharacteristicWriteRequest};
 use bluer::{
@@ -11,13 +17,15 @@ use bluer::{
 };
 use futures_util::StreamExt;
 use serde::Serialize;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::ble::adv::{FAST_PAIR_SERVICE_UUID, is_fast_pair_uuid, normalize_uuid};
 use crate::ble::engine::{ACCOUNT_KEY_UUID, KBP_UUID, PASSKEY_UUID};
 use crate::ble::observation::ObservedAdvertisement;
+use crate::ble::pairing::{masked_target, validate_pairing_confirmation};
 use crate::ble::transport::{
-    CharacteristicInfo, GattTransport, NotificationStream, ServiceInfo, TransportError, WriteKind,
+    CharacteristicInfo, GattTransport, NotificationStream, PairingPrompt, ServiceInfo,
+    TransportError, WriteKind,
 };
 use crate::error::AppError;
 use crate::storage::{Store, now_millis};
@@ -492,10 +500,89 @@ async fn characteristic(device: &Device, uuid: &str) -> Result<Characteristic, T
     )))
 }
 
+struct PairingRequest {
+    passkey: u32,
+    reply: oneshot::Sender<bool>,
+}
+
+struct ActivePairing {
+    _session: Session,
+    agent_handle: Option<bluer::agent::AgentHandle>,
+    pending_reply: Option<oneshot::Sender<bool>>,
+    task: tokio::task::JoinHandle<Result<(), bluer::Error>>,
+}
+
+impl Drop for ActivePairing {
+    fn drop(&mut self) {
+        if let Some(reply) = self.pending_reply.take() {
+            let _ = reply.send(false);
+        }
+        self.task.abort();
+        self.agent_handle.take();
+    }
+}
+
+fn reject_pin(_: RequestPinCode) -> Pin<Box<dyn Future<Output = ReqResult<String>> + Send>> {
+    Box::pin(async { Err(ReqError::Rejected) })
+}
+
+fn reject_passkey(_: RequestPasskey) -> Pin<Box<dyn Future<Output = ReqResult<u32>> + Send>> {
+    Box::pin(async { Err(ReqError::Rejected) })
+}
+
+fn reject_authorization(
+    _: RequestAuthorization,
+) -> Pin<Box<dyn Future<Output = ReqResult<()>> + Send>> {
+    Box::pin(async { Err(ReqError::Rejected) })
+}
+
+fn reject_service(_: AuthorizeService) -> Pin<Box<dyn Future<Output = ReqResult<()>> + Send>> {
+    Box::pin(async { Err(ReqError::Rejected) })
+}
+
+fn scoped_agent(target: String, requests: mpsc::UnboundedSender<PairingRequest>) -> Agent {
+    let confirmation = Box::new(move |request: RequestConfirmation| {
+        let target = target.clone();
+        let requests = requests.clone();
+        Box::pin(async move {
+            let requested = request.device.to_string();
+            if validate_pairing_confirmation(&target, &requested, request.passkey).is_err() {
+                return Err(ReqError::Rejected);
+            }
+            let (reply, response) = oneshot::channel();
+            if requests
+                .send(PairingRequest {
+                    passkey: request.passkey,
+                    reply,
+                })
+                .is_err()
+            {
+                return Err(ReqError::Rejected);
+            }
+            match response.await {
+                Ok(true) => Ok(()),
+                _ => Err(ReqError::Rejected),
+            }
+        }) as Pin<Box<dyn Future<Output = ReqResult<()>> + Send>>
+    });
+    Agent {
+        request_default: false,
+        request_pin_code: Some(Box::new(reject_pin)),
+        display_pin_code: None,
+        request_passkey: Some(Box::new(reject_passkey)),
+        display_passkey: None,
+        request_confirmation: Some(confirmation),
+        request_authorization: Some(Box::new(reject_authorization)),
+        authorize_service: Some(Box::new(reject_service)),
+        ..Agent::default()
+    }
+}
+
 pub struct BluezGattTransport {
     adapter_name: String,
     address: String,
     device: Option<Device>,
+    pairing: Option<ActivePairing>,
 }
 
 impl BluezGattTransport {
@@ -504,6 +591,7 @@ impl BluezGattTransport {
             adapter_name,
             address,
             device: None,
+            pairing: None,
         }
     }
 
@@ -543,6 +631,7 @@ impl GattTransport for BluezGattTransport {
     }
 
     async fn disconnect(&mut self) -> Result<(), TransportError> {
+        self.pairing.take();
         let Some(device) = self.device.take() else {
             return Ok(());
         };
@@ -653,12 +742,140 @@ impl GattTransport for BluezGattTransport {
         });
         Ok(receiver)
     }
+
+    async fn pair(&mut self) -> Result<PairingPrompt, TransportError> {
+        if self.pairing.is_some() {
+            return Err(TransportError::Protocol(
+                "a pairing session is already in progress".to_string(),
+            ));
+        }
+        let _ = self.device_ref()?;
+        let session = tokio::time::timeout(D_BUS_PATIENCE, Session::new())
+            .await
+            .map_err(|_| TransportError::Timeout("BlueZ pairing session".to_string()))?
+            .map_err(|error| map_error(error, "BlueZ pairing session"))?;
+        let adapter = session
+            .adapter(&self.adapter_name)
+            .map_err(|error| map_error(error, "pairing adapter lookup"))?;
+        let address = Address::from_str(&self.address).map_err(|_| {
+            TransportError::Protocol(format!("invalid Bluetooth address {}", self.address))
+        })?;
+        let device = adapter
+            .device(address)
+            .map_err(|error| map_error(error, "pairing device lookup"))?;
+        let paired = tokio::time::timeout(D_BUS_PATIENCE, device.is_paired())
+            .await
+            .map_err(|_| TransportError::Timeout("paired-state check".to_string()))?
+            .map_err(|error| map_error(error, "paired-state check"))?;
+        if paired {
+            return Err(TransportError::Protocol(
+                "device is already paired with the host; the lab chain aborts before pairing to avoid disturbing the existing pairing"
+                    .to_string(),
+            ));
+        }
+        let (request_tx, mut request_rx) = mpsc::unbounded_channel();
+        let agent = scoped_agent(self.address.clone(), request_tx);
+        let agent_handle = session
+            .register_agent(agent)
+            .await
+            .map_err(|error| map_error(error, "register scoped pairing agent"))?;
+        let pair_device = device.clone();
+        let mut task = tokio::spawn(async move { pair_device.pair().await });
+        let request = tokio::select! {
+            biased;
+            result = &mut task => {
+                let reason = match result {
+                    Ok(Ok(())) => format!(
+                        "BlueZ completed pairing for {} without a numeric-comparison passkey prompt",
+                        masked_target(&self.address)
+                    ),
+                    Ok(Err(error)) => format!(
+                        "BlueZ pairing for {} failed before a passkey prompt: {}",
+                        masked_target(&self.address),
+                        error.message
+                    ),
+                    Err(error) => format!(
+                        "BlueZ pairing task for {} failed: {error}",
+                        masked_target(&self.address)
+                    ),
+                };
+                drop(agent_handle);
+                return Err(TransportError::Protocol(reason));
+            }
+            request = request_rx.recv() => request,
+        };
+        let Some(request) = request else {
+            task.abort();
+            drop(agent_handle);
+            return Err(TransportError::Protocol(
+                "BlueZ pairing agent channel closed without a passkey prompt".to_string(),
+            ));
+        };
+        if request.passkey > 999_999 {
+            let _ = request.reply.send(false);
+            task.abort();
+            drop(agent_handle);
+            return Err(TransportError::Protocol(
+                "BlueZ pairing prompt returned an invalid passkey".to_string(),
+            ));
+        }
+        let passkey = request.passkey;
+        self.pairing = Some(ActivePairing {
+            _session: session,
+            agent_handle: Some(agent_handle),
+            pending_reply: Some(request.reply),
+            task,
+        });
+        Ok(PairingPrompt { passkey })
+    }
+
+    async fn confirm_pairing(&mut self, accept: bool) -> Result<(), TransportError> {
+        let Some(mut pairing) = self.pairing.take() else {
+            return Err(TransportError::Protocol(
+                "no pairing confirmation is pending".to_string(),
+            ));
+        };
+        if let Some(reply) = pairing.pending_reply.take() {
+            let _ = reply.send(accept);
+        }
+        if !accept {
+            pairing.task.abort();
+            return Ok(());
+        }
+        match tokio::time::timeout(D_BUS_PATIENCE, &mut pairing.task).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            Ok(Ok(Err(error))) => Err(map_error(error, "pairing confirmation")),
+            Ok(Err(error)) => Err(TransportError::Protocol(format!(
+                "pairing confirmation task failed: {error}"
+            ))),
+            Err(_) => {
+                pairing.task.abort();
+                Err(TransportError::Timeout(
+                    "pairing confirmation after numeric comparison".to_string(),
+                ))
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bluer::gatt::CharacteristicFlags;
+
+    #[test]
+    fn scoped_agent_rejects_non_confirmation_requests_and_is_not_default() {
+        let (sender, _receiver) = mpsc::unbounded_channel();
+        let agent = scoped_agent("AA:BB:CC:DD:EE:FF".to_string(), sender);
+        assert!(!agent.request_default);
+        assert!(agent.request_confirmation.is_some());
+        assert!(agent.request_pin_code.is_some());
+        assert!(agent.request_passkey.is_some());
+        assert!(agent.request_authorization.is_some());
+        assert!(agent.authorize_service.is_some());
+        assert!(agent.display_pin_code.is_none());
+        assert!(agent.display_passkey.is_none());
+    }
 
     #[test]
     fn flag_mapping_lists_only_supported_properties() {

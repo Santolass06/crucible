@@ -395,11 +395,34 @@ license policy and forbidden Safety Mode gating.
   row cap, dedupe by payload hash and 4 dBm RSSI buckets) and `ble_runs`
   (project-scoped, 1,000 row cap). All-BLE scan requires privacy
   acknowledgement; purge deletes devices/advertisements while keeping runs.
-- Residual for the BLE lab continuation: HFP AG diagnostics/capture, privacy
-  levels A/B/C (which remain no-persistence until implemented), real BlueZ
-  pairing agent for an owned accessory lab chain, and physical-device RF
-  tests. `bluez.rs` real GATT write/pairing returns an explicit unsupported
-  error for pairing.
+- BLE privacy levels live in settings (`ble_privacy_level`: `a`, `b`, `c`;
+  default `a`) and never persist account or session keys at any level. A/B
+  allow HFP capture only for the active BLE lab target; B and C encrypt kept
+  local recordings at rest (`.cruhfp`: AES-256-CTR + HMAC-SHA256 with a
+  separate private 0600 recording key). C allows explicit normal-device HFP
+  in Destructive mode and one explicit per-run HTTPS upload to a
+  user-provided endpoint after confirmation; A/B refuse upload before any
+  file or curl call. Changing privacy level or dropping Safety Mode cancels
+  an active capture.
+- `ble/hfp.rs` diagnoses PipeWire/WirePlumber with fixed-argv `pactl -f json`
+  and a scrubbed environment plus only the resolved user `XDG_RUNTIME_DIR`.
+  Verification requires a `device.api=bluez5`, `media.class=Audio/Source`,
+  `bluez_input.*` node whose `api.bluez5.address` equals the target, with HFP
+  profile/codec; host microphones and other devices are refused. Capture
+  requires Destructive Safety Mode and a verified source, uses fixed-argv
+  `pw-record` mono s16 at 8/16 kHz, caps at 60 s and 4 MiB, creates private
+  0600 `create_new` files, validates/finalizes WAV, rejects silence, computes
+  SHA-256, deletes unless explicitly kept, and records metadata in schema v10
+  `ble_hfp_recordings` (no key columns). Schema v10 migrates v9 preserving
+  rows. Recording delete removes the file and keeps the audit row.
+- Real BlueZ pairing in `ble/bluez.rs` is a scoped `Agent1`: never default,
+  explicit rejecting handlers for pin/passkey/authorization/service requests,
+  numeric-comparison confirmation only for the validated lab target address
+  and six-digit passkey, registered only during `pair()`, and aborted and
+  unregistered on confirmation rejection or disconnect. `pair()` refuses an
+  already-paired device before touching BlueZ pairing to avoid disturbing an
+  existing host pairing. Agent policy is tested without hardware; a physical
+  owned Fast Pair accessory remains a hardware residual.
 
 ## GeoMac
 

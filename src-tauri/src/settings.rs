@@ -66,6 +66,42 @@ pub enum Theme {
     Light,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BlePrivacyLevel {
+    #[default]
+    A,
+    B,
+    C,
+}
+
+impl BlePrivacyLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BlePrivacyLevel::A => "a",
+            BlePrivacyLevel::B => "b",
+            BlePrivacyLevel::C => "c",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "a" => Some(BlePrivacyLevel::A),
+            "b" => Some(BlePrivacyLevel::B),
+            "c" => Some(BlePrivacyLevel::C),
+            _ => None,
+        }
+    }
+
+    pub fn permits_normal_capture(self) -> bool {
+        matches!(self, BlePrivacyLevel::C)
+    }
+
+    pub fn encrypts_recordings(self) -> bool {
+        !matches!(self, BlePrivacyLevel::A)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
@@ -73,6 +109,7 @@ pub struct Settings {
     pub terms_accepted_version: Option<String>,
     pub theme: Theme,
     pub active_project_id: Option<String>,
+    pub ble_privacy_level: BlePrivacyLevel,
 }
 
 #[derive(Clone)]
@@ -156,6 +193,23 @@ pub async fn set_safety_mode(
     if mode.rank() < previous.rank() {
         crate::wifi::stop_for_safety_drop(wifi.inner()).await;
         crate::ble::drop_for_safety(ble.inner());
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_ble_privacy_level(
+    state: State<'_, SettingsStore>,
+    ble: State<'_, crate::ble::BleState>,
+    level: BlePrivacyLevel,
+) -> Result<Settings, AppError> {
+    let previous = state.get()?.ble_privacy_level;
+    let updated = state.update(|mut settings| {
+        settings.ble_privacy_level = level;
+        settings
+    })?;
+    if previous != level {
+        crate::ble::on_privacy_level_change(ble.inner());
     }
     Ok(updated)
 }
@@ -363,6 +417,7 @@ mod tests {
             terms_accepted_version: Some(TERMS_VERSION.to_string()),
             theme: Theme::Light,
             active_project_id: Some("scratch".to_string()),
+            ble_privacy_level: BlePrivacyLevel::B,
         };
 
         write_settings_atomic(&path, &settings).expect("atomic write");
@@ -374,6 +429,7 @@ mod tests {
             terms_accepted_version: None,
             theme: Theme::Dark,
             active_project_id: None,
+            ble_privacy_level: BlePrivacyLevel::A,
         };
         write_settings_atomic(&path, &replacement).expect("atomic replace");
         assert_eq!(
@@ -465,6 +521,35 @@ mod tests {
         assert_eq!(settings.terms_accepted_version, None);
         assert_eq!(settings.theme, Theme::Dark);
         assert_eq!(settings.active_project_id, None);
+        assert_eq!(settings.ble_privacy_level, BlePrivacyLevel::A);
+    }
+
+    #[test]
+    fn ble_privacy_level_parses_contract_values_and_never_persists_keys() {
+        assert_eq!(BlePrivacyLevel::default(), BlePrivacyLevel::A);
+        for (raw, expected) in [
+            ("\"a\"", BlePrivacyLevel::A),
+            ("\"b\"", BlePrivacyLevel::B),
+            ("\"c\"", BlePrivacyLevel::C),
+        ] {
+            assert_eq!(
+                serde_json::from_str::<BlePrivacyLevel>(raw).expect("parse level"),
+                expected
+            );
+        }
+        assert!(serde_json::from_str::<BlePrivacyLevel>("\"d\"").is_err());
+        for level in [BlePrivacyLevel::A, BlePrivacyLevel::B, BlePrivacyLevel::C] {
+            assert_eq!(BlePrivacyLevel::parse(level.as_str()), Some(level));
+            assert!(!level.permits_normal_capture() || level == BlePrivacyLevel::C);
+            assert_eq!(level.encrypts_recordings(), level != BlePrivacyLevel::A);
+        }
+        let store_level = Settings {
+            ble_privacy_level: BlePrivacyLevel::C,
+            ..Settings::default()
+        };
+        let serialized = serde_json::to_string(&store_level).expect("serialize settings");
+        assert!(serialized.contains("\"ble_privacy_level\":\"c\""));
+        assert!(!serialized.contains("account_key"));
     }
 
     #[test]

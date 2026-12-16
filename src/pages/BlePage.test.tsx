@@ -6,6 +6,9 @@ import type {
   BleDeviceView,
   BleRunView,
   BleStatusView,
+  HfpDiagnosticsView,
+  HfpRecordingView,
+  HfpStateView,
 } from "../platform/ble-api";
 import { BlePage } from "./BlePage";
 
@@ -135,6 +138,69 @@ function run(overrides: Partial<BleRunView> = {}): BleRunView {
   };
 }
 
+function hfpDiagnostics(overrides: Partial<HfpDiagnosticsView> = {}): HfpDiagnosticsView {
+  return {
+    pactlAvailable: true,
+    pwRecordAvailable: true,
+    pipewireServer: "PulseAudio (on PipeWire 1.6.12)",
+    cards: [
+      {
+        name: "bluez_card.AA_BB_CC_DD_EE_FF",
+        address: "AA:BB:CC:DD:EE:FF",
+        addressMasked: "AA:BB:CC:**:**:**",
+        activeProfile: "headset-audio-gateway",
+        profiles: [
+          { name: "headset-audio-gateway", description: "Headset Audio Gateway", available: true, isAg: true, active: true },
+        ],
+        agProfile: "headset-audio-gateway",
+      },
+    ],
+    sources: [],
+    targetAddressMasked: "AA:BB:CC:**:**:**",
+    targetCard: "bluez_card.AA_BB_CC_**_**_**",
+    targetAgProfile: "headset-audio-gateway",
+    targetAgActive: true,
+    targetSourceNode: "bluez_input.AA_BB_CC_DD_EE_FF.0",
+    targetSourceNodeMasked: "bluez_input.AA_BB_CC_**_**_**.0",
+    targetCodec: "msbc",
+    targetSampleRateHz: 16000,
+    verified: true,
+    verificationError: null,
+    diagnosticsError: null,
+    captureSupported: true,
+    ...overrides,
+  };
+}
+
+function hfpRecording(overrides: Partial<HfpRecordingView> = {}): HfpRecordingView {
+  return {
+    id: "hfp-1",
+    projectId: "scratch",
+    address: "AA:BB:CC:DD:EE:FF",
+    addressMasked: "AA:BB:CC:**:**:**",
+    addressType: "random",
+    fileName: "hfp-1.cruhfp",
+    sourceNodeMasked: "bluez_input.AA_BB_CC_**_**_**.0",
+    card: "bluez_card.AA_BB_CC_**_**_**",
+    profile: "headset-audio-gateway",
+    codec: "msbc",
+    sampleRateHz: 16000,
+    durationMs: 5000,
+    bytes: 160044,
+    sha256: "ab".repeat(32),
+    kept: true,
+    deleted: false,
+    encrypted: true,
+    privacyLevel: "b",
+    uploadStatus: "none",
+    uploadHost: null,
+    uploadAt: null,
+    startedAt: 1000,
+    finishedAt: 6000,
+    ...overrides,
+  };
+}
+
 function controller(overrides: Partial<BleController> = {}): BleController {
   return {
     status: status(),
@@ -154,9 +220,13 @@ function controller(overrides: Partial<BleController> = {}): BleController {
     gatt: null,
     runs: [run()],
     selectedRun: null,
+    hfpDiagnostics: null,
+    hfpState: null,
+    hfpRecordings: [],
     loading: false,
     busy: false,
     gattLoading: false,
+    hfpBusy: false,
     error: "",
     notice: "",
     open: vi.fn(async () => undefined),
@@ -178,17 +248,28 @@ function controller(overrides: Partial<BleController> = {}): BleController {
     verify: vi.fn(async () => run()),
     simVerify: vi.fn(async () => run()),
     cancelOperation: vi.fn(async () => undefined),
+    loadHfpDiagnostics: vi.fn(async () => undefined),
+    refreshHfp: vi.fn(async () => undefined),
+    startHfp: vi.fn(async () => undefined),
+    stopHfp: vi.fn(async () => undefined),
+    deleteHfp: vi.fn(async () => undefined),
+    uploadHfp: vi.fn(async () => undefined),
     selectRun: vi.fn(),
     clearMessages: vi.fn(),
     ...overrides,
   };
 }
 
-function renderPage(ctrl: BleController, safetyMode: "safe" | "intrusive" | "destructive" = "safe") {
+function renderPage(
+  ctrl: BleController,
+  safetyMode: "safe" | "intrusive" | "destructive" = "safe",
+  blePrivacy: "a" | "b" | "c" = "a",
+) {
   return render(
     <BlePage
       controller={ctrl}
       safetyMode={safetyMode}
+      blePrivacy={blePrivacy}
       projectId="scratch"
       projectName="Scratch"
       onBack={() => undefined}
@@ -430,5 +511,140 @@ describe("BlePage simulator, model DB and evidence", () => {
     expect(within(evidence).getByText("02:00:00:**:**:**")).toBeInTheDocument();
     expect(screen.queryByText("02:00:00:00:00:02")).not.toBeInTheDocument();
     expect(within(evidence).getByText("account_key")).toBeInTheDocument();
+  });
+});
+
+describe("BlePage HFP AG diagnostics, privacy levels and capture", () => {
+  it("blocks HFP capture outside Destructive mode and shows source verification", () => {
+    const ctrl = controller({ hfpDiagnostics: hfpDiagnostics() });
+    renderPage(ctrl, "safe", "a");
+    const start = screen.getByRole("button", { name: /Start HFP AG capture/i });
+    expect(start).toBeDisabled();
+    expect(screen.getByText(/HFP AG capture requires Destructive Safety Mode/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Privacy A:/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Account and session keys are generated in memory/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Verified target source/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/bluez_input.AA_BB_CC_\*\*_\*\*_\*\*.0/i).length).toBeGreaterThan(0);
+  });
+
+  it("requires the lab target at privacy A/B and allows normal capture at privacy C", async () => {
+    const ctrl = controller({ hfpDiagnostics: hfpDiagnostics() });
+    const { unmount } = renderPage(ctrl, "destructive", "a");
+    const start = screen.getByRole("button", { name: /Start HFP AG capture/i });
+    expect(start).toBeDisabled();
+    expect(screen.getByText(/Privacy level A allows HFP capture only for the active BLE lab target/i)).toBeInTheDocument();
+    unmount();
+
+    const focused = controller({
+      hfpDiagnostics: hfpDiagnostics(),
+      status: status({ lab: { address: "AA:BB:CC:DD:EE:FF", addressType: "random", startedAt: 1, expiresAt: 600001 } }),
+    });
+    const focusedRender = renderPage(focused, "destructive", "b");
+    fireEvent.change(focusedRender.getByLabelText("Capture cap (seconds)"), { target: { value: "30" } });
+    fireEvent.click(focusedRender.getByRole("checkbox", { name: /Keep recording when stopped/i }));
+    const enabled = focusedRender.getByRole("button", { name: /Start HFP AG capture/i });
+    expect(enabled).toBeEnabled();
+    fireEvent.click(enabled);
+    await waitFor(() =>
+      expect(focused.startHfp).toHaveBeenCalledWith("scratch", {
+        address: "AA:BB:CC:DD:EE:FF",
+        addressType: "random",
+        durationS: 30,
+        keep: true,
+      }),
+    );
+    focusedRender.unmount();
+
+    const normal = controller({ hfpDiagnostics: hfpDiagnostics() });
+    renderPage(normal, "destructive", "c");
+    const normalStart = screen.getByRole("button", { name: /Start HFP AG capture/i });
+    expect(normalStart).toBeEnabled();
+  });
+
+  it("fails closed when the source is not verified and shows the diagnostics error", () => {
+    const ctrl = controller({
+      hfpDiagnostics: hfpDiagnostics({
+        verified: false,
+        captureSupported: false,
+        verificationError: "no verified bluez5 HFP source for AA:BB:CC:**:**:**; refusing to record the host microphone or another source",
+      }),
+    });
+    renderPage(ctrl, "destructive", "c");
+    expect(screen.getByRole("button", { name: /Start HFP AG capture/i })).toBeDisabled();
+    expect(screen.getAllByText(/refusing to record the host microphone/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/HFP capture fails closed without a verified bluez5 Audio\/Source/i)).toBeInTheDocument();
+  });
+
+  it("shows a persistent recording banner with a timer and stops with the keep decision", async () => {
+    const active = {
+      id: "hfp-active",
+      projectId: "scratch",
+      addressMasked: "AA:BB:CC:**:**:**",
+      addressType: "random",
+      sourceNodeMasked: "bluez_input.AA_BB_CC_**_**_**.0",
+      card: "bluez_card.AA_BB_CC_**_**_**",
+      profile: "headset-audio-gateway",
+      codec: "msbc",
+      sampleRateHz: 16000,
+      privacyLevel: "b",
+      keepOnStop: false,
+      durationS: 30,
+      startedAt: 1000,
+      expiresAt: 31000,
+    };
+    const state: HfpStateView = { active, last: null, error: null };
+    const ctrl = controller({ hfpDiagnostics: hfpDiagnostics(), hfpState: state });
+    renderPage(ctrl, "destructive", "b");
+    expect(screen.getByText(/Recording active/i)).toBeInTheDocument();
+    expect(screen.getByRole("timer", { name: /HFP recording timer/i })).toHaveTextContent(/≤ 30 s window/i);
+    expect(screen.getAllByText(/AA:BB:CC:\*\*:\*\*:\*\*/i).length).toBeGreaterThan(0);
+    const discard = screen.getByRole("button", { name: /Stop and discard/i });
+    fireEvent.click(discard);
+    await waitFor(() => expect(ctrl.stopHfp).toHaveBeenCalledWith(false));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Keep recording when stopped/i }));
+    const keep = screen.getByRole("button", { name: /Stop and keep/i });
+    fireEvent.click(keep);
+    await waitFor(() => expect(ctrl.stopHfp).toHaveBeenCalledWith(true));
+  });
+
+  it("lists recordings masked, deletes kept files and gates explicit HTTPS upload at privacy C", async () => {
+    const deleted = hfpRecording({ id: "hfp-2", kept: false, deleted: true, fileName: null, encrypted: false });
+    const ctrl = controller({
+      hfpRecordings: [hfpRecording(), deleted],
+      hfpDiagnostics: hfpDiagnostics(),
+    });
+    const { unmount } = renderPage(ctrl, "destructive", "a");
+    expect(screen.getAllByText(/AA:BB:CC:\*\*:\*\*:\*\*/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText("AA:BB:CC:DD:EE:FF")).not.toBeInTheDocument();
+    expect(screen.getByText("Kept · encrypted .cruhfp")).toBeInTheDocument();
+    expect(screen.getByText("Deleted")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Upload$/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Upload is disabled at privacy levels A and B/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Delete/i }));
+    await waitFor(() => expect(ctrl.deleteHfp).toHaveBeenCalledWith("scratch", "hfp-1"));
+    unmount();
+
+    const uploadCtrl = controller({
+      hfpRecordings: [hfpRecording()],
+      hfpDiagnostics: hfpDiagnostics(),
+    });
+    renderPage(uploadCtrl, "destructive", "c");
+    fireEvent.click(screen.getByRole("button", { name: /^Upload$/i }));
+    fireEvent.change(screen.getByLabelText(/HTTPS endpoint/i), {
+      target: { value: "https://upload.example.test/hfp.wav" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Upload recording/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/explicit per-run confirmation/i);
+    expect(uploadCtrl.uploadHfp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I confirm this one HTTPS upload/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Upload recording/i }));
+    await waitFor(() =>
+      expect(uploadCtrl.uploadHfp).toHaveBeenCalledWith(
+        "scratch",
+        "hfp-1",
+        "https://upload.example.test/hfp.wav",
+        true,
+      ),
+    );
   });
 });

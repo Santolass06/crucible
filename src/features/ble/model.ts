@@ -1,12 +1,45 @@
 import type { Tone } from "../../components/Badge";
 import type { SafetyMode } from "../safety/model";
 import { canRun } from "../safety/model";
+import type { BlePrivacyLevel } from "../../platform/api";
 import type {
   BleDeviceView,
   BleRunView,
   BleStatusView,
   FastPairPayload,
 } from "../../platform/ble-api";
+
+export const BLE_PRIVACY_LEVELS: {
+  id: BlePrivacyLevel;
+  label: string;
+  summary: string;
+}[] = [
+  {
+    id: "a",
+    label: "A · Local only",
+    summary:
+      "No account-key persistence. HFP AG capture only for the active BLE lab target in Destructive mode; local 0600 WAV is deleted on stop unless explicitly kept; no upload.",
+  },
+  {
+    id: "b",
+    label: "B · Encrypted local recordings",
+    summary:
+      "No account-key persistence. Lab-only HFP AG capture; kept local recordings are encrypted at rest (.cruhfp, AES-256-CTR + HMAC-SHA256 with a local 0600 recording key); no upload.",
+  },
+  {
+    id: "c",
+    label: "C · Normal HFP + explicit upload",
+    summary:
+      "No account-key persistence. Lab or explicit normal-device HFP AG capture in Destructive mode; encrypted local recordings; optional single explicit HTTPS upload to a user-provided endpoint after per-run confirmation.",
+  },
+];
+
+export function blePrivacySummary(level: BlePrivacyLevel): string {
+  return BLE_PRIVACY_LEVELS.find((entry) => entry.id === level)?.summary ?? BLE_PRIVACY_LEVELS[0].summary;
+}
+
+export const ACCOUNT_KEY_NEVER_PERSISTED_NOTE =
+  "Account and session keys are generated in memory, zeroized on drop and never persisted, logged, exported or uploaded at any privacy level.";
 
 export const BLE_SAFETY_NOTE =
   "Passive scan and read-only GATT evidence work in any mode. One public-key KBP probe needs Intrusive or Destructive; the lab chain (bond, passkey, account-key write) needs Destructive and one named lab target.";

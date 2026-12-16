@@ -47,8 +47,12 @@ public-key KBP probe requires Intrusive or Destructive; bonding, passkey
 exchange and one account-key write require Destructive and a single named BLE
 lab target, not a per-device consent dialog. The app does not store or
 exfiltrate account keys and does not upload audio. Sprint 11 proved the lab
-chain against the loopback simulator; the real BlueZ pairing agent, HFP capture
-and privacy levels A/B/C remain the BLE lab continuation.
+chain against the loopback simulator; Sprint 12 adds the scoped real BlueZ
+pairing agent, HFP AG diagnostics/capture and privacy levels A/B/C while
+account and session keys remain never persisted at every level (B/C encrypt
+local recordings at rest with a separate recording key; C adds explicit
+user-endpoint HTTPS upload). Physical accessory/headset verification remains
+an owner hardware test.
 
 ## ADR-005 — Safe, intrusive, destructive modes
 

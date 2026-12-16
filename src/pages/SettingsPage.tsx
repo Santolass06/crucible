@@ -1,5 +1,10 @@
-import type { AppInfo, Settings } from "../platform/api";
+import type { AppInfo, BlePrivacyLevel, Settings } from "../platform/api";
 import type { SafetyMode } from "../features/safety/model";
+import {
+  ACCOUNT_KEY_NEVER_PERSISTED_NOTE,
+  BLE_PRIVACY_LEVELS,
+  blePrivacySummary,
+} from "../features/ble/model";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
@@ -18,8 +23,10 @@ type SettingsPageProps = {
   settings: Settings;
   theme: "dark" | "light";
   safetySaving: boolean;
+  blePrivacySaving: boolean;
   onThemeChange: (theme: "dark" | "light") => void;
   onSafetyModeChange: (mode: SafetyMode) => void;
+  onBlePrivacyChange: (level: BlePrivacyLevel) => void;
 };
 
 export function SettingsPage({
@@ -27,11 +34,14 @@ export function SettingsPage({
   settings,
   theme,
   safetySaving,
+  blePrivacySaving,
   onThemeChange,
   onSafetyModeChange,
+  onBlePrivacyChange,
 }: SettingsPageProps) {
   const termsCurrent = settings.terms_accepted_version === info.terms_version;
   const mode = settings.safety_mode;
+  const blePrivacy = settings.ble_privacy_level;
 
   return (
     <div className="page settings-page">
@@ -134,6 +144,46 @@ export function SettingsPage({
                     </li>
                   ))}
                 </ul>
+              </div>
+            </div>
+          </div>
+        </Section>
+
+        <Section
+          title="BLE privacy"
+          description="HFP Audio Gateway capture scope, local recording protection and explicit upload policy. Account keys stay never persisted."
+          actions={<Badge tone={blePrivacy === "a" ? "neutral" : blePrivacy === "b" ? "info" : "warn"}>Privacy {blePrivacy.toUpperCase()}</Badge>}
+        >
+          <div className="settings-rows">
+            <div className="setting-row is-stacked">
+              <div className="setting-copy">
+                <strong>Privacy level</strong>
+                <p>{blePrivacySummary(blePrivacy)}</p>
+              </div>
+              <div className="setting-control">
+                <div className="segmented" role="group" aria-label="BLE privacy level">
+                  {BLE_PRIVACY_LEVELS.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={`segment${blePrivacy === entry.id ? " is-active" : ""}`}
+                      aria-pressed={blePrivacy === entry.id}
+                      onClick={() => onBlePrivacyChange(entry.id)}
+                      disabled={blePrivacySaving}
+                    >
+                      {entry.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="setting-hint">
+                  Changing privacy level stops any active HFP AG capture and discards its unkept file.
+                </span>
+              </div>
+            </div>
+            <div className="setting-row is-stacked">
+              <div className="inline-warning" role="note">
+                <Icon name="shield" size={16} />
+                <span>{ACCOUNT_KEY_NEVER_PERSISTED_NOTE}</span>
               </div>
             </div>
           </div>

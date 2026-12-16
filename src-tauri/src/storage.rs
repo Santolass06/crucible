@@ -17,7 +17,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -365,6 +365,31 @@ CREATE TABLE IF NOT EXISTS geomac_pins (
     updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS geomac_pins_project_idx ON geomac_pins(project_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS ble_hfp_recordings (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    address TEXT NOT NULL,
+    address_type TEXT NOT NULL,
+    file_name TEXT,
+    source_node TEXT NOT NULL,
+    card TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    codec TEXT NOT NULL,
+    sample_rate INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    kept INTEGER NOT NULL,
+    deleted INTEGER NOT NULL,
+    encrypted INTEGER NOT NULL,
+    privacy_level TEXT NOT NULL,
+    upload_status TEXT NOT NULL,
+    upload_host TEXT,
+    upload_at INTEGER,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ble_hfp_recordings_project_idx ON ble_hfp_recordings(project_id, started_at DESC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -427,6 +452,9 @@ const MAX_GEOMAC_PINS: usize = 5_000;
 const MAX_GEOMAC_PIN_LIST: usize = 5_000;
 const MAX_GEOMAC_LABEL_CHARS: usize = 120;
 const MAX_GEOMAC_NOTES_CHARS: usize = 500;
+const MAX_BLE_HFP_RECORDINGS: usize = 1_000;
+const MAX_BLE_HFP_RECORDING_LIST: usize = 200;
+const MAX_BLE_HFP_FILE_NAME_CHARS: usize = 160;
 const MAX_HANDSHAKE_NAME_CHARS: usize = 120;
 const MAX_HANDSHAKE_TEXT_CHARS: usize = 4000;
 const MAX_INDEX_TITLE_CHARS: usize = 500;
@@ -1097,6 +1125,33 @@ pub struct BleRunRecord {
     pub bluez_version: Option<String>,
     pub model_id: Option<u32>,
     pub model_name: Option<String>,
+    pub started_at: i64,
+    pub finished_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BleHfpRecordingRecord {
+    pub id: String,
+    pub project_id: String,
+    pub address: String,
+    pub address_type: String,
+    pub file_name: Option<String>,
+    pub source_node: String,
+    pub card: String,
+    pub profile: String,
+    pub codec: String,
+    pub sample_rate: i64,
+    pub duration_ms: i64,
+    pub bytes: i64,
+    pub sha256: String,
+    pub kept: bool,
+    pub deleted: bool,
+    pub encrypted: bool,
+    pub privacy_level: String,
+    pub upload_status: String,
+    pub upload_host: Option<String>,
+    pub upload_at: Option<i64>,
     pub started_at: i64,
     pub finished_at: i64,
 }
@@ -3188,6 +3243,137 @@ impl Store {
         })
     }
 
+    pub fn insert_ble_hfp_recording(&self, record: &BleHfpRecordingRecord) -> Result<(), AppError> {
+        validate_ble_hfp_recording(record)?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            connection.execute(
+                "INSERT INTO ble_hfp_recordings (id, project_id, address, address_type, \
+                 file_name, source_node, card, profile, codec, sample_rate, duration_ms, bytes, \
+                 sha256, kept, deleted, encrypted, privacy_level, upload_status, upload_host, \
+                 upload_at, started_at, finished_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
+                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.address,
+                    record.address_type,
+                    record.file_name,
+                    record.source_node,
+                    record.card,
+                    record.profile,
+                    record.codec,
+                    record.sample_rate,
+                    record.duration_ms,
+                    record.bytes,
+                    record.sha256,
+                    record.kept,
+                    record.deleted,
+                    record.encrypted,
+                    record.privacy_level,
+                    record.upload_status,
+                    record.upload_host,
+                    record.upload_at,
+                    record.started_at,
+                    record.finished_at
+                ],
+            )?;
+            connection.execute(
+                "DELETE FROM ble_hfp_recordings WHERE deleted = 1 AND id NOT IN \
+                 (SELECT id FROM ble_hfp_recordings ORDER BY started_at DESC, id DESC LIMIT ?1)",
+                params![MAX_BLE_HFP_RECORDINGS as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_ble_hfp_recordings(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<BleHfpRecordingRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_BLE_HFP_RECORDING_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, address, address_type, file_name, source_node, card, \
+                 profile, codec, sample_rate, duration_ms, bytes, sha256, kept, deleted, \
+                 encrypted, privacy_level, upload_status, upload_host, upload_at, started_at, \
+                 finished_at FROM ble_hfp_recordings \
+                 WHERE (?1 IS NULL OR project_id = ?1) \
+                 ORDER BY started_at DESC, id DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![project_id, limit as i64], ble_hfp_from_row)?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn get_ble_hfp_recording(
+        &self,
+        id: &str,
+    ) -> Result<Option<BleHfpRecordingRecord>, AppError> {
+        validate_audit_id("BLE HFP recording id", id)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT id, project_id, address, address_type, file_name, source_node, \
+                     card, profile, codec, sample_rate, duration_ms, bytes, sha256, kept, \
+                     deleted, encrypted, privacy_level, upload_status, upload_host, upload_at, \
+                     started_at, finished_at FROM ble_hfp_recordings WHERE id = ?1",
+                    [id],
+                    ble_hfp_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn mark_ble_hfp_recording_deleted(&self, id: &str) -> Result<bool, AppError> {
+        validate_audit_id("BLE HFP recording id", id)?;
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE ble_hfp_recordings SET file_name = NULL, kept = 0, deleted = 1 \
+                 WHERE id = ?1 AND deleted = 0",
+                [id],
+            )?;
+            Ok(changed > 0)
+        })
+    }
+
+    pub fn update_ble_hfp_upload(
+        &self,
+        id: &str,
+        status: &str,
+        host: Option<&str>,
+        at: i64,
+    ) -> Result<(), AppError> {
+        validate_audit_id("BLE HFP recording id", id)?;
+        if !["uploaded", "failed"].contains(&status) {
+            return Err(AppError::invalid("BLE HFP upload status is invalid"));
+        }
+        if let Some(host) = host {
+            validate_audit_text("BLE HFP upload host", host, 1, 253)?;
+        }
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE ble_hfp_recordings SET upload_status = ?1, upload_host = ?2, \
+                 upload_at = ?3 WHERE id = ?4 AND kept = 1 AND deleted = 0",
+                params![status, host, at, id],
+            )?;
+            if changed == 0 {
+                return Err(AppError::invalid(
+                    "BLE HFP recording is missing, deleted or not kept",
+                ));
+            }
+            Ok(())
+        })
+    }
+
     pub fn insert_geomac_pin(&self, pin: &GeomacPinRecord) -> Result<(), AppError> {
         validate_geomac_pin(pin)?;
         self.with_connection(|connection| {
@@ -4264,6 +4450,111 @@ fn validate_ble_run(record: &BleRunRecord) -> Result<(), AppError> {
     }
     if let Some(model_name) = &record.model_name {
         validate_audit_text("BLE model name", model_name, 1, 120)?;
+    }
+    Ok(())
+}
+
+fn ble_hfp_from_row(row: &Row<'_>) -> rusqlite::Result<BleHfpRecordingRecord> {
+    Ok(BleHfpRecordingRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        address: row.get(2)?,
+        address_type: row.get(3)?,
+        file_name: row.get(4)?,
+        source_node: row.get(5)?,
+        card: row.get(6)?,
+        profile: row.get(7)?,
+        codec: row.get(8)?,
+        sample_rate: row.get(9)?,
+        duration_ms: row.get(10)?,
+        bytes: row.get(11)?,
+        sha256: row.get(12)?,
+        kept: row.get(13)?,
+        deleted: row.get(14)?,
+        encrypted: row.get(15)?,
+        privacy_level: row.get(16)?,
+        upload_status: row.get(17)?,
+        upload_host: row.get(18)?,
+        upload_at: row.get(19)?,
+        started_at: row.get(20)?,
+        finished_at: row.get(21)?,
+    })
+}
+
+fn validate_ble_hfp_recording(record: &BleHfpRecordingRecord) -> Result<(), AppError> {
+    validate_audit_id("BLE HFP recording id", &record.id)?;
+    validate_ble_address(&record.address)?;
+    validate_audit_text("BLE HFP address type", &record.address_type, 1, 32)?;
+    validate_audit_text("BLE HFP source node", &record.source_node, 1, 160)?;
+    validate_audit_text("BLE HFP card", &record.card, 1, 160)?;
+    validate_audit_text("BLE HFP profile", &record.profile, 1, 120)?;
+    validate_audit_text("BLE HFP codec", &record.codec, 1, 32)?;
+    if let Some(name) = &record.file_name {
+        validate_audit_text("BLE HFP file name", name, 1, MAX_BLE_HFP_FILE_NAME_CHARS)?;
+        if name.contains('/') || name.contains('\\') || name.contains("..") {
+            return Err(AppError::invalid("BLE HFP file name must be a flat name"));
+        }
+    }
+    if !(8_000..=48_000).contains(&record.sample_rate) {
+        return Err(AppError::invalid("BLE HFP sample rate is out of range"));
+    }
+    if !(0..=60_000).contains(&record.duration_ms) || record.duration_ms <= 0 {
+        return Err(AppError::invalid("BLE HFP duration is out of range"));
+    }
+    if !(44..=8 * 1024 * 1024).contains(&record.bytes) {
+        return Err(AppError::invalid("BLE HFP recording size is out of range"));
+    }
+    if record.sha256.len() != 64
+        || !record
+            .sha256
+            .chars()
+            .all(|character| character.is_ascii_hexdigit())
+    {
+        return Err(AppError::invalid("BLE HFP sha256 must be 64 hex digits"));
+    }
+    if record.kept && record.deleted {
+        return Err(AppError::invalid(
+            "a deleted BLE HFP recording cannot be kept",
+        ));
+    }
+    if record.kept != record.file_name.is_some() {
+        return Err(AppError::invalid(
+            "a kept BLE HFP recording must have a file and deleted rows must not",
+        ));
+    }
+    if record.deleted && record.encrypted {
+        return Err(AppError::invalid(
+            "a deleted BLE HFP recording cannot claim encrypted storage",
+        ));
+    }
+    if record.encrypted && record.file_name.is_some() {
+        let Some(name) = &record.file_name else {
+            return Err(AppError::invalid("encrypted recording needs a file"));
+        };
+        if !name.ends_with(".cruhfp") {
+            return Err(AppError::invalid(
+                "encrypted BLE HFP files must use the .cruhfp extension",
+            ));
+        }
+    }
+    if !["a", "b", "c"].contains(&record.privacy_level.as_str()) {
+        return Err(AppError::invalid("BLE HFP privacy level is invalid"));
+    }
+    if !["none", "uploaded", "failed"].contains(&record.upload_status.as_str()) {
+        return Err(AppError::invalid("BLE HFP upload status is invalid"));
+    }
+    if record.upload_status == "none"
+        && (record.upload_host.is_some() || record.upload_at.is_some())
+    {
+        return Err(AppError::invalid(
+            "BLE HFP upload metadata requires an upload status",
+        ));
+    }
+    if let Some(host) = &record.upload_host {
+        validate_audit_text("BLE HFP upload host", host, 1, 253)?;
+    }
+    if record.started_at < 0 || record.finished_at < record.started_at {
+        return Err(AppError::invalid("BLE HFP timestamps are invalid"));
     }
     Ok(())
 }
@@ -5882,6 +6173,138 @@ mod tests {
         };
         assert!(store.approve_lab_image(&bad).is_err());
     }
+    #[test]
+    fn schema_v9_database_migrates_to_v10_and_round_trips_hfp_recordings() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        let store = Store::open(&path).expect("create schema");
+        let project = store
+            .create_project("HFP proof", "owned headset")
+            .expect("project");
+        drop(store);
+        {
+            let connection = Connection::open(&path).expect("open v9");
+            connection
+                .execute_batch(
+                    "DROP TABLE ble_hfp_recordings;
+                     PRAGMA user_version = 9;",
+                )
+                .expect("seed v9");
+        }
+        let store = Store::open(&path).expect("migrate v9 to v10");
+        let version: i64 = store
+            .with_connection(|connection| {
+                Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+            })
+            .expect("version");
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(version, 10);
+        assert!(
+            store
+                .list_ble_hfp_recordings(Some(&project.id), 10)
+                .expect("empty list")
+                .is_empty()
+        );
+        let record = BleHfpRecordingRecord {
+            id: "hfp-1".to_string(),
+            project_id: project.id.clone(),
+            address: "AA:BB:CC:DD:EE:FF".to_string(),
+            address_type: "random".to_string(),
+            file_name: Some("hfp-1.cruhfp".to_string()),
+            source_node: "bluez_input.AA_BB_CC_DD_EE_FF.0".to_string(),
+            card: "bluez_card.AA_BB_CC_DD_EE_FF".to_string(),
+            profile: "headset-audio-gateway".to_string(),
+            codec: "msbc".to_string(),
+            sample_rate: 16_000,
+            duration_ms: 1_250,
+            bytes: 40_044,
+            sha256: "ab".repeat(32),
+            kept: true,
+            deleted: false,
+            encrypted: true,
+            privacy_level: "b".to_string(),
+            upload_status: "none".to_string(),
+            upload_host: None,
+            upload_at: None,
+            started_at: 1_000,
+            finished_at: 2_250,
+        };
+        store
+            .insert_ble_hfp_recording(&record)
+            .expect("insert recording");
+        assert_eq!(
+            store
+                .get_ble_hfp_recording("hfp-1")
+                .expect("get")
+                .expect("row"),
+            record
+        );
+        assert_eq!(
+            store
+                .list_ble_hfp_recordings(Some(&project.id), 10)
+                .expect("list")
+                .len(),
+            1
+        );
+        let mut unkept = record.clone();
+        unkept.id = "hfp-2".to_string();
+        unkept.file_name = None;
+        unkept.kept = false;
+        unkept.deleted = true;
+        unkept.encrypted = false;
+        store
+            .insert_ble_hfp_recording(&unkept)
+            .expect("insert deleted");
+        let mut bad = record.clone();
+        bad.id = "hfp-bad".to_string();
+        bad.sha256 = "zz".to_string();
+        assert!(store.insert_ble_hfp_recording(&bad).is_err());
+        let mut bad_key = record.clone();
+        bad_key.id = "hfp-bad-file".to_string();
+        bad_key.file_name = Some("../escape.cruhfp".to_string());
+        assert!(store.insert_ble_hfp_recording(&bad_key).is_err());
+        let mut bad_project = record.clone();
+        bad_project.id = "hfp-bad-project".to_string();
+        bad_project.project_id = "missing-project".to_string();
+        assert!(store.insert_ble_hfp_recording(&bad_project).is_err());
+        store
+            .update_ble_hfp_upload("hfp-1", "uploaded", Some("upload.example.test"), 5_000)
+            .expect("upload metadata");
+        let uploaded = store
+            .get_ble_hfp_recording("hfp-1")
+            .expect("get")
+            .expect("row");
+        assert_eq!(uploaded.upload_status, "uploaded");
+        assert_eq!(uploaded.upload_host.as_deref(), Some("upload.example.test"));
+        assert!(
+            store
+                .update_ble_hfp_upload("hfp-2", "uploaded", None, 1)
+                .is_err()
+        );
+        assert!(
+            store
+                .mark_ble_hfp_recording_deleted("hfp-1")
+                .expect("delete")
+        );
+        let deleted = store
+            .get_ble_hfp_recording("hfp-1")
+            .expect("get")
+            .expect("row");
+        assert!(deleted.deleted);
+        assert!(!deleted.kept);
+        assert!(deleted.file_name.is_none());
+        assert!(
+            !store
+                .mark_ble_hfp_recording_deleted("hfp-1")
+                .expect("second delete")
+        );
+        assert!(
+            store
+                .update_ble_hfp_upload("hfp-1", "uploaded", None, 1)
+                .is_err()
+        );
+    }
+
     #[test]
     fn schema_v8_database_migrates_to_v9_and_round_trips_ble_and_geomac() {
         use crate::ble::adv::FAST_PAIR_SERVICE_UUID;

@@ -7,8 +7,10 @@ import { PageHeader } from "../components/PageHeader";
 import { Section } from "../components/Section";
 import { SAFETY_LABELS } from "../components/safety";
 import {
+  ACCOUNT_KEY_NEVER_PERSISTED_NOTE,
   BLE_SAFETY_NOTE,
   SIM_MODES,
+  blePrivacySummary,
   canRunKind,
   fastPairSummary,
   filterBleDevices,
@@ -27,6 +29,7 @@ import {
 } from "../features/ble/model";
 import type { BleController } from "../features/ble/useBle";
 import type { SafetyMode } from "../features/safety/model";
+import type { BlePrivacyLevel } from "../platform/api";
 import type { BleRunView, GattExploreView } from "../platform/ble-api";
 import { formatTimestamp } from "../features/cve/model";
 import "./ble.css";
@@ -34,6 +37,7 @@ import "./ble.css";
 type BlePageProps = {
   controller: BleController;
   safetyMode: SafetyMode;
+  blePrivacy: BlePrivacyLevel;
   projectId: string;
   projectName: string;
   onBack: () => void;
@@ -183,7 +187,14 @@ function RunDetail({ run }: { run: BleRunView }) {
   );
 }
 
-export function BlePage({ controller, safetyMode, projectId, projectName, onBack }: BlePageProps) {
+export function BlePage({
+  controller,
+  safetyMode,
+  blePrivacy,
+  projectId,
+  projectName,
+  onBack,
+}: BlePageProps) {
   const [scanMode, setScanMode] = useState<"fastpair" | "all">("fastpair");
   const [allBleAck, setAllBleAck] = useState(false);
   const [query, setQuery] = useState("");
@@ -194,6 +205,11 @@ export function BlePage({ controller, safetyMode, projectId, projectName, onBack
   const [filterInput, setFilterInput] = useState("");
   const [simMode, setSimMode] = useState("vulnerable");
   const [localError, setLocalError] = useState("");
+  const [hfpDuration, setHfpDuration] = useState(10);
+  const [hfpKeep, setHfpKeep] = useState(false);
+  const [hfpUploadId, setHfpUploadId] = useState<string | null>(null);
+  const [hfpUploadUrl, setHfpUploadUrl] = useState("");
+  const [hfpUploadConfirmed, setHfpUploadConfirmed] = useState(false);
 
   const status = controller.status;
   const simulator = status?.simulator ?? null;
@@ -207,6 +223,37 @@ export function BlePage({ controller, safetyMode, projectId, projectName, onBack
     simulator != null && lab != null && lab.address.toUpperCase() === simulator.address.toUpperCase();
   const probeAllowed = canRunKind("probe", safetyMode);
   const labAllowed = canRunKind("lab_chain", safetyMode);
+  const hfpDiagnostics = controller.hfpDiagnostics;
+  const hfpActive = controller.hfpState?.active ?? null;
+  const hfpFocusMatches =
+    selectedDevice != null && lab != null && lab.address.toUpperCase() === selectedDevice.address.toUpperCase();
+  const hfpPrivacyAllows = blePrivacy === "c" || hfpFocusMatches;
+  const hfpSourceVerified = Boolean(hfpDiagnostics?.captureSupported && hfpDiagnostics.verified);
+  const hfpStartAllowed =
+    safetyMode === "destructive" &&
+    selectedDevice != null &&
+    hfpSourceVerified &&
+    hfpPrivacyAllows &&
+    !hfpActive;
+
+  async function submitHfpUpload() {
+    setLocalError("");
+    if (!hfpUploadId) return;
+    if (blePrivacy !== "c" || safetyMode !== "destructive") {
+      setLocalError("HFP upload requires privacy level C and Destructive Safety Mode.");
+      return;
+    }
+    if (!hfpUploadConfirmed) {
+      setLocalError("HFP upload requires the explicit per-run confirmation checkbox.");
+      return;
+    }
+    const endpoint = hfpUploadUrl.trim();
+    if (!endpoint.startsWith("https://")) {
+      setLocalError("HFP upload endpoint must use https:// (TLS).");
+      return;
+    }
+    await controller.uploadHfp(projectId, hfpUploadId, endpoint, hfpUploadConfirmed);
+  }
 
   async function startScan() {
     setLocalError("");
@@ -760,6 +807,334 @@ export function BlePage({ controller, safetyMode, projectId, projectName, onBack
           </div>
         </Section>
       ) : null}
+
+      <Section
+        title="HFP Audio Gateway diagnostics and capture"
+        description="PipeWire/WirePlumber HFP AG diagnostics and local recording. Capture is an explicit action; the source must be a verified bluez5 Audio/Source belonging to the selected device, never the host microphone."
+        actions={
+          <Badge tone={blePrivacy === "a" ? "neutral" : blePrivacy === "b" ? "info" : "warn"}>
+            BLE privacy {blePrivacy.toUpperCase()}
+          </Badge>
+        }
+      >
+        <div className="inline-warning" role="note">
+          <Icon name="shield" size={16} />
+          <span>
+            <strong>Privacy {blePrivacy.toUpperCase()}:</strong> {blePrivacySummary(blePrivacy)}{" "}
+            {ACCOUNT_KEY_NEVER_PERSISTED_NOTE}
+          </span>
+        </div>
+        <div className="ble-action-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void controller.loadHfpDiagnostics(selectedDevice?.address ?? null)}
+            disabled={controller.hfpBusy}
+          >
+            Refresh HFP diagnostics
+          </button>
+          {hfpDiagnostics ? (
+            <>
+              <Badge tone={hfpDiagnostics.pactlAvailable ? "safe" : "warn"}>
+                pactl {hfpDiagnostics.pactlAvailable ? "available" : "missing"}
+              </Badge>
+              <Badge tone={hfpDiagnostics.pwRecordAvailable ? "safe" : "warn"}>
+                pw-record {hfpDiagnostics.pwRecordAvailable ? "available" : "missing"}
+              </Badge>
+              <Badge tone={hfpDiagnostics.verified ? "safe" : "warn"}>
+                {hfpDiagnostics.verified ? "Verified target source" : "Source not verified"}
+              </Badge>
+            </>
+          ) : null}
+        </div>
+        {hfpDiagnostics ? (
+          <div className="hfp-diagnostics">
+            <p className="muted-note">
+              {hfpDiagnostics.pipewireServer ?? "PipeWire server information unavailable"} ·{" "}
+              {hfpDiagnostics.cards.length} BlueZ audio card(s) · {hfpDiagnostics.sources.length} source node(s).
+            </p>
+            {hfpDiagnostics.diagnosticsError ? (
+              <p className="ble-read-error">{hfpDiagnostics.diagnosticsError}</p>
+            ) : null}
+            {hfpDiagnostics.cards.length > 0 ? (
+              <ul className="hfp-card-list">
+                {hfpDiagnostics.cards.map((card) => (
+                  <li key={card.name}>
+                    <code>{card.name}</code> <span className="mono">{card.addressMasked}</span>
+                    <span className="muted-note">
+                      {" "}
+                      ·{" "}
+                      {card.profiles
+                        .filter((profile) => profile.isAg)
+                        .map(
+                          (profile) =>
+                            `${profile.name}${profile.available ? "" : " (unavailable)"}${profile.active ? " (active)" : ""}`,
+                        )
+                        .join(", ") || "no HFP AG profile"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted-note">
+                No BlueZ audio card is present. Pair or connect an HFP AG target in PipeWire/BlueZ; no capture can start
+                without a verified source.
+              </p>
+            )}
+            {hfpDiagnostics.targetAddressMasked ? (
+              <dl className="kv-list ble-device-grid">
+                <div>
+                  <dt>Target</dt>
+                  <dd className="mono">{hfpDiagnostics.targetAddressMasked}</dd>
+                </div>
+                <div>
+                  <dt>Card / AG profile</dt>
+                  <dd className="mono">
+                    {hfpDiagnostics.targetCard ?? "card not found"}
+                    {hfpDiagnostics.targetAgProfile ? ` · ${hfpDiagnostics.targetAgProfile}` : ""}
+                    {hfpDiagnostics.targetAgActive ? " (active)" : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Verified source</dt>
+                  <dd className="mono">
+                    {hfpDiagnostics.verified
+                      ? `${hfpDiagnostics.targetSourceNodeMasked ?? "—"} · ${(hfpDiagnostics.targetCodec ?? "cvsd").toUpperCase()} · ${hfpDiagnostics.targetSampleRateHz ?? 16000} Hz`
+                      : "none"}
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
+            {hfpDiagnostics.verificationError ? (
+              <p className="ble-read-error">{hfpDiagnostics.verificationError}</p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="muted-note">HFP diagnostics have not loaded yet.</p>
+        )}
+
+        <div className="hfp-controls">
+          <div className="field">
+            <label htmlFor="hfp-duration">Capture cap (seconds)</label>
+            <select
+              id="hfp-duration"
+              className="input"
+              value={hfpDuration}
+              onChange={(event) => setHfpDuration(Number(event.target.value))}
+              disabled={Boolean(hfpActive)}
+            >
+              {[5, 10, 30, 60].map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {seconds} s
+                </option>
+              ))}
+            </select>
+          </div>
+          <label className="tool-check">
+            <input
+              type="checkbox"
+              checked={hfpKeep}
+              onChange={(event) => setHfpKeep(event.target.checked)}
+            />
+            Keep recording when stopped (otherwise only metadata and SHA-256 are kept and the file is deleted)
+          </label>
+          {hfpActive ? (
+            <div className="hfp-banner" role="status">
+              <div>
+                <strong>Recording active</strong> · {hfpActive.addressMasked} · {hfpActive.sourceNodeMasked} ·{" "}
+                {hfpActive.codec.toUpperCase()} {hfpActive.sampleRateHz} Hz · {hfpActive.profile}
+              </div>
+              <div className="hfp-timer" role="timer" aria-label="HFP recording timer">
+                <span
+                  className="hfp-timer-bar"
+                  style={{ animationDuration: `${hfpActive.durationS}s` }}
+                  aria-hidden="true"
+                />
+                <span>
+                  ≤ {hfpActive.durationS} s window · started {formatTimestamp(hfpActive.startedAt)} · expires{" "}
+                  {formatTimestamp(hfpActive.expiresAt)} · privacy {hfpActive.privacyLevel.toUpperCase()}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void controller.stopHfp(hfpKeep)}
+                disabled={controller.hfpBusy}
+              >
+                {hfpKeep ? "Stop and keep" : "Stop and discard"}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                if (!selectedDevice) return;
+                void controller.startHfp(projectId, {
+                  address: selectedDevice.address,
+                  addressType: selectedDevice.addressType,
+                  durationS: hfpDuration,
+                  keep: hfpKeep,
+                });
+              }}
+              disabled={!hfpStartAllowed || controller.hfpBusy}
+            >
+              Start HFP AG capture
+            </button>
+          )}
+        </div>
+        {safetyMode !== "destructive" ? (
+          <p className="muted-note">
+            HFP AG capture requires Destructive Safety Mode (with the lab target at levels A/B, or explicit
+            normal-device capture at level C).
+          </p>
+        ) : null}
+        {safetyMode === "destructive" && !selectedDevice ? (
+          <p className="muted-note">Select a nearby or stored device to verify its HFP source and capture.</p>
+        ) : null}
+        {safetyMode === "destructive" && selectedDevice && blePrivacy !== "c" && !hfpFocusMatches ? (
+          <p className="muted-note">
+            Privacy level {blePrivacy.toUpperCase()} allows HFP capture only for the active BLE lab target. Select this
+            device as the lab target or use privacy level C.
+          </p>
+        ) : null}
+        {safetyMode === "destructive" && selectedDevice && !hfpSourceVerified ? (
+          <p className="muted-note">
+            HFP capture fails closed without a verified bluez5 Audio/Source for {maskMac(selectedDevice.address)}; the
+            host microphone is never recorded.
+          </p>
+        ) : null}
+        {controller.hfpState?.error ? (
+          <p className="ble-read-error">Last HFP capture error: {controller.hfpState.error}</p>
+        ) : null}
+
+        <div className="ble-subsection">
+          <h3>HFP AG recordings</h3>
+          <p className="muted-note">
+            Local metadata and hashes stay in SQLite; kept files live under the private data directory for this
+            project. Deleting removes the file and keeps the audit row.
+          </p>
+          {controller.hfpRecordings.length === 0 ? (
+            <p className="muted-note">No HFP AG recordings yet.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table hfp-recordings-table">
+                <thead>
+                  <tr>
+                    <th scope="col">When</th>
+                    <th scope="col">Target / source</th>
+                    <th scope="col">Codec</th>
+                    <th scope="col">Duration</th>
+                    <th scope="col">SHA-256</th>
+                    <th scope="col">State / upload</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {controller.hfpRecordings.map((recording) => (
+                    <tr key={recording.id}>
+                      <td>{formatTimestamp(recording.startedAt)}</td>
+                      <td className="mono">
+                        {maskMac(recording.address)}
+                        <div className="muted-note">{recording.sourceNodeMasked}</div>
+                      </td>
+                      <td className="mono">
+                        {recording.codec.toUpperCase()} · {recording.sampleRateHz} Hz
+                      </td>
+                      <td className="mono">{(recording.durationMs / 1000).toFixed(1)} s</td>
+                      <td className="mono" title={recording.sha256}>
+                        {recording.sha256.slice(0, 12)}…
+                      </td>
+                      <td>
+                        <Badge tone={recording.kept ? "safe" : "neutral"}>
+                          {recording.kept
+                            ? recording.encrypted
+                              ? "Kept · encrypted .cruhfp"
+                              : "Kept · 0600 WAV"
+                            : "Deleted"}
+                        </Badge>
+                        <div className="muted-note">
+                          Privacy {recording.privacyLevel.toUpperCase()} · upload {recording.uploadStatus}
+                          {recording.uploadHost ? ` (${recording.uploadHost})` : ""}
+                        </div>
+                      </td>
+                      <td className="hfp-actions">
+                        {recording.kept && !recording.deleted ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => void controller.deleteHfp(projectId, recording.id)}
+                              disabled={controller.hfpBusy}
+                            >
+                              Delete
+                            </button>
+                            {blePrivacy === "c" && safetyMode === "destructive" ? (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => {
+                                  setHfpUploadId(recording.id);
+                                  setHfpUploadUrl("");
+                                  setHfpUploadConfirmed(false);
+                                }}
+                                disabled={controller.hfpBusy}
+                              >
+                                Upload
+                              </button>
+                            ) : null}
+                          </>
+                        ) : (
+                          <span className="muted-note">No file retained</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {blePrivacy !== "c" ? (
+            <p className="muted-note">
+              Upload is disabled at privacy levels A and B; recordings stay local and can be deleted.
+            </p>
+          ) : null}
+          {hfpUploadId ? (
+            <div className="hfp-upload-form">
+              <h4>Explicit per-run upload · {hfpUploadId}</h4>
+              <div className="field">
+                <label htmlFor="hfp-upload-endpoint">HTTPS endpoint (user-provided)</label>
+                <input
+                  id="hfp-upload-endpoint"
+                  className="input mono"
+                  value={hfpUploadUrl}
+                  onChange={(event) => setHfpUploadUrl(event.target.value)}
+                  placeholder="https://upload.example.test/hfp.wav"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              <label className="tool-check">
+                <input
+                  type="checkbox"
+                  checked={hfpUploadConfirmed}
+                  onChange={(event) => setHfpUploadConfirmed(event.target.checked)}
+                />
+                I confirm this one HTTPS upload of the decrypted recording to the endpoint above; nothing else is
+                uploaded.
+              </label>
+              <div className="ble-action-row">
+                <button type="button" className="btn btn-primary" onClick={() => void submitHfpUpload()} disabled={controller.hfpBusy}>
+                  Upload recording
+                </button>
+                <button type="button" className="btn" onClick={() => setHfpUploadId(null)} disabled={controller.hfpBusy}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </Section>
 
       <Section
         title="Fast Pair model database"

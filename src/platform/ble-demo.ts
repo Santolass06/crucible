@@ -11,6 +11,11 @@ import type {
   FastPairModelCatalog,
   FastPairModelView,
   GattExploreView,
+  HfpDiagnosticsView,
+  HfpRecordingView,
+  HfpStartRequest,
+  HfpStateView,
+  HfpUploadView,
 } from "./ble-api";
 
 const FAST_PAIR_UUID = "0000fe2c-0000-1000-8000-00805f9b34fb";
@@ -372,4 +377,74 @@ export async function bleSimVerify(
 
 export async function bleRuns(projectId?: string, limit = 50): Promise<BleRunView[]> {
   return demo.runs.filter((run) => !projectId || run.projectId === projectId).slice(0, limit);
+}
+
+const hfpDemo: { active: null | { id: string; address: string; startedAt: number }; recordings: HfpRecordingView[] } = {
+  active: null,
+  recordings: [],
+};
+
+export async function bleHfpDiagnostics(address?: string | null): Promise<HfpDiagnosticsView> {
+  const masked = address ? "AA:BB:CC:**:**:**" : null;
+  return {
+    pactlAvailable: true,
+    pwRecordAvailable: true,
+    pipewireServer: "Demo PipeWire session",
+    cards: [],
+    sources: [],
+    targetAddressMasked: masked,
+    targetCard: null,
+    targetAgProfile: null,
+    targetAgActive: false,
+    targetSourceNode: null,
+    targetSourceNodeMasked: null,
+    targetCodec: null,
+    targetSampleRateHz: null,
+    verified: false,
+    verificationError: masked
+      ? `no verified bluez5 HFP source for ${masked}; refusing to record the host microphone or another source`
+      : "no verified bluez5 HFP source; refusing to record the host microphone or another source",
+    diagnosticsError: null,
+    captureSupported: false,
+  };
+}
+
+export async function bleHfpStart(request: HfpStartRequest): Promise<never> {
+  throw new Error(
+    `HFP AG capture for ${request.address} requires a real PipeWire/BlueZ HFP Audio Gateway source`,
+  );
+}
+
+export async function bleHfpStop(keep: boolean): Promise<HfpRecordingView> {
+  void keep;
+  throw new Error("no HFP AG capture is running");
+}
+
+export async function bleHfpState(): Promise<HfpStateView> {
+  return { active: null, last: hfpDemo.recordings[0] ?? null, error: null };
+}
+
+export async function bleHfpRecordings(_projectId?: string, limit = 50): Promise<HfpRecordingView[]> {
+  return hfpDemo.recordings.slice(0, limit);
+}
+
+export async function bleHfpDelete(id: string): Promise<HfpRecordingView> {
+  const record = hfpDemo.recordings.find((entry) => entry.id === id);
+  if (!record) throw new Error(`unknown HFP recording ${id}`);
+  record.fileName = null;
+  record.kept = false;
+  record.deleted = true;
+  return { ...record };
+}
+
+export async function bleHfpUpload(id: string, endpoint: string, confirmed: boolean): Promise<HfpUploadView> {
+  if (!confirmed || !endpoint.startsWith("https://")) {
+    throw new Error("HFP upload requires privacy level C, Destructive mode, HTTPS and explicit confirmation");
+  }
+  const record = hfpDemo.recordings.find((entry) => entry.id === id);
+  if (!record) throw new Error(`unknown HFP recording ${id}`);
+  record.uploadStatus = "uploaded";
+  record.uploadHost = endpoint.replace("https://", "").split("/")[0] ?? "";
+  record.uploadAt = Date.now();
+  return { recording: { ...record }, uploaded: true, host: record.uploadHost ?? "", message: `Recording uploaded once to ${record.uploadHost}.` };
 }

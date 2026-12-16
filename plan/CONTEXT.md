@@ -79,10 +79,27 @@ with a Destructive-only single-target lab chain (bond, passkey compare, one
 account-key write, keys zeroized and never persisted/logged/exported, scope
 write gateway), and GeoMac (offline SVG world map, filters, pins, explicit
 Apple WLoc lookup via fixed-argv HTTPS curl, atomic JSON import, masked
-KML/CSV private exports). The gate is now **376 Rust + 219 frontend = 595
-tests** (12 Rust ignored); Sprint 11 proof is in `plan/sprint-11.md` and
+KML/CSV private exports). Sprint 11 proof is in `plan/sprint-11.md` and
 `docs/proof/sprint-11-ble-geomac.md`, code `5497ac0`, CI run 49914887641 green
-in 5m13s on `5497ac0`; Sprint 10 proof code is `7f175e3` and CI
+in 5m13s on `5497ac0`. Sprint 12 (M5A continuation) is implemented and
+gate-green: persisted BLE privacy levels A/B/C in settings (account/session
+keys never persisted at every level; B/C encrypt kept local HFP recordings
+at rest with a private 0600 local recording key; C adds explicit
+normal-device HFP in Destructive mode and optional explicit single HTTPS
+upload), HFP AG diagnostics via fixed-argv `pactl -f json` with scrubbed env
+plus resolved `XDG_RUNTIME_DIR`, source-verified bounded `pw-record` capture
+(mono s16, 1–60 s, 4 MiB, private 0600 `create_new`, WAV finalization,
+silence rejection, SHA-256, auto-delete unless kept, explicit delete,
+cancel on Safety Mode drop/privacy change), schema v10
+`ble_hfp_recordings` (no key columns) migrating v9, lazy HFP panel UI with
+persistent recording banner/timer and explicit upload form, and the scoped
+real BlueZ `Agent1` (never default, explicit deny handlers, target/6-digit
+passkey validation, already-paired refusal, abort/unregister cleanup). The
+gate is now **391 Rust + 226 frontend = 617 passing tests** (12 Rust
+ignored); Sprint 12 proof is in `plan/sprint-12.md` and
+`docs/proof/sprint-12-ble-hfp.md` with screenshots
+`m5-settings-ble-privacy.png`, `m5-ble-hfp-diagnostics.png` and
+`m5-ble-hfp-failclosed.png`. Sprint 10 proof code is `7f175e3` and CI
 run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 `e46b939` and CI run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
@@ -127,14 +144,17 @@ Hydra, Cameradar, reports; Sprint 09 Metasploit normal and lab profiles,
 msfvenom and sessions), M4B (Sprint 10: rootless Podman lab foundation,
 three live-proven pilots and eight Tier 1 CVE labs) and M5A (Sprint 11: BLE
 scanner, GATT explorer, Fast Pair model lookup, WhisperPair verification,
-simulator lab chain and GeoMac) are complete. Proof is in `plan/sprint-11.md`
-and `docs/proof/sprint-11-ble-geomac.md` with screenshots
-`docs/screenshots/m5-ble-safe-simulator.png`, `m5-ble-gatt.png`,
-`m5-ble-lab-target.png`, `m5-ble-evidence.png`, `m5-geomac-map.png` and
-`m5-geomac-wloc-export.png`. The next sprint is the M5 BLE lab continuation:
-HFP AG capture/diagnostics, BLE privacy levels A/B/C, and the real BlueZ
-pairing agent for the owned-device lab chain; the M5B lab exploit library
-follows.
+simulator lab chain and GeoMac; Sprint 12: HFP AG diagnostics/capture,
+privacy A/B/C and scoped real BlueZ pairing agent) are complete. Sprint 11
+proof is in `plan/sprint-11.md` and `docs/proof/sprint-11-ble-geomac.md`
+with screenshots `docs/screenshots/m5-ble-safe-simulator.png`,
+`m5-ble-gatt.png`, `m5-ble-lab-target.png`, `m5-ble-evidence.png`,
+`m5-geomac-map.png` and `m5-geomac-wloc-export.png`; Sprint 12 proof is in
+`plan/sprint-12.md` and `docs/proof/sprint-12-ble-hfp.md` with
+`m5-settings-ble-privacy.png`, `m5-ble-hfp-diagnostics.png` and
+`m5-ble-hfp-failclosed.png`. The next sprint is M5B: remaining concept labs,
+Tier 2 containers, `.crucible` authoring/import/export/signing and
+capability gates.
 
 ## What this is
 
@@ -233,10 +253,12 @@ manager and diagnostics, and no VNC.
   a spare lab AP; the injection probe (`aireplay-ng --test`) passed on the
   external MT7612U. The internal RTL8852BE injection remains unknown and must
   be reported, not assumed.
-- BLE lab devices available for WhisperPair testing; Sprint 11 used the
-  loopback simulator and real BlueZ scan, not a physical vulnerable/patched
-  accessory. Real BlueZ pairing agent, HFP capture and privacy levels A/B/C
-  remain next.
+- BLE lab devices available for WhisperPair/HFP testing; Sprint 11 used the
+  loopback simulator and real BlueZ scan, and Sprint 12 used real host
+  PipeWire diagnostics plus mock/fixture capture, not a physical
+  vulnerable/patched accessory or HFP headset. Real RF lab chain, SCO audio
+  capture and an external upload endpoint remain owner hardware/session
+  tests.
 - Whether to publish the package in `omacom/omarchy-pkgs` later.
 - Which destructive variants ship in the first pack (BlueKeep active scan,
   CVE-2022-27255 crash probe, SMBGhost crash probe), and their exact warnings.
@@ -248,11 +270,12 @@ manager and diagnostics, and no VNC.
   opt-in). Destructive content and default-credential attempts still need an
   owner decision and reviewed spare-device fixtures; the engine, policy model
   and UI gate already support the modes and refuse destructive content.
-- M2.5, M3 WiFi isolation, M4 (Sprints 08 and 09) and M4B (Sprint 10) are
-  complete, and Sprint 11 delivered M5A (BLE/WhisperPair verification,
-  simulator lab chain and GeoMac). The next sprint is the remaining BLE lab
-  work (HFP capture, privacy levels A/B/C, real BlueZ pairing agent) before
-  M5B. Real Metasploit binaries must be installed to exercise the normal/lab
-  profiles beyond fixture/fake-binary proof; Tier 1 CVE exploits beyond
-  PHP2Shell start/cgroup containment must be exercised against their pinned
-  images when available.
+- M2.5, M3 WiFi isolation, M4 (Sprints 08 and 09), M4B (Sprint 10) and M5A
+  (Sprints 11 and 12: WhisperPair verification/simulator/GeoMac, HFP AG
+  diagnostics/capture, privacy A/B/C and scoped BlueZ pairing agent) are
+  complete. The next sprint is M5B (remaining concept labs, Tier 2
+  containers, `.crucible` packages/signing and capability gates). Real
+  Metasploit binaries must be installed to exercise the normal/lab profiles
+  beyond fixture/fake-binary proof; Tier 1 CVE exploits beyond PHP2Shell
+  start/cgroup containment must be exercised against their pinned images when
+  available; physical BLE accessory/headset tests remain hardware residuals.

@@ -344,3 +344,160 @@ export async function bleRuns(projectId?: string, limit = 50): Promise<BleRunVie
   if (!isTauri()) return (await import("./ble-demo")).bleRuns(projectId, limit);
   return invoke<BleRunView[]>("ble_runs", { projectId: projectId ?? null, limit });
 }
+
+export type HfpProfileView = {
+  name: string;
+  description: string;
+  available: boolean;
+  isAg: boolean;
+  active: boolean;
+};
+
+export type HfpCardView = {
+  name: string;
+  address: string;
+  addressMasked: string;
+  activeProfile: string | null;
+  profiles: HfpProfileView[];
+  agProfile: string | null;
+};
+
+export type HfpSourceView = {
+  nodeName: string;
+  address: string | null;
+  addressMasked: string | null;
+  mediaClass: string | null;
+  deviceApi: string | null;
+  profile: string | null;
+  codec: string | null;
+  sampleRateHz: number | null;
+};
+
+export type HfpDiagnosticsView = {
+  pactlAvailable: boolean;
+  pwRecordAvailable: boolean;
+  pipewireServer: string | null;
+  cards: HfpCardView[];
+  sources: HfpSourceView[];
+  targetAddressMasked: string | null;
+  targetCard: string | null;
+  targetAgProfile: string | null;
+  targetAgActive: boolean;
+  targetSourceNode: string | null;
+  targetSourceNodeMasked: string | null;
+  targetCodec: string | null;
+  targetSampleRateHz: number | null;
+  verified: boolean;
+  verificationError: string | null;
+  diagnosticsError: string | null;
+  captureSupported: boolean;
+};
+
+export type HfpCaptureView = {
+  id: string;
+  projectId: string;
+  addressMasked: string;
+  addressType: string;
+  sourceNodeMasked: string;
+  card: string;
+  profile: string;
+  codec: string;
+  sampleRateHz: number;
+  privacyLevel: string;
+  keepOnStop: boolean;
+  durationS: number;
+  startedAt: number;
+  expiresAt: number;
+};
+
+export type HfpRecordingView = {
+  id: string;
+  projectId: string;
+  address: string;
+  addressMasked: string;
+  addressType: string;
+  fileName: string | null;
+  sourceNodeMasked: string;
+  card: string;
+  profile: string;
+  codec: string;
+  sampleRateHz: number;
+  durationMs: number;
+  bytes: number;
+  sha256: string;
+  kept: boolean;
+  deleted: boolean;
+  encrypted: boolean;
+  privacyLevel: string;
+  uploadStatus: string;
+  uploadHost: string | null;
+  uploadAt: number | null;
+  startedAt: number;
+  finishedAt: number;
+};
+
+export type HfpUploadView = {
+  recording: HfpRecordingView;
+  uploaded: boolean;
+  host: string;
+  message: string;
+};
+
+export type HfpStateView = {
+  active: HfpCaptureView | null;
+  last: HfpRecordingView | null;
+  error: string | null;
+};
+
+export type HfpStartRequest = {
+  projectId?: string;
+  address: string;
+  addressType: string;
+  durationS: number;
+  keep: boolean;
+};
+
+export async function bleHfpDiagnostics(address?: string | null): Promise<HfpDiagnosticsView> {
+  if (!isTauri()) return (await import("./ble-demo")).bleHfpDiagnostics(address);
+  return invoke<HfpDiagnosticsView>("ble_hfp_diagnostics", { address: address ?? null });
+}
+
+export async function bleHfpStart(request: HfpStartRequest): Promise<HfpCaptureView> {
+  if (!isTauri()) return (await import("./ble-demo")).bleHfpStart(request);
+  return invoke<HfpCaptureView>("ble_hfp_start", {
+    projectId: request.projectId ?? null,
+    address: request.address,
+    addressType: request.addressType,
+    durationS: request.durationS,
+    keep: request.keep,
+  });
+}
+
+export async function bleHfpStop(keep: boolean): Promise<HfpRecordingView> {
+  if (!isTauri()) return (await import("./ble-demo")).bleHfpStop(keep);
+  return invoke<HfpRecordingView>("ble_hfp_stop", { keep });
+}
+
+export async function bleHfpState(): Promise<HfpStateView> {
+  if (!isTauri()) return (await import("./ble-demo")).bleHfpState();
+  return invoke<HfpStateView>("ble_hfp_state");
+}
+
+export async function bleHfpRecordings(projectId?: string, limit = 50): Promise<HfpRecordingView[]> {
+  if (!isTauri()) return (await import("./ble-demo")).bleHfpRecordings(projectId, limit);
+  return invoke<HfpRecordingView[]>("ble_hfp_recordings", { projectId: projectId ?? null, limit });
+}
+
+export async function bleHfpDelete(id: string): Promise<HfpRecordingView> {
+  if (!isTauri()) return (await import("./ble-demo")).bleHfpDelete(id);
+  return invoke<HfpRecordingView>("ble_hfp_delete", { id });
+}
+
+export async function bleHfpUpload(
+  id: string,
+  endpoint: string,
+  confirmed: boolean,
+): Promise<HfpUploadView> {
+  if (!isTauri()) return (await import("./ble-demo")).bleHfpUpload(id, endpoint, confirmed);
+  return invoke<HfpUploadView>("ble_hfp_upload", { id, endpoint, confirmed });
+}

@@ -66,8 +66,10 @@ import {
   searchReindex,
   wifiRecover,
   setActiveProject,
+  setBlePrivacyLevel,
   setSafetyMode,
   type Adapter,
+  type BlePrivacyLevel,
   type AppInfo,
   type ArsenalEntry,
   type CvePackView,
@@ -191,6 +193,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [safetySaving, setSafetySaving] = useState(false);
+  const [blePrivacySaving, setBlePrivacySaving] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [termsError, setTermsError] = useState("");
   const [projects, setProjects] = useState<Project[]>([SCRATCH_PROJECT]);
@@ -764,6 +767,24 @@ function App() {
     setTheme(next);
     storeTheme(next);
     setNotice(`Theme set to ${next === "dark" ? "Dark" : "Light"}.`);
+  }
+
+  async function handleBlePrivacyChange(level: BlePrivacyLevel) {
+    if (!settings || level === settings.ble_privacy_level || blePrivacySaving) return;
+    setBlePrivacySaving(true);
+    setActionError("");
+    try {
+      await setBlePrivacyLevel(level);
+      setSettings((current) => (current ? { ...current, ble_privacy_level: level } : current));
+      setNotice(
+        `BLE privacy level set to ${level.toUpperCase()}. Account and session keys remain never persisted.`,
+      );
+      void ble.refresh(activeProjectId);
+    } catch (error) {
+      setActionError(`BLE privacy was not changed. ${describeError(error)}`);
+    } finally {
+      setBlePrivacySaving(false);
+    }
   }
 
   async function handleAcceptTerms() {
@@ -1401,6 +1422,7 @@ function App() {
                   <BlePage
                     controller={ble}
                     safetyMode={mode}
+                    blePrivacy={settings.ble_privacy_level}
                     projectId={activeProjectId}
                     projectName={activeProject.name}
                     onBack={closeModule}
@@ -1490,9 +1512,13 @@ function App() {
                 settings={settings}
                 theme={theme}
                 safetySaving={safetySaving}
+                blePrivacySaving={blePrivacySaving}
                 onThemeChange={handleThemeChange}
                 onSafetyModeChange={(next) => {
                   void handleSafetyModeChange(next);
+                }}
+                onBlePrivacyChange={(next) => {
+                  void handleBlePrivacyChange(next);
                 }}
               />
             </Suspense>

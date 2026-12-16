@@ -1236,6 +1236,139 @@ def check_ble_wiring(root):
     return errors
 
 
+def check_hfp_wiring(root):
+    errors = []
+    hfp_path = root / "src-tauri/src/ble/hfp.rs"
+    if hfp_path.is_file():
+        text = product_rust_text(hfp_path)
+        for token, message in (
+            ('"pw-record"', "HFP capture must use pw-record with fixed argv"),
+            ('"--target"', "pw-record must target the verified source node"),
+            ('"--channels"', "pw-record must record mono"),
+            ('"--format"', "pw-record must fix the sample format"),
+            ('"s16"', "pw-record must record s16 PCM"),
+            ("verify_hfp_source(", "HFP capture must verify the source belongs to the target"),
+            ('"bluez_input."', "HFP capture must require a bluez_input source node"),
+            ("host microphone", "HFP capture must refuse the host microphone explicitly"),
+            ("create_private_dir(", "HFP capture files must live in private directories"),
+            ("create_new(true)", "HFP capture files must never overwrite existing files"),
+            (".mode(0o600)", "HFP capture files must be private 0600"),
+            ("MAX_CAPTURE_SECONDS: u64 = 60", "HFP capture must be capped at 60 seconds"),
+            ("remove_file(", "HFP capture must delete discarded files"),
+            ("persist_capture_file(", "kept recordings must be persisted through the privacy-aware helper"),
+            ("load_or_create_recording_key(", "privacy level B/C must encrypt recordings with a local key"),
+            ("encrypt_recording_bytes(", "privacy level B/C must encrypt recordings at rest"),
+            ("hmac_sha256(", "encrypted recordings must be authenticated with HMAC-SHA256"),
+            ('"--upload-file"', "HFP upload must use fixed curl upload args"),
+            ('"--proto"', "HFP upload must constrain curl to HTTPS"),
+            ('"=https"', "HFP upload must constrain curl to HTTPS"),
+            ("validate_upload_request(", "HFP upload must validate privacy level, mode, confirmation and HTTPS"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/hfp.rs: {message} ({token})")
+        if "account_key" in text.lower() or "session_key" in text.lower():
+            errors.append("src-tauri/src/ble/hfp.rs: HFP code must not touch account or session keys")
+        if re.search(r'Command::new\(\s*"(?:sh|bash|zsh|fish)"', text) or '"pw-record",' in text:
+            errors.append("src-tauri/src/ble/hfp.rs: HFP capture must not build a shell or hand-built argv")
+    storage_text = read(root / "src-tauri/src/storage.rs")
+    table_start = storage_text.find("CREATE TABLE IF NOT EXISTS ble_hfp_recordings")
+    if table_start >= 0:
+        table_end = storage_text.find(");", table_start)
+        table = storage_text[table_start:table_end]
+        for forbidden in ("account_key", "session_key", "key_material"):
+            if forbidden in table.lower():
+                errors.append(
+                    f"src-tauri/src/storage.rs: ble_hfp_recordings must not persist {forbidden}"
+                )
+        for required in ("privacy_level", "upload_status", "sha256", "deleted", "encrypted"):
+            if required not in table:
+                errors.append(
+                    f"src-tauri/src/storage.rs: ble_hfp_recordings missing column {required}"
+                )
+    mod_path = root / "src-tauri/src/ble/mod.rs"
+    if mod_path.is_file():
+        text = product_rust_text(mod_path)
+        for token, message in (
+            ("check_hfp_capture_scope(", "HFP capture must pass the privacy/Safety Mode/lab scope gate"),
+            ("ble_hfp_start", "HFP start command is required"),
+            ("ble_hfp_stop", "HFP stop command is required"),
+            ("ble_hfp_diagnostics", "HFP diagnostics command is required"),
+            ("ble_hfp_delete", "HFP delete action is required"),
+            ("ble_hfp_upload", "HFP explicit upload command is required"),
+            ("validate_upload_request(", "HFP upload command must validate level C, Destructive mode, confirmation and HTTPS"),
+            ("run_capture_session(", "HFP capture must run through the bounded capture session"),
+            ("on_privacy_level_change(", "changing BLE privacy level must stop active HFP capture"),
+            ("stop_tx.send(Some(false))", "Safety Mode drop and privacy changes must cancel HFP capture"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/mod.rs: {message} ({token})")
+    bluez_path = root / "src-tauri/src/ble/bluez.rs"
+    if bluez_path.is_file():
+        text = product_rust_text(bluez_path)
+        for token, message in (
+            ("request_default: false", "pairing agent must never become the default agent"),
+            ("request_pin_code: Some(", "pairing agent must explicitly reject pin-code requests"),
+            ("request_passkey: Some(", "pairing agent must explicitly reject passkey entry"),
+            ("request_authorization: Some(", "pairing agent must explicitly reject authorization"),
+            ("authorize_service: Some(", "pairing agent must explicitly reject service authorization"),
+            ("register_agent(", "real BlueZ pairing must register a scoped agent"),
+            ("is_paired()", "lab chain must refuse an already-paired device before pairing"),
+            ("already paired", "already-paired refusal must be explicit"),
+            ("validate_pairing_confirmation(", "agent confirmation must validate the target address and passkey"),
+            ("confirm_pairing(", "pairing confirmation must be wired to the agent reply"),
+            ("task.abort()", "pairing cleanup must abort the pending BlueZ pair task"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/bluez.rs: {message} ({token})")
+    pairing_path = root / "src-tauri/src/ble/pairing.rs"
+    if pairing_path.is_file():
+        text = product_rust_text(pairing_path)
+        for token, message in (
+            ("validate_pairing_confirmation(", "pairing confirmation validator is required"),
+            ("WrongDevice", "agent must reject devices other than the lab target"),
+            ("InvalidPasskey", "agent must reject invalid passkeys"),
+            ("999_999", "agent passkey must be bounded to six digits"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/pairing.rs: {message} ({token})")
+    settings_path = root / "src-tauri/src/settings.rs"
+    if settings_path.is_file():
+        settings_text = read(settings_path)
+        for token, message in (
+            ("BlePrivacyLevel", "settings must persist the BLE privacy level"),
+            ("set_ble_privacy_level", "BLE privacy level command is required"),
+            ("on_privacy_level_change(", "changing privacy level must cancel active HFP capture"),
+        ):
+            if token not in settings_text:
+                errors.append(f"src-tauri/src/settings.rs: {message} ({token})")
+    ble_page = root / "src/pages/BlePage.tsx"
+    if ble_page.is_file():
+        text = read(ble_page)
+        for token, message in (
+            ("Start HFP AG capture", "BLE page must expose HFP capture"),
+            ("HFP recording timer", "BLE page must show a visible recording timer"),
+            ("Stop and discard", "BLE page must stop and discard HFP capture"),
+            ("Stop and keep", "BLE page must stop and keep HFP capture"),
+            ("HTTPS endpoint", "BLE page must require a user-provided HTTPS upload endpoint"),
+            ("Upload recording", "BLE page must expose explicit per-run upload"),
+            ("host microphone is never recorded", "BLE page must state the host microphone is never recorded"),
+            ("maskMac", "BLE page must mask HFP addresses"),
+        ):
+            if token not in text:
+                errors.append(f"src/pages/BlePage.tsx: {message} ({token})")
+    settings_page = root / "src/pages/SettingsPage.tsx"
+    if settings_page.is_file():
+        text = read(settings_page)
+        for token, message in (
+            ("BLE_PRIVACY_LEVELS", "Settings BLE page must expose privacy levels A/B/C"),
+            ("onBlePrivacyChange", "Settings BLE page must save privacy level changes"),
+            ("ACCOUNT_KEY_NEVER_PERSISTED_NOTE", "Settings BLE page must state account keys are never persisted"),
+        ):
+            if token not in text:
+                errors.append(f"src/pages/SettingsPage.tsx: {message} ({token})")
+    return errors
+
+
 def check_geomac_wiring(root):
     errors = []
     path = root / "src-tauri/src/geomac.rs"
@@ -1357,6 +1490,7 @@ CHECKS = (
     check_msf_wiring,
     check_ble_content,
     check_ble_wiring,
+    check_hfp_wiring,
     check_geomac_wiring,
     check_lab_content,
     check_lab_wiring,
@@ -1651,6 +1785,44 @@ def self_test():
         if not any("flooding" in error for error in ble_wiring):
             raise AssertionError(f"ble wiring self-test did not catch flooding: {ble_wiring}")
         bad_sim.unlink()
+        bad_hfp = clean / "src-tauri/src/ble/hfp.rs"
+        bad_hfp.write_text('fn capture() { let _ = Command::new("sh"); let account_key = 1; }\n')
+        hfp_errors = check_hfp_wiring(clean)
+        for needle in ("pw-record", "verify the source", "create_new", "60 seconds", "HTTPS", "host microphone", "account or session keys"):
+            if not any(needle in error for error in hfp_errors):
+                raise AssertionError(f"HFP guard self-test did not catch {needle}: {hfp_errors}")
+        bad_hfp.unlink()
+        bad_hfp_storage = clean / "src-tauri/src/storage.rs"
+        bad_hfp_storage.write_text(
+            "CREATE TABLE IF NOT EXISTS ble_hfp_recordings (\n"
+            "    id TEXT PRIMARY KEY,\n"
+            "    account_key TEXT\n"
+            ");\n"
+        )
+        hfp_errors = check_hfp_wiring(clean)
+        if not any("must not persist account_key" in error for error in hfp_errors):
+            raise AssertionError(f"HFP guard self-test did not catch account key storage: {hfp_errors}")
+        bad_hfp_storage.unlink()
+        bad_hfp_mod = clean / "src-tauri/src/ble/mod.rs"
+        bad_hfp_mod.write_text("fn ble_hfp_start() {}\n")
+        hfp_errors = check_hfp_wiring(clean)
+        for needle in ("privacy/Safety Mode/lab scope gate", "ble_hfp_upload", "cancel HFP capture"):
+            if not any(needle in error for error in hfp_errors):
+                raise AssertionError(f"HFP guard self-test did not catch {needle}: {hfp_errors}")
+        bad_hfp_mod.unlink()
+        bad_bluez = clean / "src-tauri/src/ble/bluez.rs"
+        bad_bluez.write_text("async fn pair() {}\n")
+        hfp_errors = check_hfp_wiring(clean)
+        for needle in ("default agent", "scoped agent", "already-paired", "validate the target"):
+            if not any(needle in error for error in hfp_errors):
+                raise AssertionError(f"HFP guard self-test did not catch {needle}: {hfp_errors}")
+        bad_bluez.unlink()
+        bad_pairing = clean / "src-tauri/src/ble/pairing.rs"
+        bad_pairing.write_text("fn pair() {}\n")
+        hfp_errors = check_hfp_wiring(clean)
+        if not any("reject devices other than the lab target" in error for error in hfp_errors):
+            raise AssertionError(f"HFP guard self-test did not catch pairing scope: {hfp_errors}")
+        bad_pairing.unlink()
         geomac_rs = clean / "src-tauri/src/geomac.rs"
         geomac_rs.write_text("fn export() {}\n")
         geomac_errors = check_geomac_wiring(clean)
