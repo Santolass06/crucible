@@ -67,8 +67,9 @@ CVE content is pinned/guarded but not pulled/exploited live. Proof is in
 `docs/screenshots/m4b-lab-workbench.png`,
 `docs/screenshots/m4b-lab-replay.png` and
 `docs/screenshots/m4b-lab-shell.png`. The gate is now 329 Rust and 194 frontend
-tests (523 total; 12 Rust ignored); Sprint 09 proof code is `e46b939` and CI
-run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
+tests (523 total; 12 Rust ignored); Sprint 10 proof code is `7f175e3` and CI
+run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
+`e46b939` and CI run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,

@@ -123,6 +123,7 @@ Mode.
   replay actions, code viewer tabs, isolation report, session history,
   cross-lab active-session filtering and runtime-missing state; lazy LabPage
   chunk keeps main bundle below 500 kB.
+- CI: run 49867183672 green in 4m53s on code/proof commit `7f175e3`.
 - Real app: headless Sway release proof in `docs/proof/sprint-10-lab.md` with
   screenshots `docs/screenshots/m4b-lab-catalog.png`,
   `m4b-lab-image-review.png`, `m4b-lab-workbench.png`,

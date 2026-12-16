@@ -16,7 +16,7 @@ rootless Podman and pinned local images:
 - Final gate: `scripts/test.sh` green — 329 Rust + 194 frontend = 523 tests
   (12 Rust ignored); guards self-test/guards, ESLint `--max-warnings 0`,
   Vitest, Vite build, Rust fmt, clippy `-D warnings`, Rust tests and local Lean
-  models all passed.
+  models all passed. CI run 49867183672 is green in 4m53s on `7f175e3`.
 - Pinned images pulled for the proof: `docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8`
   (pilots base/attacker), `docker.io/library/gcc@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15`
   (stack-overflow build), `docker.io/library/php@sha256:60111400ff77bdc44fa79b4f072afe49a42abba71e0846ad496be4761dc9c11a`
