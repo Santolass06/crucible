@@ -145,6 +145,7 @@ pub fn get_settings(state: State<'_, SettingsStore>) -> Result<Settings, AppErro
 pub async fn set_safety_mode(
     state: State<'_, SettingsStore>,
     wifi: State<'_, crate::wifi::WifiState>,
+    ble: State<'_, crate::ble::BleState>,
     mode: SafetyMode,
 ) -> Result<Settings, AppError> {
     let previous = state.get()?.safety_mode;
@@ -154,6 +155,7 @@ pub async fn set_safety_mode(
     })?;
     if mode.rank() < previous.rank() {
         crate::wifi::stop_for_safety_drop(wifi.inner()).await;
+        crate::ble::drop_for_safety(ble.inner());
     }
     Ok(updated)
 }

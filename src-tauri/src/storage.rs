@@ -17,7 +17,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -300,6 +300,71 @@ CREATE TABLE IF NOT EXISTS lab_images (
     approved_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lab_sessions_project_idx ON lab_sessions(project_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS ble_devices (
+    address TEXT PRIMARY KEY,
+    address_type TEXT NOT NULL,
+    name TEXT,
+    model_id INTEGER,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    rssi INTEGER,
+    tx_power INTEGER,
+    connectable INTEGER,
+    scannable INTEGER,
+    fast_pair_json TEXT,
+    service_data_json TEXT NOT NULL,
+    manufacturer_data_json TEXT NOT NULL,
+    uuids_json TEXT NOT NULL,
+    raw_hex TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ble_advertisements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    address TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    rssi INTEGER,
+    connectable INTEGER,
+    payload_hash TEXT NOT NULL,
+    fast_pair_json TEXT,
+    service_data_json TEXT NOT NULL,
+    manufacturer_data_json TEXT NOT NULL,
+    uuids_json TEXT NOT NULL,
+    raw_hex TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ble_advertisements_address_idx ON ble_advertisements(address, ts DESC);
+CREATE INDEX IF NOT EXISTS ble_advertisements_ts_idx ON ble_advertisements(ts DESC);
+CREATE TABLE IF NOT EXISTS ble_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    address TEXT NOT NULL,
+    address_type TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    adapter TEXT,
+    bluez_version TEXT,
+    model_id INTEGER,
+    model_name TEXT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ble_runs_project_idx ON ble_runs(project_id, started_at DESC);
+CREATE TABLE IF NOT EXISTS geomac_pins (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    bssid TEXT,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    source TEXT NOT NULL,
+    category TEXT NOT NULL,
+    accuracy_m INTEGER,
+    notes TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS geomac_pins_project_idx ON geomac_pins(project_id, created_at DESC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -350,6 +415,18 @@ const MAX_LAB_SESSION_LIST: usize = 200;
 const MAX_LAB_TRANSCRIPT_BYTES: usize = 256 * 1024;
 const MAX_LAB_JSON_BYTES: usize = 16 * 1024;
 const MAX_LAB_DETAIL_CHARS: usize = 4000;
+const MAX_BLE_DEVICE_LIST: usize = 300;
+const MAX_BLE_ADVERTISEMENT_LIST: usize = 200;
+const MAX_BLE_ADVERTISEMENTS: usize = 50_000;
+const BLE_ADVERTISEMENT_RETENTION_MS: i64 = 24 * 60 * 60 * 1000;
+const MAX_BLE_RUNS: usize = 1_000;
+const MAX_BLE_RUN_LIST: usize = 200;
+const MAX_BLE_EVIDENCE_BYTES: usize = 64 * 1024;
+const MAX_BLE_REASON_CHARS: usize = 1_000;
+const MAX_GEOMAC_PINS: usize = 5_000;
+const MAX_GEOMAC_PIN_LIST: usize = 5_000;
+const MAX_GEOMAC_LABEL_CHARS: usize = 120;
+const MAX_GEOMAC_NOTES_CHARS: usize = 500;
 const MAX_HANDSHAKE_NAME_CHARS: usize = 120;
 const MAX_HANDSHAKE_TEXT_CHARS: usize = 4000;
 const MAX_INDEX_TITLE_CHARS: usize = 500;
@@ -966,6 +1043,79 @@ pub struct LabImageRecord {
     pub image_ref: String,
     pub digest: String,
     pub approved_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BleDeviceRecord {
+    pub address: String,
+    pub address_type: String,
+    pub name: Option<String>,
+    pub model_id: Option<u32>,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub rssi: Option<i16>,
+    pub tx_power: Option<i16>,
+    pub connectable: Option<bool>,
+    pub scannable: Option<bool>,
+    pub fast_pair_json: Option<String>,
+    pub service_data_json: String,
+    pub manufacturer_data_json: String,
+    pub uuids_json: String,
+    pub raw_hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BleAdvertisementRecord {
+    pub id: i64,
+    pub address: String,
+    pub ts: i64,
+    pub rssi: Option<i16>,
+    pub connectable: Option<bool>,
+    pub payload_hash: String,
+    pub fast_pair_json: Option<String>,
+    pub service_data_json: String,
+    pub manufacturer_data_json: String,
+    pub uuids_json: String,
+    pub raw_hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BleRunRecord {
+    pub id: String,
+    pub project_id: String,
+    pub address: String,
+    pub address_type: String,
+    pub kind: String,
+    pub mode: String,
+    pub verdict: String,
+    pub reason: String,
+    pub evidence_json: String,
+    pub adapter: Option<String>,
+    pub bluez_version: Option<String>,
+    pub model_id: Option<u32>,
+    pub model_name: Option<String>,
+    pub started_at: i64,
+    pub finished_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeomacPinRecord {
+    pub id: String,
+    pub project_id: String,
+    pub label: String,
+    pub bssid: Option<String>,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub source: String,
+    pub category: String,
+    pub accuracy_m: Option<i64>,
+    pub notes: String,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2737,6 +2887,420 @@ impl Store {
         })
     }
 
+    pub fn record_ble_observation(
+        &self,
+        observation: &crate::ble::observation::ObservedAdvertisement,
+    ) -> Result<bool, AppError> {
+        validate_ble_address(&observation.address)?;
+        let payload_hash = observation.payload_hash();
+        let model_id = observation.model_id().map(i64::from);
+        self.with_connection(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            let cutoff = observation.ts - BLE_ADVERTISEMENT_RETENTION_MS;
+            transaction.execute(
+                "DELETE FROM ble_advertisements WHERE ts < ?1",
+                params![cutoff],
+            )?;
+            transaction.execute(
+                "DELETE FROM ble_advertisements WHERE id NOT IN \
+                 (SELECT id FROM ble_advertisements ORDER BY ts DESC, id DESC LIMIT ?1)",
+                params![MAX_BLE_ADVERTISEMENTS as i64],
+            )?;
+            let last: Option<(String, Option<i64>)> = transaction
+                .query_row(
+                    "SELECT payload_hash, rssi FROM ble_advertisements WHERE address = ?1 \
+                     ORDER BY id DESC LIMIT 1",
+                    [&observation.address],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let changed = match last {
+                None => true,
+                Some((hash, _last_rssi)) if hash != payload_hash => true,
+                Some((_, last_rssi)) => match (last_rssi, observation.rssi.map(i64::from)) {
+                    (Some(left), Some(right)) => (left - right).abs() >= 4,
+                    (None, None) => false,
+                    _ => true,
+                },
+            };
+            transaction.execute(
+                "INSERT INTO ble_devices (address, address_type, name, model_id, first_seen, \
+                 last_seen, rssi, tx_power, connectable, scannable, fast_pair_json, \
+                 service_data_json, manufacturer_data_json, uuids_json, raw_hex) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+                 ON CONFLICT(address) DO UPDATE SET address_type = excluded.address_type, \
+                 name = COALESCE(excluded.name, ble_devices.name), \
+                 model_id = COALESCE(excluded.model_id, ble_devices.model_id), \
+                 last_seen = excluded.last_seen, rssi = excluded.rssi, \
+                 tx_power = COALESCE(excluded.tx_power, ble_devices.tx_power), \
+                 connectable = excluded.connectable, scannable = excluded.scannable, \
+                 fast_pair_json = COALESCE(excluded.fast_pair_json, ble_devices.fast_pair_json), \
+                 service_data_json = excluded.service_data_json, \
+                 manufacturer_data_json = excluded.manufacturer_data_json, \
+                 uuids_json = excluded.uuids_json, raw_hex = excluded.raw_hex",
+                params![
+                    observation.address,
+                    observation.address_type,
+                    observation.name,
+                    model_id,
+                    observation.ts,
+                    observation.rssi,
+                    observation.tx_power.map(i64::from),
+                    observation.connectable.map(i64::from),
+                    observation.scannable.map(i64::from),
+                    observation.fast_pair_json(),
+                    observation.service_data_json(),
+                    observation.manufacturer_data_json(),
+                    observation.uuids_json(),
+                    observation.raw_hex()
+                ],
+            )?;
+            if changed {
+                transaction.execute(
+                    "INSERT INTO ble_advertisements (address, ts, rssi, connectable, \
+                     payload_hash, fast_pair_json, service_data_json, manufacturer_data_json, \
+                     uuids_json, raw_hex) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![
+                        observation.address,
+                        observation.ts,
+                        observation.rssi,
+                        observation.connectable.map(i64::from),
+                        payload_hash,
+                        observation.fast_pair_json(),
+                        observation.service_data_json(),
+                        observation.manufacturer_data_json(),
+                        observation.uuids_json(),
+                        observation.raw_hex()
+                    ],
+                )?;
+            }
+            transaction.commit()?;
+            Ok(changed)
+        })
+    }
+
+    pub fn list_ble_devices(&self, limit: usize) -> Result<Vec<BleDeviceRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_BLE_DEVICE_LIST);
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT address, address_type, name, model_id, first_seen, last_seen, rssi, \
+                 tx_power, connectable, scannable, fast_pair_json, service_data_json, \
+                 manufacturer_data_json, uuids_json, raw_hex FROM ble_devices \
+                 ORDER BY last_seen DESC, address ASC LIMIT ?1",
+            )?;
+            let rows = statement.query_map(params![limit as i64], |row| {
+                let connectable: Option<i64> = row.get(8)?;
+                let scannable: Option<i64> = row.get(9)?;
+                Ok(BleDeviceRecord {
+                    address: row.get(0)?,
+                    address_type: row.get(1)?,
+                    name: row.get(2)?,
+                    model_id: row.get::<_, Option<i64>>(3)?.map(|value| value as u32),
+                    first_seen: row.get(4)?,
+                    last_seen: row.get(5)?,
+                    rssi: row.get::<_, Option<i64>>(6)?.map(|value| value as i16),
+                    tx_power: row.get::<_, Option<i64>>(7)?.map(|value| value as i16),
+                    connectable: connectable.map(|value| value != 0),
+                    scannable: scannable.map(|value| value != 0),
+                    fast_pair_json: row.get(10)?,
+                    service_data_json: row.get(11)?,
+                    manufacturer_data_json: row.get(12)?,
+                    uuids_json: row.get(13)?,
+                    raw_hex: row.get(14)?,
+                })
+            })?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn get_ble_device(&self, address: &str) -> Result<Option<BleDeviceRecord>, AppError> {
+        let address = address.trim().to_ascii_uppercase();
+        validate_ble_address(&address)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT address, address_type, name, model_id, first_seen, last_seen, rssi, \
+                     tx_power, connectable, scannable, fast_pair_json, service_data_json, \
+                     manufacturer_data_json, uuids_json, raw_hex FROM ble_devices \
+                     WHERE address = ?1",
+                    [&address],
+                    |row| {
+                        let connectable: Option<i64> = row.get(8)?;
+                        let scannable: Option<i64> = row.get(9)?;
+                        Ok(BleDeviceRecord {
+                            address: row.get(0)?,
+                            address_type: row.get(1)?,
+                            name: row.get(2)?,
+                            model_id: row.get::<_, Option<i64>>(3)?.map(|value| value as u32),
+                            first_seen: row.get(4)?,
+                            last_seen: row.get(5)?,
+                            rssi: row.get::<_, Option<i64>>(6)?.map(|value| value as i16),
+                            tx_power: row.get::<_, Option<i64>>(7)?.map(|value| value as i16),
+                            connectable: connectable.map(|value| value != 0),
+                            scannable: scannable.map(|value| value != 0),
+                            fast_pair_json: row.get(10)?,
+                            service_data_json: row.get(11)?,
+                            manufacturer_data_json: row.get(12)?,
+                            uuids_json: row.get(13)?,
+                            raw_hex: row.get(14)?,
+                        })
+                    },
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn list_ble_advertisements(
+        &self,
+        address: &str,
+        limit: usize,
+    ) -> Result<Vec<BleAdvertisementRecord>, AppError> {
+        let address = address.trim().to_ascii_uppercase();
+        validate_ble_address(&address)?;
+        let limit = limit.clamp(1, MAX_BLE_ADVERTISEMENT_LIST);
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, address, ts, rssi, connectable, payload_hash, fast_pair_json, \
+                 service_data_json, manufacturer_data_json, uuids_json, raw_hex \
+                 FROM ble_advertisements WHERE address = ?1 ORDER BY ts DESC, id DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![address, limit as i64], |row| {
+                let connectable: Option<i64> = row.get(4)?;
+                Ok(BleAdvertisementRecord {
+                    id: row.get(0)?,
+                    address: row.get(1)?,
+                    ts: row.get(2)?,
+                    rssi: row.get::<_, Option<i64>>(3)?.map(|value| value as i16),
+                    connectable: connectable.map(|value| value != 0),
+                    payload_hash: row.get(5)?,
+                    fast_pair_json: row.get(6)?,
+                    service_data_json: row.get(7)?,
+                    manufacturer_data_json: row.get(8)?,
+                    uuids_json: row.get(9)?,
+                    raw_hex: row.get(10)?,
+                })
+            })?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn purge_ble_advertisements(&self, older_than: i64) -> Result<usize, AppError> {
+        self.with_connection(|connection| {
+            let removed = connection.execute(
+                "DELETE FROM ble_advertisements WHERE ts < ?1",
+                params![older_than],
+            )?;
+            Ok(removed)
+        })
+    }
+
+    pub fn purge_ble_history(&self) -> Result<usize, AppError> {
+        self.with_connection(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            let ads = transaction.execute("DELETE FROM ble_advertisements", [])?;
+            let devices = transaction.execute("DELETE FROM ble_devices", [])?;
+            transaction.commit()?;
+            Ok(ads + devices)
+        })
+    }
+
+    pub fn insert_ble_run(&self, record: &BleRunRecord) -> Result<(), AppError> {
+        validate_ble_run(record)?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            connection.execute(
+                "INSERT INTO ble_runs (id, project_id, address, address_type, kind, mode, \
+                 verdict, reason, evidence_json, adapter, bluez_version, model_id, model_name, \
+                 started_at, finished_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, \
+                 ?11, ?12, ?13, ?14, ?15)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.address,
+                    record.address_type,
+                    record.kind,
+                    record.mode,
+                    record.verdict,
+                    record.reason,
+                    record.evidence_json,
+                    record.adapter,
+                    record.bluez_version,
+                    record.model_id.map(i64::from),
+                    record.model_name,
+                    record.started_at,
+                    record.finished_at
+                ],
+            )?;
+            connection.execute(
+                "DELETE FROM ble_runs WHERE id NOT IN (SELECT id FROM ble_runs \
+                 ORDER BY started_at DESC, id DESC LIMIT ?1)",
+                params![MAX_BLE_RUNS as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_ble_runs(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<BleRunRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_BLE_RUN_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, address, address_type, kind, mode, verdict, reason, \
+                 evidence_json, adapter, bluez_version, model_id, model_name, started_at, \
+                 finished_at FROM ble_runs WHERE (?1 IS NULL OR project_id = ?1) \
+                 ORDER BY started_at DESC, rowid DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![project_id, limit as i64], ble_run_from_row)?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn get_ble_run(&self, id: &str) -> Result<Option<BleRunRecord>, AppError> {
+        validate_audit_id("BLE run id", id)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT id, project_id, address, address_type, kind, mode, verdict, reason, \
+                     evidence_json, adapter, bluez_version, model_id, model_name, started_at, \
+                     finished_at FROM ble_runs WHERE id = ?1",
+                    [id],
+                    ble_run_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn insert_geomac_pin(&self, pin: &GeomacPinRecord) -> Result<(), AppError> {
+        validate_geomac_pin(pin)?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &pin.project_id)?;
+            let count: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM geomac_pins WHERE project_id = ?1",
+                [&pin.project_id],
+                |row| row.get(0),
+            )?;
+            if count as usize >= MAX_GEOMAC_PINS {
+                return Err(AppError::invalid(format!(
+                    "project already holds the maximum of {MAX_GEOMAC_PINS} GeoMac pins"
+                )));
+            }
+            connection.execute(
+                "INSERT INTO geomac_pins (id, project_id, label, bssid, latitude, longitude, \
+                 source, category, accuracy_m, notes, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    pin.id,
+                    pin.project_id,
+                    pin.label,
+                    pin.bssid,
+                    pin.latitude,
+                    pin.longitude,
+                    pin.source,
+                    pin.category,
+                    pin.accuracy_m,
+                    pin.notes,
+                    pin.created_at,
+                    pin.updated_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_geomac_pins(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<GeomacPinRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_GEOMAC_PIN_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, label, bssid, latitude, longitude, source, category, \
+                 accuracy_m, notes, created_at, updated_at FROM geomac_pins \
+                 WHERE (?1 IS NULL OR project_id = ?1) ORDER BY created_at ASC, id ASC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![project_id, limit as i64], |row| {
+                Ok(GeomacPinRecord {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    label: row.get(2)?,
+                    bssid: row.get(3)?,
+                    latitude: row.get(4)?,
+                    longitude: row.get(5)?,
+                    source: row.get(6)?,
+                    category: row.get(7)?,
+                    accuracy_m: row.get(8)?,
+                    notes: row.get(9)?,
+                    created_at: row.get(10)?,
+                    updated_at: row.get(11)?,
+                })
+            })?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn get_geomac_pin(&self, id: &str) -> Result<Option<GeomacPinRecord>, AppError> {
+        validate_audit_id("GeoMac pin id", id)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT id, project_id, label, bssid, latitude, longitude, source, category, \
+                     accuracy_m, notes, created_at, updated_at FROM geomac_pins WHERE id = ?1",
+                    [id],
+                    |row| {
+                        Ok(GeomacPinRecord {
+                            id: row.get(0)?,
+                            project_id: row.get(1)?,
+                            label: row.get(2)?,
+                            bssid: row.get(3)?,
+                            latitude: row.get(4)?,
+                            longitude: row.get(5)?,
+                            source: row.get(6)?,
+                            category: row.get(7)?,
+                            accuracy_m: row.get(8)?,
+                            notes: row.get(9)?,
+                            created_at: row.get(10)?,
+                            updated_at: row.get(11)?,
+                        })
+                    },
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn delete_geomac_pin(&self, id: &str) -> Result<bool, AppError> {
+        validate_audit_id("GeoMac pin id", id)?;
+        self.with_connection(|connection| {
+            let removed = connection.execute("DELETE FROM geomac_pins WHERE id = ?1", [id])?;
+            Ok(removed > 0)
+        })
+    }
+
     fn with_connection<T>(
         &self,
         action: impl FnOnce(&Connection) -> Result<T, AppError>,
@@ -3636,6 +4200,130 @@ fn audit_ipv4_in_network(
     let shift = 32_u32.saturating_sub(u32::from(prefix));
     let mask = u32::MAX.checked_shl(shift).unwrap_or(0);
     (u32::from(address) & mask) == (u32::from(network) & mask)
+}
+
+fn ble_run_from_row(row: &Row<'_>) -> rusqlite::Result<BleRunRecord> {
+    Ok(BleRunRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        address: row.get(2)?,
+        address_type: row.get(3)?,
+        kind: row.get(4)?,
+        mode: row.get(5)?,
+        verdict: row.get(6)?,
+        reason: row.get(7)?,
+        evidence_json: row.get(8)?,
+        adapter: row.get(9)?,
+        bluez_version: row.get(10)?,
+        model_id: row.get::<_, Option<i64>>(11)?.map(|value| value as u32),
+        model_name: row.get(12)?,
+        started_at: row.get(13)?,
+        finished_at: row.get(14)?,
+    })
+}
+
+fn validate_ble_address(address: &str) -> Result<(), AppError> {
+    let parts: Vec<&str> = address.split(':').collect();
+    if parts.len() != 6
+        || parts
+            .iter()
+            .any(|part| part.len() != 2 || !part.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err(AppError::invalid(
+            "BLE address must be six colon-separated hex octets",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_ble_run(record: &BleRunRecord) -> Result<(), AppError> {
+    validate_audit_id("BLE run id", &record.id)?;
+    validate_ble_address(&record.address)?;
+    validate_audit_text("BLE address type", &record.address_type, 1, 32)?;
+    validate_audit_text("BLE run kind", &record.kind, 1, 32)?;
+    validate_audit_text("BLE run mode", &record.mode, 1, 32)?;
+    validate_audit_text("BLE run verdict", &record.verdict, 1, 32)?;
+    if record.reason.chars().count() > MAX_BLE_REASON_CHARS
+        || record.reason.chars().any(|c| c.is_control() && c != '\n')
+    {
+        return Err(AppError::invalid("BLE run reason is invalid or too long"));
+    }
+    if record.evidence_json.len() > MAX_BLE_EVIDENCE_BYTES {
+        return Err(AppError::invalid("BLE run evidence is too large"));
+    }
+    let parsed: serde_json::Value = serde_json::from_str(&record.evidence_json)
+        .map_err(|_| AppError::invalid("BLE run evidence must be valid JSON"))?;
+    if !parsed.is_object() {
+        return Err(AppError::invalid("BLE run evidence must be a JSON object"));
+    }
+    if let Some(adapter) = &record.adapter {
+        validate_audit_text("BLE adapter", adapter, 1, 64)?;
+    }
+    if let Some(version) = &record.bluez_version {
+        validate_audit_text("BlueZ version", version, 1, 64)?;
+    }
+    if let Some(model_name) = &record.model_name {
+        validate_audit_text("BLE model name", model_name, 1, 120)?;
+    }
+    Ok(())
+}
+
+fn validate_geomac_pin(pin: &GeomacPinRecord) -> Result<(), AppError> {
+    validate_audit_id("GeoMac pin id", &pin.id)?;
+    validate_audit_text("GeoMac label", &pin.label, 1, MAX_GEOMAC_LABEL_CHARS)?;
+    if !pin.latitude.is_finite() || !(-90.0..=90.0).contains(&pin.latitude) {
+        return Err(AppError::invalid(
+            "GeoMac latitude must be between -90 and 90",
+        ));
+    }
+    if !pin.longitude.is_finite() || !(-180.0..=180.0).contains(&pin.longitude) {
+        return Err(AppError::invalid(
+            "GeoMac longitude must be between -180 and 180",
+        ));
+    }
+    if ![
+        "manual",
+        "lookup",
+        "scan",
+        "scan_import",
+        "cracked_handshake",
+        "cracked_pixie",
+        "import",
+    ]
+    .contains(&pin.source.as_str())
+    {
+        return Err(AppError::invalid("GeoMac pin source is invalid"));
+    }
+    if ![
+        "manual",
+        "lookup",
+        "scan",
+        "cracked_handshake",
+        "cracked_pixie",
+        "import",
+    ]
+    .contains(&pin.category.as_str())
+    {
+        return Err(AppError::invalid("GeoMac pin category is invalid"));
+    }
+    if let Some(bssid) = &pin.bssid {
+        validate_ble_address(bssid)?;
+    }
+    if let Some(accuracy) = pin.accuracy_m
+        && !(0..=100_000).contains(&accuracy)
+    {
+        return Err(AppError::invalid(
+            "GeoMac accuracy must be 0 to 100000 metres",
+        ));
+    }
+    if pin.notes.chars().count() > MAX_GEOMAC_NOTES_CHARS
+        || pin.notes.chars().any(|c| c.is_control() && c != '\n')
+    {
+        return Err(AppError::invalid(
+            "GeoMac notes are too long or contain control characters",
+        ));
+    }
+    Ok(())
 }
 
 fn configure_database(connection: &Connection) -> Result<(), AppError> {
@@ -5193,5 +5881,167 @@ mod tests {
             approved_at: 1,
         };
         assert!(store.approve_lab_image(&bad).is_err());
+    }
+    #[test]
+    fn schema_v8_database_migrates_to_v9_and_round_trips_ble_and_geomac() {
+        use crate::ble::adv::FAST_PAIR_SERVICE_UUID;
+        use crate::ble::observation::ObservedAdvertisement;
+        use std::collections::BTreeMap;
+
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        let store = Store::open(&path).expect("create schema");
+        store
+            .create_project("Field survey", "owned devices")
+            .expect("project");
+        drop(store);
+        {
+            let connection = Connection::open(&path).expect("open v8");
+            connection
+                .execute_batch(
+                    "DROP TABLE geomac_pins;
+                     DROP TABLE ble_runs;
+                     DROP TABLE ble_advertisements;
+                     DROP TABLE ble_devices;
+                     PRAGMA user_version = 8;",
+                )
+                .expect("seed v8");
+        }
+        let store = Store::open(&path).expect("migrate v8 to v9");
+        let version: i64 = store
+            .with_connection(|connection| {
+                Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+            })
+            .expect("version");
+        assert_eq!(version, SCHEMA_VERSION);
+
+        let mut observation = ObservedAdvertisement {
+            address: "aa:bb:cc:dd:ee:ff".to_string(),
+            address_type: "random".to_string(),
+            name: Some("Buds".to_string()),
+            rssi: Some(-50),
+            tx_power: Some(-4),
+            connectable: Some(true),
+            scannable: Some(false),
+            uuids: vec![FAST_PAIR_SERVICE_UUID.to_string()],
+            service_data: BTreeMap::from([(
+                FAST_PAIR_SERVICE_UUID.to_string(),
+                vec![0x1d, 0x41, 0xcd],
+            )]),
+            manufacturer_data: BTreeMap::from([(0x004c, vec![1, 2])]),
+            raw: vec![0x02, 0x01, 0x06],
+            ts: 10_000,
+        };
+        observation.sanitize();
+        assert!(
+            store
+                .record_ble_observation(&observation)
+                .expect("insert device")
+        );
+        observation.ts = 11_000;
+        observation.rssi = Some(-52);
+        assert!(
+            !store
+                .record_ble_observation(&observation)
+                .expect("dedupe rssi bucket")
+        );
+        observation.ts = 12_000;
+        observation.rssi = Some(-70);
+        assert!(
+            store
+                .record_ble_observation(&observation)
+                .expect("new rssi bucket")
+        );
+        let devices = store.list_ble_devices(20).expect("devices");
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].address, "AA:BB:CC:DD:EE:FF");
+        assert_eq!(devices[0].model_id, Some(1917389));
+        assert_eq!(devices[0].rssi, Some(-70));
+        let advertisements = store
+            .list_ble_advertisements("AA:BB:CC:DD:EE:FF", 20)
+            .expect("ads");
+        assert_eq!(advertisements.len(), 2);
+        assert!(store.purge_ble_advertisements(11_500).expect("purge") >= 1);
+        assert_eq!(
+            store
+                .list_ble_advertisements("AA:BB:CC:DD:EE:FF", 20)
+                .expect("ads")
+                .len(),
+            1
+        );
+
+        let project_id = store.list_projects().expect("projects")[1].id.clone();
+        let run = BleRunRecord {
+            id: "ble-run-1".to_string(),
+            project_id: project_id.clone(),
+            address: "AA:BB:CC:DD:EE:FF".to_string(),
+            address_type: "random".to_string(),
+            kind: "probe".to_string(),
+            mode: "intrusive".to_string(),
+            verdict: "vulnerable".to_string(),
+            reason: "KBP accepted outside pairing mode".to_string(),
+            evidence_json: "{\"transport\":\"simulator\"}".to_string(),
+            adapter: Some("hci0".to_string()),
+            bluez_version: Some("5.88".to_string()),
+            model_id: Some(1917389),
+            model_name: Some("JBL Clip 5".to_string()),
+            started_at: 100,
+            finished_at: 200,
+        };
+        store.insert_ble_run(&run).expect("insert run");
+        assert_eq!(
+            store.get_ble_run("ble-run-1").expect("get"),
+            Some(run.clone())
+        );
+        assert_eq!(
+            store
+                .list_ble_runs(Some(&project_id), 10)
+                .expect("list")
+                .len(),
+            1
+        );
+        let mut bad_run = run.clone();
+        bad_run.id = "ble-run-bad".to_string();
+        bad_run.evidence_json = "not json".to_string();
+        assert!(store.insert_ble_run(&bad_run).is_err());
+
+        let pin = GeomacPinRecord {
+            id: "pin-1".to_string(),
+            project_id: project_id.clone(),
+            label: "Office AP".to_string(),
+            bssid: Some("AA:BB:CC:DD:EE:FF".to_string()),
+            latitude: 38.7223,
+            longitude: -9.1393,
+            source: "lookup".to_string(),
+            category: "lookup".to_string(),
+            accuracy_m: Some(35),
+            notes: "fixture".to_string(),
+            created_at: 100,
+            updated_at: 100,
+        };
+        store.insert_geomac_pin(&pin).expect("insert pin");
+        assert_eq!(
+            store.get_geomac_pin("pin-1").expect("get"),
+            Some(pin.clone())
+        );
+        assert_eq!(
+            store
+                .list_geomac_pins(Some(&project_id), 10)
+                .expect("list")
+                .len(),
+            1
+        );
+        let mut bad_pin = pin.clone();
+        bad_pin.id = "pin-bad".to_string();
+        bad_pin.latitude = 120.0;
+        assert!(store.insert_geomac_pin(&bad_pin).is_err());
+        let mut bad_category = pin.clone();
+        bad_category.id = "pin-bad-category".to_string();
+        bad_category.category = "unknown".to_string();
+        assert!(store.insert_geomac_pin(&bad_category).is_err());
+        assert!(store.delete_geomac_pin("pin-1").expect("delete"));
+        assert!(!store.delete_geomac_pin("pin-1").expect("delete missing"));
+        assert!(store.purge_ble_history().expect("purge history") >= 1);
+        assert!(store.list_ble_devices(20).expect("devices").is_empty());
     }
 }

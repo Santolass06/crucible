@@ -66,8 +66,23 @@ CVE content is pinned/guarded but not pulled/exploited live. Proof is in
 `docs/screenshots/m4b-lab-image-review.png`,
 `docs/screenshots/m4b-lab-workbench.png`,
 `docs/screenshots/m4b-lab-replay.png` and
-`docs/screenshots/m4b-lab-shell.png`. The gate is now 329 Rust and 194 frontend
-tests (523 total; 12 Rust ignored); Sprint 10 proof code is `7f175e3` and CI
+`docs/screenshots/m4b-lab-shell.png`. M5A (Sprint 11) is implemented and
+gate-green: BlueZ `bluer` LE scan with masked device/history UI and 24 h
+advertisement retention (schema v9 `ble_devices`, `ble_advertisements`,
+`ble_runs`, `geomac_pins`), AD/Fast Pair parser with Google Bloom filter
+vectors, embedded 25-key model DB + 2,878-row catalog (KU Leuven WhisperPair,
+CC BY 4.0), P-256/AES crypto with Google vectors, read-only GATT explorer,
+passive evidence and active public-key KBP probe gated to Intrusive/
+Destructive, loopback TCP Fast Pair simulator (vulnerable, patched,
+write_ack_only, no_model_id, account_only, extended_response, requires_bond)
+with a Destructive-only single-target lab chain (bond, passkey compare, one
+account-key write, keys zeroized and never persisted/logged/exported, scope
+write gateway), and GeoMac (offline SVG world map, filters, pins, explicit
+Apple WLoc lookup via fixed-argv HTTPS curl, atomic JSON import, masked
+KML/CSV private exports). The gate is now **376 Rust + 219 frontend = 595
+tests** (12 Rust ignored); Sprint 11 proof is in `plan/sprint-11.md` and
+`docs/proof/sprint-11-ble-geomac.md` (CI run recorded after push); Sprint 10
+proof code is `7f175e3` and CI
 run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 `e46b939` and CI run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
@@ -90,9 +105,11 @@ Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
 the M4B generic lab runner now exists for container labs. A direct `zip` 2.6.1
-dependency (deflate only) was added for user module archives. The post-Sprint-08
-100x/zero-bug proof in `plan/limits.md` was not rerun for Sprint 09 or Sprint
-10; the latest proof is the post-Sprint-09 run at the end of that file. Tier1
+dependency (deflate only) was added for user module archives. The post-Sprint-10
+100x/zero-bug proof is at the end of `plan/limits.md`; it was not rerun for
+Sprint 11, which added `bluer`, `p256`, `aes`, `zeroize`, `async-trait`,
+`futures-util`, `rand_core`, system `curl` and bundled model/geometry data to
+the TCB. Tier1
 CVE images beyond PHP2Shell (and the pulled Shellshock image used for the UI
 approval proof) were not exercised live on the reference host; Spring4Shell,
 React2Shell and Shellshock have explicit `patchedRecipe` rebuild notes instead
@@ -106,10 +123,17 @@ Destructive home-audit content, default-credential attempts, HTTPS/SMB/RDP
 probes outside the home audit's fingerprint scope, a full IEEE OUI database and
 a timestamped token-bucket test remain deferred. M4 (M4A Arsenal execution,
 Hydra, Cameradar, reports; Sprint 09 Metasploit normal and lab profiles,
-msfvenom and sessions) and M4B (Sprint 10: rootless Podman lab foundation,
-three live-proven pilots and eight Tier 1 CVE labs) are complete. The next
-sprint is M5: BLE / WhisperPair scanner, verification, GATT explorer, Fast Pair
-model lookup and GeoMac.
+msfvenom and sessions), M4B (Sprint 10: rootless Podman lab foundation,
+three live-proven pilots and eight Tier 1 CVE labs) and M5A (Sprint 11: BLE
+scanner, GATT explorer, Fast Pair model lookup, WhisperPair verification,
+simulator lab chain and GeoMac) are complete. Proof is in `plan/sprint-11.md`
+and `docs/proof/sprint-11-ble-geomac.md` with screenshots
+`docs/screenshots/m5-ble-safe-simulator.png`, `m5-ble-gatt.png`,
+`m5-ble-lab-target.png`, `m5-ble-evidence.png`, `m5-geomac-map.png` and
+`m5-geomac-wloc-export.png`. The next sprint is the M5 BLE lab continuation:
+HFP AG capture/diagnostics, BLE privacy levels A/B/C, and the real BlueZ
+pairing agent for the owned-device lab chain; the M5B lab exploit library
+follows.
 
 ## What this is
 
@@ -208,7 +232,10 @@ manager and diagnostics, and no VNC.
   a spare lab AP; the injection probe (`aireplay-ng --test`) passed on the
   external MT7612U. The internal RTL8852BE injection remains unknown and must
   be reported, not assumed.
-- BLE lab devices available for WhisperPair testing.
+- BLE lab devices available for WhisperPair testing; Sprint 11 used the
+  loopback simulator and real BlueZ scan, not a physical vulnerable/patched
+  accessory. Real BlueZ pairing agent, HFP capture and privacy levels A/B/C
+  remain next.
 - Whether to publish the package in `omacom/omarchy-pkgs` later.
 - Which destructive variants ship in the first pack (BlueKeep active scan,
   CVE-2022-27255 crash probe, SMBGhost crash probe), and their exact warnings.
@@ -221,7 +248,10 @@ manager and diagnostics, and no VNC.
   owner decision and reviewed spare-device fixtures; the engine, policy model
   and UI gate already support the modes and refuse destructive content.
 - M2.5, M3 WiFi isolation, M4 (Sprints 08 and 09) and M4B (Sprint 10) are
-  complete. The next sprint is M5: BLE / WhisperPair and GeoMac. Real Metasploit
-  binaries must be installed to exercise the normal/lab profiles beyond
-  fixture/fake-binary proof; Tier 1 CVE exploits beyond PHP2Shell start/cgroup
-  containment must be exercised against their pinned images when available.
+  complete, and Sprint 11 delivered M5A (BLE/WhisperPair verification,
+  simulator lab chain and GeoMac). The next sprint is the remaining BLE lab
+  work (HFP capture, privacy levels A/B/C, real BlueZ pairing agent) before
+  M5B. Real Metasploit binaries must be installed to exercise the normal/lab
+  profiles beyond fixture/fake-binary proof; Tier 1 CVE exploits beyond
+  PHP2Shell start/cgroup containment must be exercised against their pinned
+  images when available.

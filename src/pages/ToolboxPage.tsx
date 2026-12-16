@@ -25,7 +25,9 @@ type ToolboxPageProps = {
       | "hydra"
       | "cameradar"
       | "reports"
-      | "msf",
+      | "msf"
+      | "ble"
+      | "geomac",
   ) => void;
 };
 
@@ -41,7 +43,9 @@ type WorkbenchModule =
   | "hydra"
   | "cameradar"
   | "reports"
-  | "msf";
+  | "msf"
+  | "ble"
+  | "geomac";
 
 type ModuleCard = {
   name: string;
@@ -132,9 +136,16 @@ const MODULES: ModuleCard[] = [
   {
     name: "BLE",
     milestone: "M5",
-    description: "Advertisement scan, GATT explorer, Fast Pair model lookup, and WhisperPair checks.",
+    description: "LE advertisement scan, GATT explorer, Fast Pair model database, WhisperPair verification, simulator and lab chain.",
     icon: "bluetooth",
-    open: null,
+    open: "ble",
+  },
+  {
+    name: "GeoMac",
+    milestone: "M5",
+    description: "Offline pin map, pin filters, Apple WLoc lookup, JSON import and masked KML or CSV export.",
+    icon: "map",
+    open: "geomac",
   },
   {
     name: "Metasploit",
@@ -246,7 +257,7 @@ export function ToolboxPage({
 
       <Section
         title="Workbench modules"
-        description="Terminal, Nmap, WiFi and Metasploit run locally. BLE remains a roadmap surface."
+        description="Terminal, Nmap, WiFi, BLE, GeoMac, Metasploit and the other workbench modules run locally."
         actions={<Badge tone="accent">{availableModules} available</Badge>}
       >
         <div className="module-grid">

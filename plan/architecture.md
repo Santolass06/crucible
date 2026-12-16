@@ -345,32 +345,85 @@ license policy and forbidden Safety Mode gating.
 
 ## BLE and WhisperPair
 
-- `bluer` over BlueZ D-Bus for scanning, advertisement manufacturer data,
-  connect, GATT, pairing and adapter state.
-- A `GattTransport` trait lets the protocol engine run against a simulator.
-- `zbus`/BlueZ as a fallback for anything `bluer` does not expose; HCI capture
-  via `btmon -w`.
-- Fast Pair service UUID `0xFE2C`; model ID, anti-spoofing key, account key
-  filter, and the CVE-2025-36911 verification path.
-- Default mode: passive scan plus firmware evidence. Destructive/Lab Mode
-  unlocks the valid key-based-pairing probe, account-key writes, and HFP capture.
-  It is a global setting, not a per-device consent dialog. A `LabSession` still
-  limits the tool to one named device at a time for reliability.
-- BLE privacy levels, configured globally:
-  - **A (default)**: no account-key persistence; HFP only in the lab, local file,
-    no upload.
-  - **B**: account keys encrypted locally (OS keyring or user passphrase), no
-    export; HFP only in the lab, local file, no upload.
-  - **C**: encrypted local account keys; HFP capture in normal or lab mode, with
-    an optional upload to a user-provided endpoint. Upload is explicit per run,
-    TLS, never a default endpoint, and audited. C still requires Destructive
-    mode for normal-device HFP.
-- Account keys are never logged or uploaded. A delete action removes the local
-  encrypted store. HFP audio is never uploaded without the C setting and an
-  explicit run action.
-- Expansion: advertisement history, GATT explorer, model ID database, RSSI
-  timeline, export, BLE PCAP evidence.
-- All device addresses are redacted in exports unless the user opts in.
+- `bluer` over BlueZ D-Bus for LE scan (`DiscoveryFilter` transport LE,
+  duplicate data), adapter state, real GATT connect/read/write/subscribe and
+  notification streams. A `GattTransport` trait keeps the protocol engine
+  testable and transport-agnostic.
+- `ble/adv.rs` parses AD structures and Fast Pair service data (`0xFE2C`):
+  3-byte discoverable Model ID including high-bit IDs, versioned TLV account
+  filter (show/hide), salt, battery, LE Audio Model ID/capability map/coord
+  set and unknown fields; malformed input becomes a Malformed payload, never a
+  panic. Bloom filter follows the Google test vectors and the membership check
+  never stores the key.
+- `ble/crypto.rs` implements P-256 ECDH, SHA-256 KDF to AES-128-ECB keys, KBP
+  request/response (basic type `0x01` with 9-byte salt; extended type `0x02`
+  with 1 or 2 addresses), passkey blocks (3-byte big-endian six-digit code,
+  12-byte salt) and account-key blocks (`0x04`/`0xFF`), with strict address,
+  type and curve validation and zeroizing key wrappers.
+- `ble/models.rs` embeds `content/ble/fastpair_models.json` (25 keyed models
+  and metadata from KU Leuven WhisperPair, CC BY 4.0) and
+  `content/ble/model_ids.csv` (2,878 rows). Every public key is validated on
+  curve; unknown IDs show as unknown; missing keys fail closed.
+- Safety gate in `ble/mod.rs`: passive run (read model ID and DIS firmware, no
+  writes) works in Safe; the active public-key KBP probe (one 80-byte request
+  with flags `0x00` and ephemeral public key, decrypt/validate response,
+  disconnect, no bond/account key) requires Intrusive or Destructive; the lab
+  chain (same link, bond, passkey compare, one account-key write) requires
+  Destructive and a single named BLE lab target with a 10-minute expiry.
+  Lowering Safety Mode cancels the operation and clears the lab target.
+- `ble/transport.rs` has the single write gateway (`guarded_write` +
+  `LabScope`): verify scope allows only KBP; lab scope allows KBP, passkey and
+  account key; no flood API exists. Writes bypassing the gateway are a guard
+  failure.
+- `ble/sim.rs` is a loopback TCP Fast Pair Provider simulator for tests and
+  deterministic app proofs: `vulnerable`, `patched`, `write_ack_only`,
+  `no_model_id`, `account_only`, `extended_response`, `requires_bond`; it
+  validates KBP, rejects salt reuse, performs passkey confirmation and
+  validates then discards account-key blocks. It never persists keys, and it is
+  not a radio or impersonation path.
+- Verdicts: `vulnerable`, `patched`, `inconclusive`, `not_applicable`,
+  `evidence`, `error`, `cancelled`, `completed`. A write ACK without a
+  validated response is `inconclusive`; a valid response while advertising
+  pairing mode is `inconclusive` with a warning; a write rejected with an ATT
+  error is `patched`.
+- Account keys and session keys are generated in memory, zeroized on drop and
+  never stored, logged, uploaded or placed in evidence; evidence records
+  `accountKeyPersisted: false` and `noKeyMaterialRecorded: true`. Evidence has
+  masked addresses and full local provider BR/EDR address as test proof; UI
+  masks addresses.
+- Schema v9 adds `ble_devices`, `ble_advertisements` (24 h retention, 50,000
+  row cap, dedupe by payload hash and 4 dBm RSSI buckets) and `ble_runs`
+  (project-scoped, 1,000 row cap). All-BLE scan requires privacy
+  acknowledgement; purge deletes devices/advertisements while keeping runs.
+- Residual for the BLE lab continuation: HFP AG diagnostics/capture, privacy
+  levels A/B/C (which remain no-persistence until implemented), real BlueZ
+  pairing agent for an owned accessory lab chain, and physical-device RF
+  tests. `bluez.rs` real GATT write/pairing returns an explicit unsupported
+  error for pairing.
+
+## GeoMac
+
+- Local project-scoped pins (`geomac_pins`, schema v9) with validated label,
+  finite coordinates, optional normalized BSSID (stored locally, returned to
+  the UI only masked), category (`lookup`, `scan`, `cracked_handshake`,
+  `cracked_pixie`, `manual`, `import`), source, accuracy and notes.
+- UI uses a bundled offline SVG world map (Natural Earth 110m land, public
+  domain, quantised to 720x360) with no tile requests and a paired accessible
+  table/list. Filters: text search, category, cracked-only.
+- JSON import accepts `{schema:"crucible.geomac/v1", pins:[...]}` or a plain
+  array and alternative field names (`lat`/`lng`/`lon`, `ssid`, `name`). Every
+  entry is validated before any insert; duplicates are skipped; 5,000 pin cap.
+- Apple WLoc: request encode and response parse are pure functions tested
+  against fixtures (marker, protobuf-ish entries, MAC match, unknown/out-of-
+  range coordinates skipped, truncation safe). Production transport writes the
+  request to a private 0600 file and runs fixed-argv `curl --proto =https
+  --tlsv1.2 ... --data-binary @file https://gs-loc.apple.com/clls/wloc`; a miss
+  or error creates no pin. Only an explicit single-BSSID UI action performs a
+  network lookup.
+- Export KML/CSV: XML escape, CSV quoting and formula-prefix guard, UTC
+  `YYYY-MM-DD HH:MM:SS` timestamps, BSSIDs masked unless the user opts in,
+  private 0600 `create_new` files under `reports/geomac/`, SHA-256 and preview
+  returned to UI. No upload.
 
 ## CVE pack
 
@@ -549,8 +602,8 @@ never run tools or upload data.
 ~/.config/crucible/settings.json
 ~/.local/share/crucible/
   captured/  hs/  reports/  wordlists/  ble/  tools/  venv/
-  payloads/  msf/modules/  msf/lab/  lab/build/
-  arsenal.json  captures.sqlite  toolchain.json
+  payloads/  msf/modules/  msf/lab/  lab/build/  geomac/requests/
+  reports/geomac/  arsenal.json  captures.sqlite  toolchain.json
   projects/  reports/  search.sqlite
 ~/.cache/crucible/
   tiles/  downloads/

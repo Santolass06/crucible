@@ -41,11 +41,14 @@ proves the internal link is still up.
 
 Status: accepted; design detail in `research/upstream/whisperpair.md`.
 
-Use BlueZ over D-Bus, likely through `bluer` for Fast Pair and a `GattTransport`
-trait for testability. The default is passive scan plus firmware evidence.
-Bonding, account-key writes, and HFP capture are unlocked only by the global
-Destructive/Lab Mode toggle, not by a per-device consent dialog. The app does
-not store or exfiltrate account keys and does not upload audio.
+Use BlueZ over D-Bus through `bluer` (Sprint 11) and keep a `GattTransport`
+trait for testability. The default is passive scan plus firmware evidence; one
+public-key KBP probe requires Intrusive or Destructive; bonding, passkey
+exchange and one account-key write require Destructive and a single named BLE
+lab target, not a per-device consent dialog. The app does not store or
+exfiltrate account keys and does not upload audio. Sprint 11 proved the lab
+chain against the loopback simulator; the real BlueZ pairing agent, HFP capture
+and privacy levels A/B/C remain the BLE lab continuation.
 
 ## ADR-005 — Safe, intrusive, destructive modes
 

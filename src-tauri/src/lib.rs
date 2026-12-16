@@ -5,11 +5,13 @@ mod adapters;
 pub mod arsenal;
 pub mod arsenal_templates;
 pub mod audit;
+pub mod ble;
 pub mod cameradar;
 mod command;
 pub mod cve;
 mod doctor;
 mod error;
+pub mod geomac;
 pub mod helper;
 pub mod hydra;
 pub mod jobs;
@@ -235,6 +237,7 @@ pub fn run() {
         .manage(audit::AuditGate::default())
         .manage(wifi::WifiState::new())
         .manage(msf_lab::MsfLabState::new())
+        .manage(ble::BleState::new())
         .invoke_handler(tauri::generate_handler![
             app_info,
             settings::get_settings,
@@ -337,6 +340,34 @@ pub fn run() {
             lab::lab_save_transcript,
             lab::lab_mark_progress,
             lab::lab_shell_open,
+            ble::ble_status,
+            ble::ble_scan_start,
+            ble::ble_scan_stop,
+            ble::ble_devices,
+            ble::ble_device_detail,
+            ble::ble_purge_history,
+            ble::ble_model_lookup,
+            ble::ble_model_search,
+            ble::ble_model_catalog,
+            ble::ble_filter_check,
+            ble::ble_gatt_explore,
+            ble::ble_sim_gatt_explore,
+            ble::ble_sim_start,
+            ble::ble_sim_stop,
+            ble::ble_lab_focus,
+            ble::ble_lab_release,
+            ble::ble_lab_state,
+            ble::ble_cancel,
+            ble::ble_verify,
+            ble::ble_sim_verify,
+            ble::ble_runs,
+            ble::ble_run,
+            geomac::geomac_pins,
+            geomac::geomac_add_pin,
+            geomac::geomac_delete_pin,
+            geomac::geomac_import_json,
+            geomac::geomac_export,
+            geomac::geomac_wloc_lookup,
             list_projects,
             create_project,
             set_active_project,
@@ -360,6 +391,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             app_handle.state::<TerminalManager>().close_all();
+            app_handle.state::<ble::BleState>().stop_scan();
         }
     });
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import csv
 import json
 import os
 import re
@@ -1035,6 +1036,255 @@ def check_lab_wiring(root):
     return errors
 
 
+def check_ble_content(root):
+    errors = []
+    directory = root / "content/ble"
+    models_path = directory / "fastpair_models.json"
+    csv_path = directory / "model_ids.csv"
+    module = root / "src-tauri/src/ble/models.rs"
+    module_text = read(module) if module.is_file() else ""
+    for required in (
+        "../../../content/ble/fastpair_models.json",
+        "../../../content/ble/model_ids.csv",
+    ):
+        if required not in module_text:
+            errors.append(f"src-tauri/src/ble/models.rs: missing embedded file {required}")
+    if not models_path.is_file():
+        errors.append("content/ble/fastpair_models.json: missing")
+    else:
+        try:
+            data = json.loads(read(models_path))
+        except json.JSONDecodeError as exc:
+            errors.append(f"content/ble/fastpair_models.json: invalid JSON: {exc}")
+            data = {}
+        label = "content/ble/fastpair_models.json"
+        if not isinstance(data, dict):
+            errors.append(f"{label}: top-level must be an object")
+        else:
+            if data.get("schema") != "crucible.fastpair-models/v1":
+                errors.append(f"{label}: schema must be crucible.fastpair-models/v1")
+            if data.get("license") != "CC-BY-4.0":
+                errors.append(f"{label}: license must be CC-BY-4.0")
+            attribution = data.get("attribution")
+            if not isinstance(attribution, str) or "WhisperPair" not in attribution or "KU Leuven" not in attribution:
+                errors.append(f"{label}: attribution must credit the KU Leuven WhisperPair artifact")
+            source = data.get("source")
+            if not isinstance(source, str) or not source.startswith("https://"):
+                errors.append(f"{label}: source must be an https URL")
+            models = data.get("models")
+            if not isinstance(models, list) or len(models) < 20:
+                errors.append(f"{label}: models must contain at least 20 keyed entries")
+                models = []
+            seen = set()
+            for index, model in enumerate(models):
+                item = f"{label}: models[{index}]"
+                if not isinstance(model, dict):
+                    errors.append(f"{item}: model must be an object")
+                    continue
+                model_id = model.get("modelId")
+                if not isinstance(model_id, int) or isinstance(model_id, bool) or not 0 <= model_id <= 0xFFFFFF:
+                    errors.append(f"{item}: modelId must be a 24-bit integer")
+                elif model_id in seen:
+                    errors.append(f"{item}: duplicate modelId {model_id}")
+                else:
+                    seen.add(model_id)
+                for key in ("name", "vendor", "deviceType", "source"):
+                    value = model.get(key)
+                    if not isinstance(value, str) or not value.strip():
+                        errors.append(f"{item}: {key} must be a non-empty string")
+                features = model.get("features")
+                if not isinstance(features, list) or not all(isinstance(value, str) for value in features):
+                    errors.append(f"{item}: features must be a string array")
+                public_key = model.get("publicKey")
+                if not isinstance(public_key, str) or not re.fullmatch(r"[0-9a-f]{128}", public_key):
+                    errors.append(f"{item}: publicKey must be 64 bytes of lowercase hex (x||y)")
+                if model.get("license") != "CC-BY-4.0":
+                    errors.append(f"{item}: license must be CC-BY-4.0")
+    if not csv_path.is_file():
+        errors.append("content/ble/model_ids.csv: missing")
+    else:
+        rows = list(csv.reader(read(csv_path).splitlines()))
+        label = "content/ble/model_ids.csv"
+        if not rows or rows[0][:1] != ["Model ID"]:
+            errors.append(f"{label}: header must start with Model ID")
+        seen_ids = set()
+        valid_rows = 0
+        for number, row in enumerate(rows[1:], 2):
+            if len(row) != 6:
+                errors.append(f"{label}:{number}: expected 6 fields")
+                continue
+            try:
+                model_id = int(row[0])
+            except ValueError:
+                errors.append(f"{label}:{number}: model ID is not an integer")
+                continue
+            if not 0 <= model_id <= 0xFFFFFF:
+                errors.append(f"{label}:{number}: model ID is outside 24 bits")
+            if model_id in seen_ids:
+                errors.append(f"{label}:{number}: duplicate model ID {model_id}")
+            seen_ids.add(model_id)
+            valid_rows += 1
+        if valid_rows < 2800:
+            errors.append(f"{label}: expected at least 2800 model ID rows, found {valid_rows}")
+    notices = read(root / "THIRD-PARTY-NOTICES.md")
+    for token in ("WhisperPair", "KU Leuven", "CC BY 4.0", "bluer", "p256", "aes", "zeroize"):
+        if token not in notices:
+            errors.append(f"THIRD-PARTY-NOTICES.md: missing {token} attribution")
+    return errors
+
+
+def check_ble_wiring(root):
+    errors = []
+    ble_dir = root / "src-tauri/src/ble"
+    paths = {
+        name: ble_dir / f"{name}.rs"
+        for name in ("mod", "engine", "transport", "sim", "crypto", "models", "adv", "bluez", "observation")
+    }
+    for name, path in paths.items():
+        if path.is_file() and "flood" in read(path).lower():
+            errors.append(f"src-tauri/src/ble/{name}.rs: account-key flooding must not exist")
+    ungated = ("engine", "transport", "sim", "crypto", "models", "adv", "observation")
+    for name in ungated:
+        path = paths[name]
+        if not path.is_file():
+            continue
+        text = product_rust_text(path)
+        for token in ("SettingsStore", "safety_mode"):
+            if token in text:
+                errors.append(f"src-tauri/src/ble/{name}.rs: Safety Mode gating belongs in ble/mod.rs, not the protocol layer")
+    mod_path = paths["mod"]
+    if mod_path.is_file():
+        text = product_rust_text(mod_path)
+        for token, message in (
+            ("check_safety_for_kind(", "BLE runs must pass the Safety Mode gate"),
+            ("LabScope::verify_only()", "active probe must use verification-only scope"),
+            ("LabScope::lab_chain()", "lab chain must use the lab scope"),
+            ("require_lab_focus(", "lab chain must require one named lab target"),
+            ("pub fn ble_lab_focus(", "lab target binding command is required"),
+            ("pub fn drop_for_safety(", "lowering Safety Mode must cancel BLE operations and clear the lab target"),
+            ("Intrusive or Destructive Safety Mode", "probe gate must name the required mode"),
+            ("Destructive Safety Mode", "lab chain gate must require Destructive mode"),
+            ("verification fails closed and no write was sent", "missing model key must fail closed"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/mod.rs: {message} ({token})")
+    engine_path = paths["engine"]
+    if engine_path.is_file():
+        text = product_rust_text(engine_path)
+        for token, message in (
+            ("guarded_write(", "engine writes must pass the single scope gateway"),
+            ("build_initial_kbp_request(", "probe must send a valid public-key KBP request"),
+            ("decrypt_kbp_response(", "probe must decrypt and validate the KBP response"),
+            ("AccountKey::generate()", "lab chain must generate a fresh account key in memory"),
+            ("Verdict::Completed", "lab chain must report completion evidence"),
+            ("PASSKEY_PROVIDER", "lab chain must compare the provider passkey"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/engine.rs: {message} ({token})")
+        if "transport.write(" in text or ".write(KBP_UUID" in text or ".write(ACCOUNT_KEY_UUID" in text:
+            errors.append("src-tauri/src/ble/engine.rs: writes must go through guarded_write, not transport.write directly")
+        if len(re.findall(r"guarded_write\([^;]*ACCOUNT_KEY_UUID", text)) != 1:
+            errors.append("src-tauri/src/ble/engine.rs: account key must be written exactly once through guarded_write")
+        if len(re.findall(r"guarded_write\([^;]*PASSKEY_UUID", text)) != 1:
+            errors.append("src-tauri/src/ble/engine.rs: passkey characteristic may be written only once")
+        if "Store" in text or "insert_ble_run" in text:
+            errors.append("src-tauri/src/ble/engine.rs: protocol engine must not persist anything")
+    transport_path = paths["transport"]
+    if transport_path.is_file():
+        text = product_rust_text(transport_path)
+        for token, message in (
+            ("pub fn allows_write", "LabScope must decide characteristic writes"),
+            ("pub async fn guarded_write(", "single write gateway is required"),
+            ("PermissionDenied", "blocked writes must return PermissionDenied"),
+            ("ACCOUNT_KEY_UUID", "account key characteristic must be guarded"),
+            ("pub fn verify_only()", "verification scope must exist"),
+            ("pub fn lab_chain()", "lab chain scope must exist"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/transport.rs: {message} ({token})")
+        if "scope.allows_write" not in text:
+            errors.append("src-tauri/src/ble/transport.rs: guarded_write must call scope.allows_write")
+    sim_path = paths["sim"]
+    if sim_path.is_file():
+        text = product_rust_text(sim_path)
+        for token, message in (
+            ('"write_ack_only"', "simulator must include write-ACK-only mode"),
+            ('"requires_bond"', "simulator must include requires-bond mode"),
+            ('"patched"', "simulator must include patched mode"),
+            ('"extended_response"', "simulator must include extended-response mode"),
+            ("open_account_key_block(", "simulator must validate account-key blocks without storing them"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/ble/sim.rs: {message} ({token})")
+        if re.search(r"\bStore\b", text) or "insert_" in text:
+            errors.append("src-tauri/src/ble/sim.rs: simulator must not persist account keys")
+    ble_page = root / "src/pages/BlePage.tsx"
+    if ble_page.is_file():
+        text = read(ble_page)
+        for token, message in (
+            ("Safety Mode", "BLE page must show the Safety Mode rules"),
+            ("Run passive verification", "BLE page must expose passive verification"),
+            ("Run active KBP probe", "BLE page must expose the gated active probe"),
+            ("Run lab chain", "BLE page must expose the destructive lab chain"),
+            ("Simulator lab chain", "BLE page must expose the gated simulator lab chain"),
+            ("maskMac", "BLE page must mask addresses"),
+            ("allBleAck", "all-BLE scan must require privacy acknowledgement"),
+            ("Model public key unavailable", "BLE page must explain fail-closed model key handling"),
+        ):
+            if token not in text:
+                errors.append(f"src/pages/BlePage.tsx: {message} ({token})")
+    return errors
+
+
+def check_geomac_wiring(root):
+    errors = []
+    path = root / "src-tauri/src/geomac.rs"
+    if path.is_file():
+        text = product_rust_text(path)
+        for token, message in (
+            ('"--proto"', "WLoc lookup must constrain curl to HTTPS"),
+            ('"=https"', "WLoc lookup must constrain curl to HTTPS"),
+            ('"--data-binary"', "WLoc lookup must send the request from a file without a shell"),
+            ("create_new(true)", "export and request files must not overwrite existing files"),
+            (".mode(0o600)", "export and request files must be private 0600"),
+            ("xml_escape(", "KML export must escape XML"),
+            ("csv_field(", "CSV export must escape fields and formula prefixes"),
+            ("include_addresses.unwrap_or(false)", "address inclusion must default to off"),
+            ("mask_mac(", "exports and views must mask BSSIDs by default"),
+            ("build_kml(", "KML export builder is required"),
+            ("build_csv(", "CSV export builder is required"),
+            ("parse_wloc_response(", "WLoc response parser is required"),
+            ("normalize_wloc_bssid(", "WLoc BSSID validation is required"),
+            ("no pin was created", "failed WLoc lookup must not create a pin"),
+            ("geomac_import_json_inner(", "JSON import must validate before inserting rows"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/geomac.rs: {message} ({token})")
+    page = root / "src/pages/GeomacPage.tsx"
+    if page.is_file():
+        text = read(page)
+        for token, message in (
+            ("gs-loc.apple.com", "GeoMac page must disclose the external WLoc endpoint"),
+            ("Include full BSSIDs", "full BSSID export must be an explicit opt-in"),
+            ("Addresses masked", "default export state must show masked addresses"),
+            ("validatePinForm", "manual pins must be validated before submit"),
+            ("validateWlocInput", "WLoc lookup must validate the BSSID"),
+            ("features/geomac/world", "GeoMac map must use the bundled offline world geometry"),
+            ("World map with GeoMac pins", "GeoMac map must be labelled for accessibility"),
+        ):
+            if token not in text:
+                errors.append(f"src/pages/GeomacPage.tsx: {message} ({token})")
+        if "tile.openstreetmap" in text or "http://" in text:
+            errors.append("src/pages/GeomacPage.tsx: remote map tiles are not allowed")
+    model = root / "src/features/geomac/model.ts"
+    if model.is_file():
+        text = read(model)
+        for token in ("maskBssid", "filterGeomacPins", "projectToMap", "validatePinForm"):
+            if token not in text:
+                errors.append(f"src/features/geomac/model.ts: missing {token}")
+    return errors
+
+
 def check_msf_wiring(root):
     errors = []
     msf_path = root / "src-tauri/src/msf.rs"
@@ -1105,6 +1355,9 @@ CHECKS = (
     check_audit_wiring,
     check_wifi_isolation,
     check_msf_wiring,
+    check_ble_content,
+    check_ble_wiring,
+    check_geomac_wiring,
     check_lab_content,
     check_lab_wiring,
     check_features_proof,
@@ -1176,7 +1429,40 @@ def self_test():
         (clean / "src-tauri/src/main.rs").write_text("fn main() {}\n")
         (clean / "LICENSE").write_text("GNU GENERAL PUBLIC LICENSE\n")
         (clean / "TERMS.md").write_text("authorized testing. Lab and Destructive Mode.\n")
-        (clean / "THIRD-PARTY-NOTICES.md").write_text("notices\n")
+        (clean / "THIRD-PARTY-NOTICES.md").write_text(
+            "WhisperPair KU Leuven CC BY 4.0 bluer p256 aes zeroize\n"
+        )
+        clean_ble = clean / "content/ble"
+        clean_ble.mkdir(parents=True, exist_ok=True)
+        (clean_ble / "model_ids.csv").write_text(
+            "Model ID,Device name,Manufacturer,Device type,Display name (internal),Supports tracking\n"
+            + "".join(f"{index},Device {index},Vendor,HEADPHONES,Device {index},FALSE\n" for index in range(2800))
+        )
+        (clean_ble / "fastpair_models.json").write_text(json.dumps({
+            "schema": "crucible.fastpair-models/v1",
+            "version": "test",
+            "source": "https://example.invalid/whisperpair",
+            "license": "CC-BY-4.0",
+            "attribution": "KU Leuven WhisperPair test fixture",
+            "models": [
+                {
+                    "modelId": index,
+                    "name": f"Device {index}",
+                    "vendor": "Vendor",
+                    "deviceType": "HEADPHONES",
+                    "features": [],
+                    "publicKey": "ab" * 64,
+                    "source": "test",
+                    "license": "CC-BY-4.0",
+                }
+                for index in range(20)
+            ],
+        }))
+        (clean / "src-tauri/src/ble").mkdir(parents=True, exist_ok=True)
+        (clean / "src-tauri/src/ble/models.rs").write_text(
+            'const A: &str = include_str!("../../../content/ble/fastpair_models.json");\n'
+            'const B: &str = include_str!("../../../content/ble/model_ids.csv");\n'
+        )
         source_pack = ROOT / "content/cve-pack"
         if source_pack.is_dir():
             shutil.copytree(source_pack, clean / "content/cve-pack")
@@ -1301,6 +1587,84 @@ def self_test():
             if not any(needle in error for error in lab_wiring):
                 raise AssertionError(f"lab wiring self-test did not catch {needle}: {lab_wiring}")
         bad_lab_rs.unlink()
+        ble_models = clean / "content/ble/fastpair_models.json"
+        ble_models.parent.mkdir(parents=True, exist_ok=True)
+        ble_rows = ["Model ID,Device name,Manufacturer,Device type,Display name (internal),Supports tracking"]
+        for index in range(2800):
+            ble_rows.append(f"{index},Device {index},Vendor,HEADPHONES,Device {index},FALSE")
+        (clean / "content/ble/model_ids.csv").write_text("\n".join(ble_rows) + "\n")
+        clean_models = {
+            "schema": "crucible.fastpair-models/v1",
+            "version": "test",
+            "source": "https://example.invalid/whisperpair",
+            "license": "CC-BY-4.0",
+            "attribution": "KU Leuven WhisperPair test fixture",
+            "models": [
+                {
+                    "modelId": index,
+                    "name": f"Device {index}",
+                    "vendor": "Vendor",
+                    "deviceType": "HEADPHONES",
+                    "features": [],
+                    "publicKey": "ab" * 64,
+                    "source": "test",
+                    "license": "CC-BY-4.0",
+                }
+                for index in range(20)
+            ],
+        }
+        ble_models.write_text(json.dumps(clean_models))
+        (clean / "src-tauri/src/ble").mkdir(parents=True, exist_ok=True)
+        (clean / "src-tauri/src/ble/models.rs").write_text(
+            'const A: &str = include_str!("../../../content/ble/fastpair_models.json");\n'
+            'const B: &str = include_str!("../../../content/ble/model_ids.csv");\n'
+        )
+        notices = clean / "THIRD-PARTY-NOTICES.md"
+        notices.write_text(
+            "WhisperPair KU Leuven CC BY 4.0 bluer p256 aes zeroize\n"
+        )
+        if check_ble_content(clean):
+            raise AssertionError(f"ble guard self-test rejected clean fixture: {check_ble_content(clean)}")
+        bad_models = json.loads(json.dumps(clean_models))
+        bad_models["models"][0]["publicKey"] = "zz"
+        ble_models.write_text(json.dumps(bad_models))
+        ble_errors = check_ble_content(clean)
+        if not any("publicKey" in error for error in ble_errors):
+            raise AssertionError(f"ble guard self-test did not catch a bad public key: {ble_errors}")
+        ble_models.write_text(json.dumps(clean_models))
+        bad_engine = clean / "src-tauri/src/ble/engine.rs"
+        bad_engine.write_text("fn run() { transport.write(KBP_UUID, data); let safety_mode = 1; }\n")
+        ble_wiring = check_ble_wiring(clean)
+        for needle in ("guarded_write", "protocol layer"):
+            if not any(needle in error for error in ble_wiring):
+                raise AssertionError(f"ble wiring self-test did not catch {needle}: {ble_wiring}")
+        bad_engine.unlink()
+        bad_mod = clean / "src-tauri/src/ble/mod.rs"
+        bad_mod.write_text("fn ble_status() {}\n")
+        ble_wiring = check_ble_wiring(clean)
+        if not any("Safety Mode gate" in error for error in ble_wiring):
+            raise AssertionError(f"ble wiring self-test did not catch missing Safety Mode gate: {ble_wiring}")
+        bad_mod.unlink()
+        bad_sim = clean / "src-tauri/src/ble/sim.rs"
+        bad_sim.write_text("fn sim() { let flood = 1; }\n")
+        ble_wiring = check_ble_wiring(clean)
+        if not any("flooding" in error for error in ble_wiring):
+            raise AssertionError(f"ble wiring self-test did not catch flooding: {ble_wiring}")
+        bad_sim.unlink()
+        geomac_rs = clean / "src-tauri/src/geomac.rs"
+        geomac_rs.write_text("fn export() {}\n")
+        geomac_errors = check_geomac_wiring(clean)
+        for needle in ("HTTPS", "create_new", "default to off"):
+            if not any(needle in error for error in geomac_errors):
+                raise AssertionError(f"geomac guard self-test did not catch {needle}: {geomac_errors}")
+        geomac_rs.unlink()
+        geomac_page = clean / "src/pages/GeomacPage.tsx"
+        geomac_page.parent.mkdir(parents=True, exist_ok=True)
+        geomac_page.write_text('const url = "http://tile.openstreetmap.org";\n')
+        geomac_errors = check_geomac_wiring(clean)
+        if not any("remote map tiles" in error for error in geomac_errors):
+            raise AssertionError(f"geomac guard self-test did not catch remote tiles: {geomac_errors}")
+        geomac_page.unlink()
         if source_pack.is_dir():
             entry_path = clean / "content/cve-pack/entries/CVE-2017-7921.json"
             entry = json.loads(entry_path.read_text())

@@ -1,0 +1,211 @@
+.geomac-page {
+  max-width: 1320px;
+}
+
+.geomac-back-icon {
+  transform: rotate(180deg);
+}
+
+.geomac-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(180px, 240px) auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+
+.geomac-check {
+  padding-bottom: 8px;
+}
+
+.geomac-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(240px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.geomac-map-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.geomac-map {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-card);
+  background: var(--cr-sunken);
+}
+
+.geomac-ocean {
+  fill: var(--cr-sunken);
+}
+
+.geomac-grid {
+  stroke: var(--cr-border-subtle);
+  stroke-width: 0.6;
+  stroke-dasharray: 3 5;
+}
+
+.geomac-land {
+  fill: var(--cr-raised);
+  stroke: var(--cr-border-strong);
+  stroke-width: 0.6;
+}
+
+.geomac-pin {
+  cursor: pointer;
+  outline: none;
+}
+
+.geomac-pin-dot {
+  fill: var(--cr-accent);
+  stroke: var(--cr-canvas);
+  stroke-width: 1.5;
+}
+
+.geomac-pin:hover .geomac-pin-dot,
+.geomac-pin:focus-visible .geomac-pin-dot {
+  fill: var(--cr-accent-hover);
+}
+
+.geomac-pin-ring {
+  fill: none;
+  stroke: var(--cr-warn);
+  stroke-width: 2;
+}
+
+.geomac-pin.is-selected .geomac-pin-dot {
+  fill: var(--cr-warn);
+}
+
+.geomac-map-note {
+  margin: 0;
+}
+
+.geomac-selected {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-card);
+  background: var(--cr-surface);
+}
+
+.geomac-selected header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.geomac-selected h3 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+}
+
+.geomac-table {
+  margin-top: 14px;
+}
+
+.is-selected-row td {
+  background: var(--cr-selection);
+}
+
+.geomac-row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.geomac-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.geomac-wide {
+  grid-column: 1 / -1;
+}
+
+.geomac-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.geomac-error {
+  margin: 8px 0 0;
+  color: var(--cr-danger-muted-text);
+  font-size: 0.78rem;
+}
+
+.geomac-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 0.8rem;
+  color: var(--cr-text-secondary);
+}
+
+.geomac-textarea {
+  width: 100%;
+  min-height: 100px;
+  resize: vertical;
+  font-family: var(--cr-font-mono);
+  font-size: 0.75rem;
+}
+
+.geomac-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.geomac-export-row .field {
+  min-width: 140px;
+}
+
+.geomac-export-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.geomac-export-result .kv-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 16px;
+}
+
+.geomac-export-result dd {
+  overflow-wrap: anywhere;
+}
+
+.geomac-preview {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--cr-border-subtle);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-canvas);
+  color: var(--cr-text-secondary);
+  font-family: var(--cr-font-mono);
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 960px) {
+  .geomac-filters,
+  .geomac-layout {
+    grid-template-columns: 1fr;
+  }
+}

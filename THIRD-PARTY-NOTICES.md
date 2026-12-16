@@ -22,6 +22,13 @@ the Cargo registry and from each upstream project.
 | `base64` | MIT OR Apache-2.0 | Fixture and protocol encoding |
 | `roxmltree` | MIT | Nmap XML parsing |
 | `sha2` | MIT OR Apache-2.0 | Evidence and pack digests |
+| `bluer` | MIT OR Apache-2.0 | BlueZ D-Bus LE scan, GATT, notifications |
+| `p256` | Apache-2.0 OR MIT | Fast Pair P-256 ECDH |
+| `aes` | MIT OR Apache-2.0 | Fast Pair AES-128-ECB blocks |
+| `zeroize` | Apache-2.0 OR MIT | Wiping session and account keys from memory |
+| `async-trait` | MIT OR Apache-2.0 | Async GATT and WLoc transport traits |
+| `futures-util` | MIT OR Apache-2.0 | BlueZ event/notification streams |
+| `rand_core` | MIT OR Apache-2.0 | OS randomness for salts and keys |
 
 `rusqlite` uses the bundled SQLite amalgamation, which is in the **public
 domain**.
@@ -53,7 +60,9 @@ user and remain under their own upstream licenses.
 | CISA Known Exploited Vulnerabilities | Public domain | KEV status and dates |
 | Vendor security advisories | Vendor terms | Linked facts and remediation; no advisory text is copied |
 | [ProjectDiscovery nuclei-templates](https://github.com/projectdiscovery/nuclei-templates) | MIT | Probe paths and matcher behavior were cross-checked; no template files are vendored |
-| [Hikvision ICSA-17-124-01](https://www.cisa.gov/news-events/ics-advisories/icsa-17-124-01) | Public advisory | Affected firmware and remediation |
+| [Hikvision ICSA-17-124-01](https://www.cisa.gov/news-events/icsa-17-124-01) | Public advisory | Affected firmware and remediation |
+| [KU Leuven COSIC WhisperPair](https://github.com/KULeuven-COSIC/WhisperPair) | CC BY 4.0 | Fast Pair model metadata, 25 anti-spoofing public keys (`device-info.json`, images stripped) and the 2,878-row `model_ids.csv` catalog bundled under `content/ble/` |
+| [Natural Earth](https://www.naturalearthdata.com/) | Public domain | Simplified 110m land geometry rendered as the bundled offline GeoMac SVG world outline |
 
 CVE entries in `content/cve-pack/` are Crucible-authored declarative metadata and
 probe specifications. They contain no exploit code, no copied template files and

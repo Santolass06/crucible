@@ -17,7 +17,9 @@ import {
 import { TermsGate } from "./components/TermsGate";
 import { searchHitActions } from "./features/search/actions";
 import { useHomeAudit } from "./features/audit/useHomeAudit";
+import { useGeomac } from "./features/geomac/useGeomac";
 import { useArsenalTemplates } from "./features/arsenal/useArsenalTemplates";
+import { useBle } from "./features/ble/useBle";
 import { useCameradar } from "./features/cameradar/useCameradar";
 import { useHydra } from "./features/hydra/useHydra";
 import { useLab } from "./features/lab/useLab";
@@ -30,14 +32,10 @@ import { NucleiPage } from "./pages/NucleiPage";
 import { HydraPage } from "./pages/HydraPage";
 import { CameradarPage } from "./pages/CameradarPage";
 import { ReportsPage } from "./pages/ReportsPage";
-import { CvePage } from "./pages/CvePage";
-import { HomeAuditPage } from "./pages/HomeAuditPage";
 import { WifiPage } from "./pages/WifiPage";
 import { ArsenalPage } from "./pages/ArsenalPage";
 import { NmapPage } from "./pages/NmapPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { ToolboxPage } from "./pages/ToolboxPage";
 import type { SafetyMode } from "./features/safety/model";
 import { useAppShell, useJobEvents } from "./platform/effects";
 import {
@@ -126,6 +124,30 @@ const LabPage = lazy(() =>
   import("./pages/LabPage").then((module) => ({ default: module.LabPage })),
 );
 
+const BlePage = lazy(() =>
+  import("./pages/BlePage").then((module) => ({ default: module.BlePage })),
+);
+
+const GeomacPage = lazy(() =>
+  import("./pages/GeomacPage").then((module) => ({ default: module.GeomacPage })),
+);
+
+const ToolboxPage = lazy(() =>
+  import("./pages/ToolboxPage").then((module) => ({ default: module.ToolboxPage })),
+);
+
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
+);
+
+const CvePage = lazy(() =>
+  import("./pages/CvePage").then((module) => ({ default: module.CvePage })),
+);
+
+const HomeAuditPage = lazy(() =>
+  import("./pages/HomeAuditPage").then((module) => ({ default: module.HomeAuditPage })),
+);
+
 const CommandPalette = lazy(() =>
   import("./components/CommandPalette").then((module) => ({ default: module.CommandPalette })),
 );
@@ -205,6 +227,8 @@ function App() {
     | "cameradar"
     | "reports"
     | "msf"
+    | "ble"
+    | "geomac"
   >("overview");
   const [msfProfile, setMsfProfile] = useState<MsfProfile>("normal");
   const audit = useHomeAudit();
@@ -225,6 +249,8 @@ function App() {
     void refreshJobs();
   });
   const lab = useLab();
+  const ble = useBle();
+  const geomac = useGeomac();
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -413,6 +439,8 @@ function App() {
     try {
       setSettings(await setActiveProject(projectId));
       if (destination === "lab") void lab.open(projectId);
+      if (toolboxView === "ble") void ble.open(projectId);
+      if (toolboxView === "geomac") void geomac.open(projectId);
       setNotice(`Project switched to ${projects.find((project) => project.id === projectId)?.name ?? projectId}.`);
     } catch (error) {
       setActionError(`Project was not saved. ${describeError(error)}`);
@@ -606,7 +634,9 @@ function App() {
       | "hydra"
       | "cameradar"
       | "reports"
-      | "msf",
+      | "msf"
+      | "ble"
+      | "geomac",
   ) {
     setJobError("");
     setJobNotice("");
@@ -623,6 +653,8 @@ function App() {
       setMsfProfile("normal");
       void msf.open(activeProjectId);
     }
+    if (module === "ble") void ble.open(activeProjectId);
+    if (module === "geomac") void geomac.open(activeProjectId);
     resetScroll();
   }
 
@@ -715,7 +747,10 @@ function App() {
           ? `Safety Mode changed to ${SAFETY_LABELS[mode]}. Active WiFi capture/deauth/WPS stopped and the adapter restored when needed.`
           : `Safety Mode changed to ${SAFETY_LABELS[mode]}.`,
       );
-      if (lowered) void wifi.refresh(activeProjectId);
+      if (lowered) {
+        void wifi.refresh(activeProjectId);
+        void ble.refresh(activeProjectId);
+      }
       setCvePack(null);
       void refreshCve();
     } catch (error) {
@@ -1013,6 +1048,22 @@ function App() {
       run: () => handleOpenModule("wifi"),
     },
     {
+      id: "run-ble",
+      group: "Run",
+      label: "Open BLE / WhisperPair",
+      detail: "LE scan, GATT explorer, Fast Pair model lookup, verification and simulator",
+      icon: "bluetooth",
+      run: () => handleOpenModule("ble"),
+    },
+    {
+      id: "run-geomac",
+      group: "Run",
+      label: "Open GeoMac",
+      detail: "Offline map pins, Apple WLoc lookup, JSON import and KML/CSV export",
+      icon: "map",
+      run: () => handleOpenModule("geomac"),
+    },
+    {
       id: "project-scratch",
       group: "Project",
       label: "Switch to Scratch",
@@ -1299,29 +1350,80 @@ function App() {
                 </Suspense>
               </ErrorBoundary>
             ) : toolboxView === "audit" ? (
-              <HomeAuditPage
-                controller={audit}
-                safetyMode={mode}
-                projectId={activeProjectId}
-                projectName={activeProject.name}
-                onBack={closeModule}
-              />
+              <Suspense
+                fallback={
+                  <div className="page">
+                    <p className="muted-note">Loading Home Audit…</p>
+                  </div>
+                }
+              >
+                <HomeAuditPage
+                  controller={audit}
+                  safetyMode={mode}
+                  projectId={activeProjectId}
+                  projectName={activeProject.name}
+                  onBack={closeModule}
+                />
+              </Suspense>
             ) : toolboxView === "cve" ? (
-              <CvePage
-                pack={cvePack}
-                runs={cveRuns}
-                loading={cveLoading}
-                running={cveRunning}
-                error={cveError}
-                notice={cveNotice}
-                onRefresh={() => {
-                  void refreshCve();
-                }}
-                onRun={(entryId, variantId, target) => {
-                  void handleCveRun(entryId, variantId, target);
-                }}
-                onBack={closeModule}
-              />
+              <Suspense
+                fallback={
+                  <div className="page">
+                    <p className="muted-note">Loading CVE pack…</p>
+                  </div>
+                }
+              >
+                <CvePage
+                  pack={cvePack}
+                  runs={cveRuns}
+                  loading={cveLoading}
+                  running={cveRunning}
+                  error={cveError}
+                  notice={cveNotice}
+                  onRefresh={() => {
+                    void refreshCve();
+                  }}
+                  onRun={(entryId, variantId, target) => {
+                    void handleCveRun(entryId, variantId, target);
+                  }}
+                  onBack={closeModule}
+                />
+              </Suspense>
+            ) : toolboxView === "ble" ? (
+              <ErrorBoundary>
+                <Suspense
+                  fallback={
+                    <div className="page">
+                      <p className="muted-note">Loading BLE…</p>
+                    </div>
+                  }
+                >
+                  <BlePage
+                    controller={ble}
+                    safetyMode={mode}
+                    projectId={activeProjectId}
+                    projectName={activeProject.name}
+                    onBack={closeModule}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : toolboxView === "geomac" ? (
+              <ErrorBoundary>
+                <Suspense
+                  fallback={
+                    <div className="page">
+                      <p className="muted-note">Loading GeoMac…</p>
+                    </div>
+                  }
+                >
+                  <GeomacPage
+                    controller={geomac}
+                    projectId={activeProjectId}
+                    projectName={activeProject.name}
+                    onBack={closeModule}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             ) : toolboxView === "terminal" ? (
               <ErrorBoundary>
                 <Suspense
@@ -1355,29 +1457,45 @@ function App() {
                 onBack={closeModule}
               />
             ) : (
-              <ToolboxPage
-                tools={tools}
-                adapters={adapters}
-                refreshing={refreshing}
-                onRefresh={() => {
-                  void refreshReadings();
-                }}
-                onNavigate={navigate}
-                onOpenModule={handleOpenModule}
-              />
+              <Suspense
+                fallback={
+                  <div className="page">
+                    <p className="muted-note">Loading Toolbox…</p>
+                  </div>
+                }
+              >
+                <ToolboxPage
+                  tools={tools}
+                  adapters={adapters}
+                  refreshing={refreshing}
+                  onRefresh={() => {
+                    void refreshReadings();
+                  }}
+                  onNavigate={navigate}
+                  onOpenModule={handleOpenModule}
+                />
+              </Suspense>
             )
           ) : null}
           {destination === "settings" ? (
-            <SettingsPage
-              info={info}
-              settings={settings}
-              theme={theme}
-              safetySaving={safetySaving}
-              onThemeChange={handleThemeChange}
-              onSafetyModeChange={(next) => {
-                void handleSafetyModeChange(next);
-              }}
-            />
+            <Suspense
+              fallback={
+                <div className="page">
+                  <p className="muted-note">Loading Settings…</p>
+                </div>
+              }
+            >
+              <SettingsPage
+                info={info}
+                settings={settings}
+                theme={theme}
+                safetySaving={safetySaving}
+                onThemeChange={handleThemeChange}
+                onSafetyModeChange={(next) => {
+                  void handleSafetyModeChange(next);
+                }}
+              />
+            </Suspense>
           ) : null}
           </ErrorBoundary>
         </main>
