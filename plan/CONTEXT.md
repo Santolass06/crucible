@@ -47,7 +47,8 @@ Proof is in `plan/sprint-09.md` and `docs/proof/sprint-09-msf.md` with
 screenshots `docs/screenshots/m4-msf-normal.png`,
 `docs/screenshots/m4-msf-modules.png` and `docs/screenshots/m4-msf-lab.png`.
 The gate is now 317 Rust and 183 frontend tests (500 total; 5 Rust ignored);
-Sprint 06 proof is in
+Sprint 09 proof code is `e46b939` and CI run 49837516695 is green in 3m22s on
+`e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,

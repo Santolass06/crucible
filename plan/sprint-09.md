@@ -1,6 +1,6 @@
 # Sprint 09 — M4 Metasploit normal and lab profiles
 
-Status: done (gate-green; proof in `docs/proof/sprint-09-msf.md`; CI recorded in `plan/CONTEXT.md`)
+Status: done (gate-green; proof in `docs/proof/sprint-09-msf.md`; CI 49837516695 green in 3m22s on `e46b939`)
 Mode: gate-driven; backend and proof first, UI last
 
 ## Goal
@@ -100,7 +100,7 @@ gate the lab, raw console, presets, msfvenom, sessions or user modules.
   `docs/screenshots/m4-msf-normal.png`,
   `docs/screenshots/m4-msf-modules.png` and
   `docs/screenshots/m4-msf-lab.png`.
-- CI: recorded after the gate run in `plan/CONTEXT.md`.
+- CI: run 49837516695 green in 3m22s on code/proof commit `e46b939`.
 
 ## Residual
 

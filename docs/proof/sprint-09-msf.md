@@ -22,7 +22,7 @@ repository.
   The lazy Metasploit chunk keeps the main bundle at 496.55 kB (under the
   500 kB Vite warning threshold) and the xterm runtime is shared only by the
   lazy terminal and Metasploit chunks.
-- CI: recorded in `plan/sprint-09.md` and `plan/CONTEXT.md` after the gate run.
+- CI: run 49837516695 is green in 3m22s on code/proof commit `e46b939`.
 
 ## Real Metasploit binaries
 
