@@ -139,5 +139,6 @@ Mode.
 - Advanced local-lab host-integration switch, package signing/import/export,
   Tier 2/3 labs and VM tier remain M5B/M6.
 - Full diff mutation testing remains blocked by Tauri rebuild cost; Lean models
-  still run locally and skip in CI.
+  still run locally and skip in CI. The 100x/zero-bug proof was rerun after
+  Sprint 10 at the end of `plan/limits.md`.
 - `jq`/host proofs are manual; CI runs fake-podman tests only.
