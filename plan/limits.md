@@ -1669,8 +1669,9 @@ Date: 2026-12-16. Code at `0d0aaae` (Sprint 09 feature code `e46b939`,
 CI record `0d0aaae`); this proof document follows that code. The measurements
 were taken on the working tree with the same source, after the Sprint 09 gate
 and both CI runs were green: feature run 49837516695 green in 3m22s on
-`e46b939`, and CI record run 49838338525 green in 4m44s on `0d0aaae`. This
-section supersedes the post-Sprint-08 numbers above.
+`e46b939`, and CI record run 49838338525 green in 4m44s on `0d0aaae`. CI run
+49845024245 is green in 3m32s on proof commit `14c72df`. This section
+supersedes the post-Sprint-08 numbers above.
 
 Environment: the same Arch/Omarchy reference host. Startup is the release
 binary (10,134,120 bytes, SHA-256
