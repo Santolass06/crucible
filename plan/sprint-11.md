@@ -186,6 +186,7 @@ KML/CSV export.
   against vulnerable/patched hardware remains an owner hardware test.
 - Apple WLoc is undocumented and live lookup returned no location for the
   synthetic proof BSSID; all positive/negative parsing is fixture-proven.
-- The 100x/zero-bug proof was not rerun for Sprint 11; TCB now also includes
-  `bluer`, `p256`, `aes`, `zeroize`, `async-trait`, `futures-util`, `rand_core`,
-  system `curl` and the bundled model/geometry data.
+- The 100x/zero-bug proof was rerun after Sprint 11 and recorded at the end of
+  `plan/limits.md`; the TCB now also includes `bluer`, `p256`, `aes`, `zeroize`,
+  `async-trait`, `futures-util`, `rand_core`, system `curl` and the bundled
+  model/geometry data.

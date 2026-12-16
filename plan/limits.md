@@ -2486,3 +2486,497 @@ the synthetic `10.60.0.0/24` runs in `/tmp/s6-proof`; its fixtures are in
 `scripts/audit_fixture.py`. WiFi timings and behavior come from
 `docs/proof/sprint-07-wifi.md`; Sprint 10 live proofs and real-app details are
 in `docs/proof/sprint-10-lab.md`.
+
+## Proof run: product, Doctor and tests, after Sprint 11 (M5A BLE/WhisperPair verification, simulator and GeoMac)
+
+Date: 2026-12-16. Code at `e40eb65` (Sprint 11 feature code `5497ac0`,
+CI record `e40eb65`); this proof document follows that code. The measurements
+were taken on the working tree with the same source after the Sprint 11 gate
+and both CI runs were green: feature run 49914887641 green in 5m13s on
+`5497ac0`, and CI record run 49915982761 green in 5m13s on `e40eb65`. This
+section supersedes the post-Sprint-10 numbers above.
+
+Environment: the same Arch/Omarchy reference host with rootless Podman 6.2.1
+and BlueZ 5.88 (`hci0`) installed; the Sprint 11 proof also pulled no new lab
+images and ran the Fast Pair/lab chain proofs against the app's loopback
+simulator, not a consumer accessory. Startup used the release binary built
+with `npx tauri build --no-bundle` (139,838 ms, zero warning/error lines,
+13,011,304 bytes, SHA-256
+`067342f9b267f11e4cbdf77452730dd291a217d5c2b3de1e6048d15caf2eaef9`) in a
+headless Sway output at 1920x1080 with software rendering. Window mapping was
+polled with `swaymsg`; the first painted frame used `grim` and `identify`.
+Benchmarks are warm release-mode tests; ranges are three runs unless stated.
+The release helper was 2,977,768 bytes at
+`src-tauri/target/release/crucible-helper`, SHA-256
+`c2d7c0e7d1bdea2ae0920b1d32621d178e8270c5f3f17e95fbd5d5f5d311f618`; the
+installed root helper at `/usr/lib/crucible/crucible-helper` remained the
+manually installed older Sprint 07 binary (2,977,256 bytes). During this rerun
+the `sudo` timestamp was again expired: `sudo -n true` failed closed (status 1,
+password required) in 8 ms warm (33 ms on the first cold run), and the helper
+self-check was measured directly as the user (2 ms warm, 10 ms on the first
+cold run) instead of through sudo.
+
+Startup used two data sets under `/tmp/opencode/proof-s11`. The migration set
+copied the Sprint 06 schema-v4 `/tmp/s6-proof/state/data` into
+`state-migrate`; its first run migrated it to schema v9 (174 ms window,
+1257 ms paint) and the next two measured 142 ms/1229 ms and 152 ms/1218 ms
+(overall 142-174 ms window, 1218-1257 ms paint; a busy first attempt missed
+the window-mapping poll and was discarded and rerun fresh from the same v4
+source). The warm set `state-warm` copied `/tmp/crucible-ui-warm-s10` (schema
+v8); one unmeasured run migrated that database to v9, then the three measured
+runs were warm schema-v9 runs (155-165 ms window, 1236-1285 ms paint). The
+Home Audit timing is from the persisted synthetic `10.60.0.0/24` events in
+`/tmp/s6-proof` because the audit code did not change in Sprint 07, 08, 09, 10
+or 11: the three completed scans have `scan_started` to `scan_completed`
+durations 2547 ms, 2553 ms and 2028 ms (range 2.028-2.553 s), and the
+link-loss audit has `scan_started` to `link_lost` 2754 ms. WiFi injection and
+capture values are unchanged from the Sprint 07 real MT7612U proof in
+`docs/proof/sprint-07-wifi.md`. The release build must be rebuilt with
+`npx tauri build --no-bundle` after the `cargo test --release` benchmarks and
+before the startup measurement: `cargo test --release` overwrites
+`target/release/crucible` with a build that points at `devUrl`
+(`localhost:1420`) instead of the bundled frontend.
+
+### Product
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| first window mapped | 142-174 ms migration (v4-to-v9 first 174), warm v9 155-165 ms | 1.42-1.74 ms / 1.55-1.65 ms | WebKit/GTK window creation; migration set includes v4 to v9 |
+| first painted frame | 1218-1257 ms migration (first 1257), warm v9 1236-1285 ms | 12.18-12.57 ms / 12.36-12.85 ms | WebKit layout, paint and compositing |
+| terminal open + close | 0.742-1.403 ms (run 1 1.403; runs 2-3 0.742, 0.826) | 7.42-14.03 us | fork/exec + PTY allocation |
+| `list_jobs` (10k jobs, 50 rows) | 0.162-0.206 ms | 1.62-2.06 us | one indexed SQLite query + mutex |
+| FTS search (10k documents) | 3.373-3.483 ms | 33.73-34.83 us | FTS tokenizer + query + mutex |
+| job log tail (8 MB, 100 lines) | 0.052-0.057 ms | 0.52-0.57 us | 64 KiB window open/seek/read/close |
+| same 8 MB, full read | 3.393-3.784 ms | 33.93-37.84 us | linear read of the whole file |
+| Home Audit scan stage (synthetic /24, persisted events) | 2028-2553 ms | 20.28-25.53 ms | three concurrent 1.5 s discovery windows + probes |
+| `crucible-helper self-check` (direct user run) | 2-10 ms (first 10, warm 2) | 0.02-0.10 ms | process spawn + exec |
+| `sudo -n true` (timestamp expired) | 8 ms warm (33 ms first), status 1 | 0.08 ms | sudo/polkit path + process spawn |
+| WiFi injection probe on MT7612U (unchanged) | 9.055 s | 90.55 ms | bounded 30-try probe runtime |
+| WiFi capture (unchanged) | 10 s requested | 100 ms | deliberate bounded observation window |
+
+The window target is below the cost of creating and painting a WebKit window
+before the first Crucible frame. The paint target is roughly one hundredth of
+the measured frame. The terminal target is 7.42-14.03 us, below one
+`/usr/bin/true` spawn (1-2 ms); the DB list target (1.62-2.06 us) is below one
+sysfs open/read/close (median 2.174 us, 2.029-18.911 us); the FTS target
+(33.73-34.83 us) is below a simple indexed SQLite list query (162-206 us); the
+log-tail target is below one open/seek/read/close sequence.
+
+At 8 MB the fixed-window tail is 61.3-72.8x faster than reading the whole file
+across paired runs (59.5-72.8x using run extremes: max full read / min tail =
+72.8x, min full read / max tail = 59.5x), and the ratio grows with file size,
+but that is an implementation comparison, not 100x faster than the current
+tail itself. It still does not reach 100x at this size in this run.
+
+The Home Audit scan contains three concurrent 1500 ms discovery windows
+(mDNS, SSDP and ONVIF), already 59-74 times the 100x target before Nmap, HTTP,
+TLS, RTSP or ONVIF probes. The real injection probe and a requested 10 s
+capture have their own deliberate runtime; their 100x targets are below tool
+startup and the observation-window semantics. The direct helper self-check
+target of 0.02-0.10 ms is below a single `/usr/bin/true` spawn (1-2 ms) and
+the helper self-check itself (2-10 ms); the sudo-invoked path is a privileged
+boundary, not a latency budget.
+
+### Doctor
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| `doctor.build_report` cold | 11.277-13.307 ms | 112.77-133.07 us | version probes for 6 installed tools (15 registry entries) + adapter/sysfs collection |
+| `doctor.build_report` warm | 1.494-1.789 ms | 14.94-17.89 us | adapter/sysfs collection + version cache |
+| `tools.detect_all` cold | 11.515-18.628 ms | 115.15-186.28 us | process spawn per installed tool |
+| `tools.detect_all` warm | 0.093-0.109 ms | 0.93-1.09 us | in-memory cache lookup |
+| `adapters.collect` | 1.399-1.511 ms | 13.99-15.11 us | directory + sysfs reads |
+| `settings.get` median | 0.0001 ms | 1 ns | function call + mutex |
+| one `/usr/bin/true` spawn | 1-2 ms | 10-20 us | kernel fork/exec |
+| one `nmap --version` | 4 ms | 40 us | external binary startup |
+| one sysfs open/read/close | median 2.174 us (2.029-18.911) | 0.0217 us | kernel + filesystem |
+| one `ip -4 route show` query | 2-4 ms | 20-40 us | external binary startup |
+| one `sudo -n true` | 8 ms warm (33 ms first), status 1 | 0.08 ms | sudo/polkit path + process spawn |
+| `crucible-helper self-check` (direct user run) | 2-10 ms | 0.02-0.10 ms | process spawn + exec |
+
+Cold Doctor cannot reach 112.77-133.07 us because one `/usr/bin/true` costs
+1-2 ms (7-20 times the whole target), one `nmap --version` costs 4 ms and the
+installed-tool probes themselves run in that cold path. Cold tool detection
+cannot either, for the same spawn floor. Warm Doctor cannot reach
+14.94-17.89 us because `adapters.collect` alone costs 1.399-1.511 ms and the
+warm cache only removes the version probes, not adapter/sysfs collection.
+`settings.get` is already a lock and clone; a 1 ns path is below the cost of
+the mutex and function call. Audit scope also starts trusted `ip` processes;
+one query is 2-4 ms, already above the Home Audit scan target before any
+network probe.
+
+Removing the external probes, adapter evidence or root helper boundary would
+make the Doctor faster and useless. The fixed floor is the evidence itself.
+
+### Tests
+
+| Workload | Measured | 100x target (current/100) | Fixed floor |
+|---|---:|---:|---|
+| full `scripts/test.sh` gate (warm) | 15164-16168 ms | 151.64-161.68 ms | guards + lint + build + compile + Lean models |
+| release build (`npx tauri build --no-bundle`) | 139838 ms | 1398.38 ms | rustc/link + WebKit release build |
+| `guards.py` alone | 824-983 ms | 8.24-9.83 ms | Python startup + file scan + pack/Arsenal/MSF/lab/BLE/GeoMac guards |
+| `npm run lint` | 1793-1872 ms | 17.93-18.72 ms | Node startup + ESLint |
+| `npm run build` | 5340-6123 ms | 53.40-61.23 ms | Node startup + Vite/TypeScript |
+| Rust test run | 6906-8069 ms | 69.06-80.69 ms | cargo + 376 Rust tests + Lean differentials |
+| `scripts/models.sh` | 2040-2360 ms | 20.40-23.60 ms | Lean typecheck of both models |
+| `cargo fmt --check` | 458-840 ms | 4.58-8.40 ms | rustfmt process |
+| `cargo clippy -D warnings` | 185-227 ms | 1.85-2.27 ms | cargo + rustc |
+| one `python3 -c pass` | 17-25 ms | 0.17-0.25 ms | Python startup |
+| one `node -e 0` | 36-38 ms | 0.36-0.38 ms | Node startup |
+| one `cargo --version` | 8-10 ms | 0.08-0.10 ms | cargo startup |
+
+The gate now runs **595 tests** (376 Rust + 219 frontend; 12 Rust tests are
+ignored manual benchmarks or environment-specific checks). At the 100x target
+of 151.64-161.68 ms, each test would have 255-272 us including guard, lint,
+build, compilation and both Lean models; the current run is about
+25.5-27.2 ms per test. `cargo fmt --check` alone takes 458-840 ms, 2.8-5.5
+times the entire gate target; `clippy` alone takes 185-227 ms (1.1-1.5x);
+`guards.py` takes 824-983 ms (5.1-6.5x); `scripts/models.sh` takes
+2.04-2.36 s (12.6-15.6x); `npm run lint` takes 1.79-1.87 s (11.1-12.3x);
+`npm run build` takes 5.34-6.12 s (33.0-40.4x); the Rust test run takes
+6.91-8.07 s (42.7-53.2x). Even making every test free would leave the gate
+above its 100x target. The release build target of 1398 ms is about one
+hundredth of the measured 139.8 s rustc/link/WebKit build.
+
+### Why 100x faster is impossible, formally
+
+Amdahl's law: if a fraction of a workload has a fixed cost `F`, the optimized
+time cannot be below `F`. If the current time is `T`, 100x faster requires
+`T/100 >= F`, or `F <= T/100`. In the tables above the fixed floor is already
+above `T/100` on the dominant paths of all three layers:
+
+- **Product:** WebKit window creation and paint (1.42-1.74 ms / 12.18-12.57 ms
+  targets vs 142-174 ms / 1218-1257 ms migration actual; warm 1.55-1.65 ms /
+  12.36-12.85 ms targets vs 155-165 ms / 1236-1285 ms), fork/exec + PTY
+  (7.42-14.03 us target vs 0.742-1.403 ms), the SQLite/FTS prepare/step and
+  mutexes (1.62-2.06 us and 33.73-34.83 us targets vs 0.162-0.206 ms and
+  3.373-3.483 ms), the log-tail syscall (0.52-0.57 us target), the Home
+  Audit's three 1.5 s discovery windows (20.28-25.53 ms target), the helper
+  process boundary (0.02-0.10 ms target vs 2-10 ms direct, 8 ms sudo warm),
+  the real injection probe (9.055 s vs 90.55 ms target) and the 10 s capture
+  window (vs 100 ms target).
+- **Doctor:** external `--version` processes for installed tools, adapter
+  sysfs reads (1.399-1.511 ms), the mutex/function-call floor of settings,
+  trusted `ip` queries for audit scope, and sudo/helper startup.
+- **Tests:** rustfmt, clippy, Python startup, Node startup, cargo, the compiler,
+  release linking and two Lean model typechecks. These run once per gate
+  regardless of test count.
+
+Only paths whose fixed floor is negligible can beat 100x. The only such
+observed comparison remains the fixed-window log tail relative to a full-file
+read (61.3-72.8x across paired runs at 8 MB, growing with file size), which is
+an alternative implementation, not 100x faster than the current tail. The
+release build target is 1398 ms while the actual toolchain/link step is 139.8 s,
+and the gate target is smaller than `cargo fmt --check` alone. A micro
+operation could be rewritten in theory, but the product, Doctor and gate are
+dominated by floors outside the rewritten code.
+
+### Why "100x safer" is not a statement
+
+Security is a partial order over threats and properties, not a ratio scale. The
+trusted computing base now includes Linux, 296 normal Rust packages (462
+packages in `Cargo.lock` including build and dev dependencies), 144 dynamic
+system libraries for the app (5 for the helper) including WebKitGTK,
+JavaScriptCoreGTK, GTK, GLib, libsoup, libc, Wayland/X11, SQLite, Rust std, the
+root-owned `crucible-helper` binary, Linux network namespaces,
+cfg80211/mac80211 and the MT7612U driver/firmware, NetworkManager,
+sudo/pkexec, external tools including Nmap, `ip`, `iw`, `rfkill`, `nmcli`,
+`ethtool`, `openssl`, `airodump-ng`, `aireplay-ng`, `aircrack-ng` and
+`curl` 8.23.0, and rootless Podman 6.2.1 with its container stack (netavark,
+conmon, crun, pasta, rootlessport, nftables) plus the pinned lab images pulled
+for the Sprint 10 proof (`python:3.12-alpine`, `gcc:14-bookworm`,
+`php:8.4.26-apache`, `vulhub/bash:4.3.0-with-httpd`). BlueZ 5.88 / bluetoothd
+and the system D-Bus are now in the BLE runtime path; the BLE model metadata
+and keys come from the bundled KU Leuven WhisperPair artifact (CC BY 4.0) and
+the GeoMac outline from bundled Natural Earth data. Hydra, Cameradar,
+`msfconsole` and `msfvenom` are registered optional tools and are absent on the
+reference host. None of these third-party components is verified by this
+repository. The app's own code is now about 48.7k Rust lines and 27.5k
+TypeScript/TSX frontend lines (34.4k including CSS) inside that base; Sprint 11
+added 9,104 Rust lines and 5,204 frontend lines in the diff from `0b4c347`
+(including tests and CSS) and 2 bundled BLE content files (3,183 lines: 25
+keyed models and a 2,878-row catalog). Sprint 11 adds `bluer`/D-Bus/BlueZ LE
+scanning and GATT, P-256 ECDH and AES KBP cryptography, a loopback Fast Pair
+simulator, account-key write path gated by scope, `curl` HTTPS WLoc lookup and
+an offline map/import/export surface. Those are new trusted-runtime and data
+surfaces; they are not a monotone safety improvement. No new Cargo dependency
+was avoided by hiding it in code: the package counts rose from 253 normal / 416
+lock to 296 normal / 462 lock.
+
+A 100x risk reduction would require a complete threat model and a verified
+trusted computing base, and it would still fail against an adversary who
+chooses a new strategy. A change that removes one class of root-code or
+network-abuse risk can be worth everything in one threat model and nothing in
+another; counting findings can be gamed by renaming them. The app intentionally
+executes network tools, moves radios, talks to LAN devices, runs disposable
+containers and now sends an explicit WLoc request to Apple; removing that
+capability would make it safer and useless.
+
+What is provable is categorical: no generic root runner, no shell, strict CSP,
+argv-only execution, no `unsafe`, private 0600/0700 settings/logs/journal/
+captures, bounded output/requests/timeouts/captures, helper UID drop and
+capability bounding, wiphy-only namespace move, target-only rfkill, regulatory
+watchdog/restore, no global `pkill`/`airmon-ng check kill`, shared-adapter
+explicit opt-in and transient monitor cleanup, capability matrix hiding
+unproven actions, Destructive gate for deauth/WPS, bounded targeted deauth
+with broadcast off by default, WPS/PIN redaction, masked adapter MACs in UI,
+URL userinfo rejection, process-tree termination, one Safety Mode boundary,
+audit level ceiling, destructive home-audit content refused, per-device
+intrusive opt-in gated in Rust and Lean, one scope guard that rejects
+public/CGNAT/link-local/VPN/loopback/wide targets, gateway containment,
+one-attestation scope declaration, off-link ONVIF/UPnP target rejection, XML
+entity/XXE rejection, no redirects or body storage in CVE checks,
+in-scope-only probes, link-loss cancellation with no auto-resume, search that
+never indexes MAC/OUI/serial, share-report redaction at build time, and
+migrations that preserve v3/v4/v5/v6/v7/v8 rows. Sprint 08 adds: Arsenal
+variables are typed and substituted into one argv element, a template run
+requires explicit confirmation and a live Safety Mode check, Hydra/Cameradar
+jobs must match Crucible's exact argv shape in `run_job`, RTSP userinfo is
+stripped, and the project report removes handshake passphrases/SSIDs/BSSIDs and
+secret argv values when redacted while files use `create_new` 0600. Sprint 09
+adds: Metasploit content is schema-validated and embedding-guarded; `msf.rs`
+has no Safety Mode gate and carries an explicit no-filter/never-run user module
+warning; raw console uses the resolved binary with fixed empty argv and a
+scrubbed environment; module/session calls use fixed `-q -x` strings and
+bounded output; user module archives reject traversal, symlinks and
+oversize/duplicate/non-`.rb` entries and install private 0600 files without
+running them; msfvenom exact argv and payload/format/host/port allowlists are
+validated in `run_job` and output is restricted to the private `payloads`
+directory; lab sessions refuse public IPs, host interfaces and mismatched
+ports before storing a row, reset clears target state only, replay keeps the
+earlier transcript/code and gets a new run id; schema v7 migrates v6 without
+losing rows; terminal output is buffered replay-once so fast sessions do not
+lose data. Sprint 10 adds: lab content is schema-validated and
+embedding-guarded; lab networks are `--internal --disable-dns` with
+loopback-only published ports; targets run with `--cap-drop ALL`,
+`no-new-privileges`, equal memory/swap, CPU/PID/nofile/tmpfs/runtime limits,
+no host mounts/devices, a container-netns low-port sysctl and an inspect guard;
+rootless-netns nft rules drop link-local egress and any discovered gateway; the
+target guard rejects public IPs, host interfaces/IPs, the default gateway,
+loopback and out-of-subnet targets; images are digest-pinned and
+`--pull=never`, with explicit confirmed digest approval for pulls; local builds
+run in a private 0600 scratch context with `--no-cache --pull=never`; exploit
+scripts carry an env token/CIDR guard and run only in an ephemeral attacker
+container on the lab network; reset removes containers/network/volumes/ports/
+nft and replay preserves the old record/transcript with a new run id; orphan
+cleanup is label-scoped; Safety Mode has no gate in `lab.rs`/`lab_content.rs`;
+lab content guard rejects CC BY-NC-SA and missing warnings/tests/pins; the
+embedded target shell is fixed-argv `podman exec -it` with a bounded
+transcript. Sprint 11 adds: BLE scans only on an explicit action, Fast Pair is
+the default filter and all-BLE requires privacy acknowledgement, advertisement
+history dedupes by payload hash/4 dBm bucket with 24 h retention and purge,
+addresses are masked in UI/evidence/exports, malformed Fast Pair payloads are
+data not panics, the model database is embedded/licence-checked/on-curve and
+missing keys fail closed before connect, write-ACK-only and pairing-mode
+advertisements are never Vulnerable, KBP requests are verified for address/salt
+and responses decrypted/validated by type/address, `guarded_write` with
+`LabScope` is the single write gateway (verify scope forbids passkey/account
+key/Pair), the lab chain requires Destructive and one named 10-minute lab
+target cleared/cancelled on Safety Mode drop, no flood API exists, one
+account-key write is allowed, account/session keys are zeroized and never
+stored/logged/exported, simulator modes are loopback-only and discard validated
+keys, GeoMac pins/imports validate every row before insert with dedupe/caps,
+WLoc uses fixed-argv HTTPS curl with a private 0600 request file and explicit
+single-BSSID action (no pin on miss), exports escape XML/CSV and guard formula
+prefixes, mask BSSIDs by default with explicit opt-in, and write private 0600
+`create_new` files without upload; schema v9 migrates v8 without losing rows.
+Those are invariants with tests, not a multiplier.
+
+### Why zero bugs, zero errors and zero warnings cannot be proven
+
+Rice's theorem: every non-trivial semantic property of partial computable
+functions is undecidable. "This program is correct for all inputs" is
+non-trivial; program equivalence is undecidable. A finite suite samples inputs.
+The compiler, kernel, WebKit, hardware, firmware, BlueZ, curl, container
+runtime and external tools are additional assumptions. "Zero errors" for all
+runtime inputs and "zero warnings" for all future compilers and linters cannot
+be proven either; even compiler diagnostics are finite checks against one
+toolchain and one set of flags.
+
+At this commit the gate has **zero known failing checks and zero known
+compiler/lint warnings**: `scripts/test.sh` is green (three consecutive runs),
+release build has no warnings, clippy runs with `-D warnings`, ESLint with
+`--max-warnings 0`, `cargo fmt --check` passes, and `scripts/models.sh`
+typechecks both Lean models. That is a statement about the checks that ran, not
+a universal zero.
+
+This is empirical, not only theoretical. Before Sprint 07, four bugs escaped
+green gates: the M2A raw-stdout Nuclei bug, ten M2B audit findings (one medium
+and nine low), the M2.5 stale `included` bug, and the Sprint 06 schema-v3
+migration crash (`CREATE INDEX jobs_audit_idx` before `audit_id`). Sprint 07
+added five defects that the unit suite alone did not catch until real
+hardware/app/lab testing; all were fixed and locked before the final gate and
+CI. Sprint 08 added two defects caught during development and before the final
+gate: template and target validation trimmed trailing control characters
+(`PORT="80\n"` was accepted until the variable validation test;
+`127.0.0.1\n` was accepted by Hydra/Cameradar target validation), and the Hydra
+IPv6 plan produced `ssh://[::1]:22` that its own `validate_job_args` rejected.
+Both were fixed and locked with
+`variable_values_are_validated_and_never_split_arguments`,
+`plan_validates_the_target_and_builds_exact_args`, and the IPv6 assertion in
+`plan_validates_single_credentials_and_service_url`. Sprint 09 added four
+defects caught during development and the real-app proof before the final gate
+and CI: the lazy Metasploit page lacked xterm/terminal CSS so the PTY rendered
+blank; terminal output emitted before a React view subscribed was lost (fixed
+with replay-once terminal buffering and `terminal-buffer.test.ts`); an instant
+msfvenom job exited before `activePayloadRef` was set and left the payload
+`running` (fixed by rechecking `listJobs` after setting the ref and re-verified
+in the real app); and replay left the earlier session selected while the Lab
+page still said there was no MSF lab profile/session store (fixed by selecting
+the new replay session and correcting the copy). Sprint 10 added five defects
+caught during development, the live Podman proofs and the real-app proof before
+the final gate and CI: the local build cache reused the vulnerable
+`ENV VARIANT` layer for the patched image without `--no-cache`; `php:8.4.26-apache`
+could not bind port 80 under `--cap-drop ALL` (fixed with the container-netns
+`net.ipv4.ip_unprivileged_port_start=0` sysctl and guard); rootless internal
+networks with `--disable-dns` assign `10.42.<n>.1` to the first container and
+have no gateway (fixed target guard and gateway-aware nft rules); switching
+labs kept another lab's active session in the workbench (fixed with a page
+filter and test); and subnet conflict retry only matched "already
+exists/overlap/conflict", missing Podman's "already used" message (fixed with
+`network_conflict_message` and a test). Sprint 11 added seven defects caught
+during development, the real-app proof and proof review before the final gate
+and CI: the basic KBP response salt width was initially treated as 7 bytes
+instead of 9 (fixed and locked by the basic/extended round-trip test); WLoc
+MAC normalization reused a colon-only parser and rejected hyphenated BSSIDs
+(fixed with separator-tolerant 12-hex normalization); imported GeoMac pins
+without a source were tagged `import` instead of deriving lookup/scan/cracked
+from the category (fixed by `normalize_source(None, category)`); BLE name
+sanitisation left a trailing space after removing a control character (fixed
+by trimming after filtering); the main frontend chunk crossed Vite's 500 kB
+warning after adding BLE/GeoMac wiring (fixed by lazy-loading ToolboxPage,
+SettingsPage, CvePage and HomeAuditPage, main 469.95 kB); the BLE verification
+history table allowed long reasons to overlap the Action column and push
+"View evidence" off-screen (fixed with fixed table layout and a higher
+specificity wrapping rule, re-verified in the final screenshot); and the first
+simulator screenshot included the host adapter's real Bluetooth address
+(redacted before commit). All were fixed before the final gate; tests, guards
+and the proof lock them.
+
+The 376 Rust and 219 frontend tests establish zero known failing checks at
+this commit, not zero bugs for all inputs. A green gate is evidence, not a
+proof.
+
+### What can be guaranteed
+
+- Budgets: Doctor cold <= 50 ms (measured 11.277-13.307 ms) and warm <= 5 ms
+  (1.494-1.789 ms); terminal open <= 2 ms (0.742-1.403 ms); DB list <= 5 ms
+  (0.162-0.206 ms); FTS <= 50 ms (3.373-3.483 ms); log tail <= 1 ms
+  (0.052-0.057 ms); the direct WiFi helper self-check is a privileged
+  boundary, not a latency budget.
+- Startup in headless Sway software rendering: warm schema v9 155-165 ms
+  window and 1236-1285 ms paint; the v4-to-v9 migration set measured 174 ms
+  window and 1257 ms paint on its first run, then 142-152 ms window and
+  1218-1229 ms paint (overall 142-174 ms window, 1218-1257 ms paint). The
+  earlier Hyprland run measured 155-192 ms window and 618-682 ms paint; the
+  first-content budget is a target for the reference Hyprland host, not
+  headless software rendering.
+- Home Audit synthetic `/24` scan stage: 2.028-2.553 s from the three
+  completed persisted Safe/Intrusive/retest runs, well under the 10-minute
+  budget; link-loss abort in 2.754 s with partial evidence kept. The audit
+  code is unchanged from Sprint 06; no live audit was rerun in this proof.
+- WiFi real proof: isolated MT7612U session with `wlo1` route/gateway intact;
+  monitor channel 6; injection probe passed in 9.055 s; 10 s capture stored
+  private 0600 PCAP/CSV; MAC change/restore; clean stop restored
+  NetworkManager, managed type and `wlo1`; kill -9 + relaunch recovered
+  namespace/journal automatically; hwsim lab handshake verified and cracked
+  to `cruciblelabpass` (`docs/proof/sprint-07-wifi.md`). Not rerun here.
+- M4A, Sprint 09 and Sprint 10 real app proofs remain in
+  `docs/proof/sprint-08-m4a.md`, `docs/proof/sprint-09-msf.md` and
+  `docs/proof/sprint-10-lab.md`; not rerun here.
+- Sprint 11 real app proof (`docs/proof/sprint-11-ble-geomac.md`): headless
+  Sway release binary, schema v9; real BlueZ 5.88/hci0 Fast Pair and all-BLE
+  scan (13 nearby devices, 16 deduplicated advertisement rows) followed by
+  history purge; loopback simulator passive evidence, active KBP probe
+  (Vulnerable), lab chain (Completed with bond/passkey/one account-key write,
+  `accountKeyPersisted: false`, `noKeyMaterialRecorded: true`), GATT tree and
+  Safe/Intrusive/Destructive gating; GeoMac offline map pin, detail, real
+  `curl` Apple WLoc request for a synthetic BSSID (no location, no pin), and
+  KML export (0600 file, masked BSSID, coordinates and SHA-256 preview).
+  Screenshots `docs/screenshots/m5-ble-safe-simulator.png`,
+  `m5-ble-gatt.png`, `m5-ble-lab-target.png`, `m5-ble-evidence.png`,
+  `m5-geomac-map.png` and `m5-geomac-wloc-export.png`; model lookup
+  `0xF00000` fails closed with no public key.
+- Categorical security invariants listed above, with tests for template
+  validation/confirmation/mode gates, exact Hydra/Cameradar/msfvenom argv,
+  RTSP userinfo stripping, report redaction and private exclusive files,
+  Metasploit content/wiring guards, private module/payload install, lab target
+  guard/reset/replay, terminal event buffering, Sprint 10 lab
+  content/wiring/isolation/limits/licence guards and live Podman proofs, and
+  Sprint 11 BLE content/wiring guards (single write gateway, no flooding,
+  Safety Mode gates, simulator modes, no persistence), BLE parser/crypto/
+  simulator/scope tests, GeoMac WLoc/import/export/redaction/private-file
+  tests and `check_geomac_wiring`.
+- Quality evidence: 376 Rust + 219 frontend tests (595 total; 12 Rust
+  ignored), Lean Safety mode, audit model (780-line differential) and WiFi
+  model (336-line differential), twelve CVE entries, two Arsenal templates,
+  four curated MSF presets plus two guided exercises, eleven lab content
+  entries (84 files, 2,790 lines), two BLE content files (3,183 lines: 25
+  keyed models and 2,878 catalog rows), thirteen variants x three fixtures,
+  real Home Audit `/24` runs in `plan/sprint-05.md` and `plan/sprint-06.md`,
+  real WiFi proof in `docs/proof/sprint-07-wifi.md`, M4A proof in
+  `docs/proof/sprint-08-m4a.md`, Sprint 09 proof in
+  `docs/proof/sprint-09-msf.md`, Sprint 10 proof in
+  `docs/proof/sprint-10-lab.md`, Sprint 11 proof in
+  `docs/proof/sprint-11-ble-geomac.md`, screenshots
+  `docs/screenshots/m4a-arsenal.png`, `m4a-hydra.png`, `m4a-cameradar.png`,
+  `m4a-reports.png`, `m4-msf-normal.png`, `m4-msf-modules.png`,
+  `m4-msf-lab.png`, `m4b-lab-catalog.png`, `m4b-lab-image-review.png`,
+  `m4b-lab-workbench.png`, `m4b-lab-replay.png`, `m4b-lab-shell.png`,
+  `m5-ble-safe-simulator.png`, `m5-ble-gatt.png`, `m5-ble-lab-target.png`,
+  `m5-ble-evidence.png`, `m5-geomac-map.png`, `m5-geomac-wloc-export.png`,
+  CI green, zero known gate warnings.
+- Residual risk: Linux/WebKit/SQLite/NetworkManager/cfg80211/USB WiFi
+  firmware/BlueZ 5.88/curl/external tools/root helper; rootless
+  Podman/netavark/conmon/crun/pasta/rootlessport/nft and the pulled container
+  images expand the TCB; local lab build recipes can invoke package
+  managers/network fetches; the BLE model data, crypto crates and bundled map
+  geometry expand the data/dependency base; Hydra, Cameradar, `msfconsole` and
+  `msfvenom` absent on the reference host; real BlueZ pairing agent/HFP
+  capture/privacy levels A/B/C are not implemented and the lab chain is
+  simulator-proven only; no physical vulnerable/patched Fast Pair accessory was
+  tested; Apple WLoc is undocumented and the live proof returned no location
+  (fixture-proven); Tier 1 CVE images beyond PHP2Shell start/cgroup containment
+  and Shellshock digest pull were not exercised live, and
+  Spring4Shell/React2Shell/Shellshock carry explicit `patchedRecipe` notes
+  instead of a published pinned patched image; raw msfconsole is unfiltered;
+  full mutation report not completed (Tauri rebuild cost), Lean not installed
+  in CI, real RF deauth/WPS and physical shared-adapter mode not rerun, full
+  IEEE OUI database and token-bucket timing still pending. The Home Audit
+  timing is from persisted synthetic events because the audit code is
+  unchanged.
+
+### Reproduce
+
+```sh
+scripts/bench.sh
+scripts/bench-sprint2.sh
+scripts/test.sh
+npm run lint
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
+python3 scripts/guards.py
+scripts/models.sh
+npx tauri build --no-bundle
+cargo test --manifest-path src-tauri/Cargo.toml --lib ble
+cargo test --manifest-path src-tauri/Cargo.toml --lib geomac
+```
+
+The benchmark scripts were run three times each sequentially (Doctor and
+product tables); the floor commands were run three times each. Startup was
+measured with `/tmp/proof-startup-s8.sh` on a headless Sway output. The
+migration set copied `/tmp/s6-proof/state/data` (schema v4) to
+`/tmp/opencode/proof-s11/state-migrate`; the first run migrated it to v9
+(174 ms window, 1257 ms paint) and the next two measured 142 ms/1229 ms and
+152 ms/1218 ms. The warm set `/tmp/opencode/proof-s11/state-warm` was copied
+from `/tmp/crucible-ui-warm-s10` (schema v8), migrated once unmeasured to v9,
+then measured at 155-165 ms window and 1236-1285 ms paint. Rebuild the release
+with `npx tauri build --no-bundle` after the release benchmark scripts and
+before measuring startup, because `cargo test --release` overwrites
+`target/release/crucible` with a build that points at `devUrl`. The Home Audit
+timing comes from the persisted events of the synthetic `10.60.0.0/24` runs in
+`/tmp/s6-proof`; its fixtures are in `scripts/audit_fixture.py`. WiFi timings
+and behavior come from `docs/proof/sprint-07-wifi.md`; Sprint 10 live proofs
+and real-app details are in `docs/proof/sprint-10-lab.md`; Sprint 11 live
+proofs, screenshots and defects are in `docs/proof/sprint-11-ble-geomac.md`.

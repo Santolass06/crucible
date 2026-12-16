@@ -96,20 +96,20 @@ run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 49444144020 is green in 4m34s on `4dd540d`. Earlier CI runs: 49378818239 on
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
-at the end of `plan/limits.md` (after Sprint 10/M4B, measured on `f69881e`; the
-product run migrated a v4 database to v8, warm runs used schema v8, and the
-Sprint 10 proof is in `docs/proof/sprint-10-lab.md`). CI 49868344703 is green
-in 3m34s on `f69881e`; CI 49871532347 is green in 5m2s on the proof commit. The
-post-Sprint-09 proof run remains above for history.
+at the end of `plan/limits.md` (after Sprint 11/M5A, measured on `e40eb65`; the
+product run migrated a v4 database to v9, warm runs used schema v9, and the
+Sprint 11 proof is in `docs/proof/sprint-11-ble-geomac.md`). CI 49914887641 is
+green in 5m13s on `5497ac0`; CI 49915982761 is green in 5m13s on `e40eb65`. The
+post-Sprint-10 proof run remains above for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
 the M4B generic lab runner now exists for container labs. A direct `zip` 2.6.1
-dependency (deflate only) was added for user module archives. The post-Sprint-10
-100x/zero-bug proof is at the end of `plan/limits.md`; it was not rerun for
-Sprint 11, which added `bluer`, `p256`, `aes`, `zeroize`, `async-trait`,
-`futures-util`, `rand_core`, system `curl` and bundled model/geometry data to
-the TCB. Tier1
+dependency (deflate only) was added for user module archives. The
+100x/zero-bug proof was rerun after Sprint 11 and is at the end of
+`plan/limits.md`; it records the new `bluer`, `p256`, `aes`, `zeroize`,
+`async-trait`, `futures-util`, `rand_core`, system `curl` and bundled
+model/geometry data in the TCB. Tier1
 CVE images beyond PHP2Shell (and the pulled Shellshock image used for the UI
 approval proof) were not exercised live on the reference host; Spring4Shell,
 React2Shell and Shellshock have explicit `patchedRecipe` rebuild notes instead
