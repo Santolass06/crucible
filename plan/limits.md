@@ -2493,8 +2493,9 @@ Date: 2026-12-16. Code at `e40eb65` (Sprint 11 feature code `5497ac0`,
 CI record `e40eb65`); this proof document follows that code. The measurements
 were taken on the working tree with the same source after the Sprint 11 gate
 and both CI runs were green: feature run 49914887641 green in 5m13s on
-`5497ac0`, and CI record run 49915982761 green in 5m13s on `e40eb65`. This
-section supersedes the post-Sprint-10 numbers above.
+`5497ac0`, and CI record run 49915982761 green in 5m13s on `e40eb65`. CI run
+49920719191 is green in 3m49s on proof commit `4963e0b`. This section
+supersedes the post-Sprint-10 numbers above.
 
 Environment: the same Arch/Omarchy reference host with rootless Podman 6.2.1
 and BlueZ 5.88 (`hci0`) installed; the Sprint 11 proof also pulled no new lab
