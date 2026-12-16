@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Date: 2026-12-15. The repository is public at `Santolass06/crucible`. The
+Date: 2026-12-16. The repository is public at `Santolass06/crucible`. The
 detailed plan is closed (Topics 0–12). M0, M1, M2A, M2B and the full M2.5 Home
 Network Audit are implemented and gate-green: shell, settings, Safety Mode,
 tool registry, Doctor, adapters, runner, helper self-check, PTY terminal, Nmap
@@ -31,8 +31,23 @@ private wordlist lookup, argv validation, fake-run/cancel proof and output
 parser; Cameradar one-host plan, plain-output parser with RTSP userinfo
 stripping and private redacted export; project Markdown/JSON report bundle
 with SHA-256 evidence manifest and secret redaction. Proof is in
-`plan/sprint-08.md` and `docs/proof/sprint-08-m4a.md`. The gate is now
-302 Rust and 168 frontend tests (470 total; 5 Rust ignored); Sprint 06 proof is in
+`plan/sprint-08.md` and `docs/proof/sprint-08-m4a.md`. Sprint 09 (remaining M4)
+is implemented and gate-green: embedded Metasploit presets and guided
+exercises with content guards; raw `msfconsole` PTY via a fixed-argv program
+opener with transcript and frontend terminal event buffering; live module
+browser and session listing through bounded fixed `-q -x` calls with fixture
+parsers; explicit user module install from a folder, `.rb` or `.zip` into a
+private 0600 modules directory with no-filter/never-run warning and no job
+created; `msfvenom` payload/format/LHOST/LPORT allowlists, exact argv runner
+validation, private output directory and SHA-256 verification history; lab
+profile with embedded exercises, disposable loopback HTTP target, loopback-only
+target guard, transcript/code store, reset target state only and replay with a
+new run id; schema v7 adds `msf_modules`, `msf_payloads`, `msf_lab_sessions`.
+Proof is in `plan/sprint-09.md` and `docs/proof/sprint-09-msf.md` with
+screenshots `docs/screenshots/m4-msf-normal.png`,
+`docs/screenshots/m4-msf-modules.png` and `docs/screenshots/m4-msf-lab.png`.
+The gate is now 317 Rust and 183 frontend tests (500 total; 5 Rust ignored);
+Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,
@@ -48,6 +63,12 @@ at the end of `plan/limits.md` (after Sprint 08/M4A, measured on `46b18df`;
 the product run migrated a v4 database to v6 and the M4A proof is in
 `docs/proof/sprint-08-m4a.md`). CI 49506926268 is green in 3m18s on the proof
 commit.
+Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
+Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the lab
+profile target is the app-owned disposable loopback HTTP fixture, not the M4B
+Podman lab runner. A direct `zip` 2.6.1 dependency (deflate only) was added for
+user module archives. The post-Sprint-08 100x/zero-bug proof in `plan/limits.md`
+was not rerun for Sprint 09.
 Mutation testing was attempted with `cargo mutants --in-place` on the diff;
 the Tauri rebuild cost (tens to hundreds of seconds per mutant) prevented a
 complete run, and two partial link-monitor survivors were killed with new unit
@@ -55,9 +76,10 @@ tests. No full mutation report is claimed.
 Downloaded CVE packs and signature/update verification are not implemented.
 Destructive home-audit content, default-credential attempts, HTTPS/SMB/RDP
 probes outside the home audit's fingerprint scope, a full IEEE OUI database and
-a timestamped token-bucket test remain deferred. M4A (Arsenal execution, Hydra,
-Cameradar, reports) is complete; Sprint 09 covers the remaining M4 work:
-Metasploit normal and lab profiles, msfvenom and sessions.
+a timestamped token-bucket test remain deferred. M4 (M4A Arsenal execution,
+Hydra, Cameradar, reports; Sprint 09 Metasploit normal and lab profiles,
+msfvenom and sessions) is complete. The next sprint is M4B: rootless Podman lab
+foundation and the Tier 1 container pilots.
 
 ## What this is
 
@@ -168,5 +190,7 @@ manager and diagnostics, and no VNC.
   opt-in). Destructive content and default-credential attempts still need an
   owner decision and reviewed spare-device fixtures; the engine, policy model
   and UI gate already support the modes and refuse destructive content.
-- M2.5, M3 WiFi isolation and M4A (Sprint 08) are complete. The next sprint is
-  Sprint 09: Metasploit normal/lab profiles, msfvenom and sessions.
+- M2.5, M3 WiFi isolation and M4 (Sprints 08 and 09) are complete. The next
+  sprint is M4B: rootless Podman lab foundation, Tier 1 containers and the
+  three pilots. Real Metasploit binaries must be installed to exercise the
+  normal/lab profiles beyond fixture/fake-binary proof.

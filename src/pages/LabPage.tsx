@@ -7,6 +7,7 @@ import { Section } from "../components/Section";
 
 type LabPageProps = {
   safetyMode: SafetyMode;
+  onOpenMsfLab: () => void;
 };
 
 const TIERS = [
@@ -51,7 +52,7 @@ const PILOTS = [
   { name: "Stack overflow", track: "Memory & Binary", tier: "T2", concept: "Memory safety" },
 ];
 
-export function LabPage({ safetyMode }: LabPageProps) {
+export function LabPage({ safetyMode, onOpenMsfLab }: LabPageProps) {
   return (
     <div className="page">
       <PageHeader
@@ -64,10 +65,10 @@ export function LabPage({ safetyMode }: LabPageProps) {
       <div className="lab-banner">
         <Badge tone="lab" icon="flask">M4B</Badge>
         <div>
-          <strong>Catalog preview. The lab runner arrives in M4B.</strong>
+          <strong>Container lab runner preview. The full lab runner arrives in M4B.</strong>
           <p>
-            This page shows tracks, tiers, and pilots only. There is no start button, no target
-            runtime, and no session store in this build.
+            Tracks, tiers, and pilots below are catalog preview only. The Metasploit lab profile above is
+            available now with guided exercises and a disposable loopback target.
           </p>
         </div>
       </div>
@@ -79,6 +80,22 @@ export function LabPage({ safetyMode }: LabPageProps) {
           their own destructive badges, stop, and reset.
         </span>
       </div>
+
+      <Section
+        title="Metasploit lab profile"
+        description="Guided exercises against a disposable loopback target with a raw console, walkthrough, reset and replay. A separate surface from Safety Mode."
+        actions={
+          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenMsfLab}>
+            <Icon name="terminal" size={14} />
+            Open MSF lab profile
+          </button>
+        }
+      >
+        <p className="muted-note">
+          Safety Mode never hides, stops, or gates the lab or msfconsole. The MSF lab target guard accepts only the
+          managed disposable target; public IPs and host interfaces are refused.
+        </p>
+      </Section>
 
       <Section title="Tracks" description="Five tracks visible at launch, each with concept labs and CVE variants.">
         <div className="track-grid">

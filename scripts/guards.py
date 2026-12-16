@@ -202,6 +202,162 @@ def check_arsenal(root):
     return errors
 
 
+MSF_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+MSF_REFERENCE = re.compile(r"^https?://\S+$")
+MSF_DIFFICULTIES = {"T0", "T1", "T2", "T3", "T4"}
+
+
+def msf_printable_string(value):
+    return isinstance(value, str) and bool(value.strip()) and value.isprintable()
+
+
+def msf_command_list(value):
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(msf_printable_string(command) for command in value)
+    )
+
+
+def msf_reference_list(value):
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(
+            msf_printable_string(reference) and MSF_REFERENCE.match(reference)
+            for reference in value
+        )
+    )
+
+
+def validate_msf_presets(path, data, root, errors):
+    label = rel(path, root)
+    if not isinstance(data, dict):
+        errors.append(f"{label}: top-level must be a JSON object")
+        return
+    if data.get("schema") != "crucible.msf-presets/v1":
+        errors.append(f"{label}: schema must be crucible.msf-presets/v1")
+    presets = data.get("presets")
+    if not isinstance(presets, list) or not presets:
+        errors.append(f"{label}: presets must be a non-empty array")
+        presets = []
+    seen = set()
+    for index, preset in enumerate(presets):
+        item = f"{label}: presets[{index}]"
+        if not isinstance(preset, dict):
+            errors.append(f"{item}: preset must be an object")
+            continue
+        preset_id = preset.get("id")
+        if not isinstance(preset_id, str) or not MSF_ID.match(preset_id):
+            errors.append(f"{item}: id must be 1..64 ascii letters, digits, dash or underscore")
+        elif preset_id in seen:
+            errors.append(f"{item}: duplicate id {preset_id}")
+        else:
+            seen.add(preset_id)
+        for key in ("name", "category", "description"):
+            if not msf_printable_string(preset.get(key)):
+                errors.append(f"{item}: {key} must be a non-empty printable string")
+        if not msf_command_list(preset.get("commands")):
+            errors.append(f"{item}: commands must be a non-empty array of non-empty printable strings")
+        if not msf_reference_list(preset.get("references")):
+            errors.append(f"{item}: references must be non-empty http(s) URLs")
+
+
+def validate_msf_exercises(path, data, root, errors):
+    label = rel(path, root)
+    if not isinstance(data, dict):
+        errors.append(f"{label}: top-level must be a JSON object")
+        return
+    if data.get("schema") != "crucible.msf-lab/v1":
+        errors.append(f"{label}: schema must be crucible.msf-lab/v1")
+    exercises = data.get("exercises")
+    if not isinstance(exercises, list) or not exercises:
+        errors.append(f"{label}: exercises must be a non-empty array")
+        exercises = []
+    seen = set()
+    for index, exercise in enumerate(exercises):
+        item = f"{label}: exercises[{index}]"
+        if not isinstance(exercise, dict):
+            errors.append(f"{item}: exercise must be an object")
+            continue
+        exercise_id = exercise.get("id")
+        if not isinstance(exercise_id, str) or not MSF_ID.match(exercise_id):
+            errors.append(f"{item}: id must be 1..64 ascii letters, digits, dash or underscore")
+        elif exercise_id in seen:
+            errors.append(f"{item}: duplicate id {exercise_id}")
+        else:
+            seen.add(exercise_id)
+        if exercise.get("difficulty") not in MSF_DIFFICULTIES:
+            errors.append(f"{item}: difficulty must be one of {sorted(MSF_DIFFICULTIES)}")
+        for key in ("title", "objective", "targetLabel", "resetNote"):
+            if not msf_printable_string(exercise.get(key)):
+                errors.append(f"{item}: {key} must be a non-empty printable string")
+        steps = exercise.get("steps")
+        if not isinstance(steps, list) or not steps:
+            errors.append(f"{item}: steps must be a non-empty array")
+            steps = []
+        for step_index, step in enumerate(steps):
+            step_label = f"{item}: steps[{step_index}]"
+            if not isinstance(step, dict):
+                errors.append(f"{step_label}: step must be an object")
+                continue
+            for key in ("title", "instruction"):
+                if not msf_printable_string(step.get(key)):
+                    errors.append(f"{step_label}: {key} must be a non-empty printable string")
+            if not msf_command_list(step.get("commands")):
+                errors.append(f"{step_label}: commands must be a non-empty array of non-empty printable strings")
+            if not msf_printable_string(step.get("expected")):
+                errors.append(f"{step_label}: expected must be a non-empty printable string")
+        if not msf_reference_list(exercise.get("references")):
+            errors.append(f"{item}: references must be non-empty http(s) URLs")
+
+
+def check_msf_content(root):
+    errors = []
+    directory = root / "content/msf"
+    module = root / "src-tauri/src/msf.rs"
+    if not directory.exists() and not module.exists():
+        return errors
+    module_rel = "src-tauri/src/msf.rs"
+    module_text = read(module) if module.is_file() else ""
+    embedded = re.findall(
+        r'include_str!\("\.\./\.\./content/msf/([^"]+)"\)',
+        module_text,
+    )
+    if not module.is_file():
+        errors.append(f"{module_rel}: module embedding content/msf is missing")
+    else:
+        for name in ("presets.json", "exercises.json"):
+            if name not in embedded:
+                errors.append(f'{module_rel}: missing include_str!("../../content/msf/{name}")')
+    for name in embedded:
+        if not (directory / name).is_file():
+            errors.append(f"{module_rel}: embedded file content/msf/{name} is missing")
+    if directory.exists():
+        presets_path = directory / "presets.json"
+        exercises_path = directory / "exercises.json"
+        for path, validator in (
+            (presets_path, validate_msf_presets),
+            (exercises_path, validate_msf_exercises),
+        ):
+            if not path.is_file():
+                errors.append(f"{rel(path, root)}: missing")
+                continue
+            try:
+                data = json.loads(read(path))
+            except json.JSONDecodeError as exc:
+                errors.append(f"{rel(path, root)}: invalid JSON: {exc}")
+                continue
+            validator(path, data, root, errors)
+        for path in sorted(directory.rglob("*")):
+            if not path.is_file():
+                continue
+            name = path.relative_to(directory).as_posix()
+            if name not in embedded:
+                errors.append(f"{rel(path, root)}: file is not embedded in {module_rel}")
+    return errors
+
+
 def check_shell_runner(root):
     errors = []
     for path in iter_files(root / "src-tauri/src", {".rs"}):
@@ -482,6 +638,37 @@ def check_wifi_isolation(root):
     return errors
 
 
+def check_msf_wiring(root):
+    errors = []
+    msf_path = root / "src-tauri/src/msf.rs"
+    if msf_path.is_file():
+        text = product_rust_text(msf_path)
+        if "SettingsStore" in text or "safety_mode" in text:
+            errors.append(
+                "src-tauri/src/msf.rs: Metasploit must not be gated by Safety Mode"
+            )
+        for token, message in (
+            ("MODULE_WARNING", "module install must carry an explicit warning"),
+            ("does not filter, sandbox", "module warning must say the app does not filter or control user modules"),
+            ("never runs them", "module install must state that installing never runs a module"),
+            ("open_console_with_binary(", "raw msfconsole must use the fixed-argv PTY opener"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/msf.rs: {message} ({token})")
+    lab_path = root / "src-tauri/src/msf_lab.rs"
+    if lab_path.is_file():
+        text = product_rust_text(lab_path)
+        for token, message in (
+            ("validate_lab_host(", "lab profile must validate the managed loopback host"),
+            ("validate_lab_target(", "lab profile must validate the managed target port"),
+            ("reset_state(", "lab reset must clear disposable target state"),
+            ("reset_at = Some(now)", "lab reset must keep the session record and mark reset time"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/msf_lab.rs: {message} ({token})")
+    return errors
+
+
 def check_features_proof(root):
     path = root / "plan/features.md"
     if not path.is_file():
@@ -504,6 +691,7 @@ CHECKS = (
     check_use_effect,
     check_cve_pack,
     check_arsenal,
+    check_msf_content,
     check_shell_runner,
     check_fixed_waits,
     check_unsafe_safety,
@@ -519,6 +707,7 @@ CHECKS = (
     check_csp,
     check_audit_wiring,
     check_wifi_isolation,
+    check_msf_wiring,
     check_features_proof,
     check_pii,
 )
@@ -622,6 +811,45 @@ def self_test():
             if not any(needle in error for error in arsenal_errors):
                 raise AssertionError(f"arsenal guard self-test did not catch {needle}: {arsenal_errors}")
         bad_arsenal.unlink()
+        bad_msf = clean / "content/msf/presets.json"
+        bad_msf.parent.mkdir(parents=True, exist_ok=True)
+        bad_msf.write_text(json.dumps({
+            "schema": "crucible.msf-wrong/v1",
+            "presets": [{
+                "id": "bad preset!",
+                "name": "Bad",
+                "category": "Test",
+                "description": "Bad preset",
+                "commands": [],
+                "references": ["ftp://example.invalid/ref"],
+            }],
+        }))
+        msf_errors = check_msf_content(clean)
+        for needle in (
+            "schema must be crucible.msf-presets/v1",
+            "commands must be a non-empty array",
+        ):
+            if not any(needle in error for error in msf_errors):
+                raise AssertionError(f"msf guard self-test did not catch {needle}: {msf_errors}")
+        bad_msf.unlink()
+        bad_msf.parent.rmdir()
+        bad_msf_rs = clean / "src-tauri/src/msf.rs"
+        bad_msf_rs.write_text(
+            'use crate::settings::SettingsStore;\nfn safety_mode() {}\n'
+            'const MODULE_WARNING: &str = "never runs them";\n'
+            'fn open_console_with_binary() {}\n'
+        )
+        msf_wiring = check_msf_wiring(clean)
+        if not any("must not be gated by Safety Mode" in error for error in msf_wiring):
+            raise AssertionError(f"msf wiring self-test did not catch Safety Mode gating: {msf_wiring}")
+        bad_msf_rs.unlink()
+        bad_lab_rs = clean / "src-tauri/src/msf_lab.rs"
+        bad_lab_rs.write_text("fn start() {}\n")
+        lab_wiring = check_msf_wiring(clean)
+        for needle in ("loopback host", "managed target port"):
+            if not any(needle in error for error in lab_wiring):
+                raise AssertionError(f"msf wiring self-test did not catch {needle}: {lab_wiring}")
+        bad_lab_rs.unlink()
         if source_pack.is_dir():
             entry_path = clean / "content/cve-pack/entries/CVE-2017-7921.json"
             entry = json.loads(entry_path.read_text())

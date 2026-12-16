@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { TerminalEvent } from "./api";
+import { decodeTerminalData } from "./terminal";
+import { createTerminalBuffer } from "./terminal-buffer";
 
 export type JobEventPayload = {
   jobId: string;
@@ -19,11 +21,41 @@ type AppShellEffects = {
   boot: () => void;
 };
 
+type TerminalSubscriber = (event: TerminalEvent) => void;
+
+const terminalBuffer = createTerminalBuffer();
+const terminalSubscribers = new Set<TerminalSubscriber>();
+let terminalListener: Promise<unknown> | null = null;
+
+function startTerminalListener(): void {
+  if (!isTauri() || terminalListener) return;
+  terminalListener = listen<TerminalEvent>("terminal-event", (event) => {
+    const payload = event.payload;
+    if (payload.kind === "data" && payload.data) {
+      try {
+        terminalBuffer.push(payload.sessionId, decodeTerminalData(payload.data));
+      } catch {
+        terminalBuffer.push(payload.sessionId, new Uint8Array());
+      }
+    }
+    if (payload.kind === "exit" || payload.kind === "error") {
+      terminalBuffer.clear(payload.sessionId);
+    }
+    for (const subscriber of terminalSubscribers) subscriber(payload);
+  });
+}
+
+export function consumeTerminalBuffer(sessionId: string): Uint8Array[] {
+  startTerminalListener();
+  return terminalBuffer.consume(sessionId);
+}
+
 export function useAppShell({ theme, title, onKeydown, boot }: AppShellEffects): void {
   const latest = useRef({ onKeydown, boot });
   latest.current = { onKeydown, boot };
 
   useEffect(() => {
+    startTerminalListener();
     function listener(event: KeyboardEvent) {
       latest.current.onKeydown(event);
     }
@@ -65,11 +97,13 @@ export function useTerminalEvents(onEvent: (event: TerminalEvent) => void): void
 
   useEffect(() => {
     if (!isTauri()) return;
-    const subscription = listen<TerminalEvent>("terminal-event", (event) => {
-      latest.current(event.payload);
-    });
+    startTerminalListener();
+    const subscriber: TerminalSubscriber = (event) => {
+      latest.current(event);
+    };
+    terminalSubscribers.add(subscriber);
     return () => {
-      void subscription.then((unlisten) => unlisten());
+      terminalSubscribers.delete(subscriber);
     };
   }, []);
 }

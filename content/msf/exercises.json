@@ -1,0 +1,76 @@
+{
+  "schema": "crucible.msf-lab/v1",
+  "exercises": [
+    {
+      "id": "http-version-scan",
+      "title": "HTTP version scan against the disposable target",
+      "difficulty": "T0",
+      "objective": "Use the module browser to find the HTTP version scanner and run it explicitly against the managed loopback target.",
+      "targetLabel": "Disposable loopback HTTP fixture",
+      "steps": [
+        {
+          "title": "Inspect the module",
+          "instruction": "Open the raw lab console and search for the HTTP version scanner before using it.",
+          "commands": [
+            "search http_version",
+            "use auxiliary/scanner/http/http_version"
+          ],
+          "expected": "The module loads and show options lists RHOSTS and RPORT."
+        },
+        {
+          "title": "Point at the lab target",
+          "instruction": "Set the managed loopback target and port shown above. The lab guard refuses public addresses and host interfaces.",
+          "commands": [
+            "set RHOSTS 127.0.0.1",
+            "set RPORT <lab port>",
+            "show options"
+          ],
+          "expected": "RHOSTS is 127.0.0.1 and RPORT matches the disposable target."
+        },
+        {
+          "title": "Run explicitly",
+          "instruction": "Run the scanner only after reviewing the options.",
+          "commands": [
+            "run"
+          ],
+          "expected": "The scanner reaches the CrucibleLab HTTP fixture on loopback."
+        }
+      ],
+      "resetNote": "Reset clears the disposable target request state; the session transcript and these steps are kept.",
+      "references": [
+        "https://docs.metasploit.com/docs/using-metasploit/basics/using-metasploit.html"
+      ]
+    },
+    {
+      "id": "payload-verify",
+      "title": "Generate and verify a payload file",
+      "difficulty": "T0",
+      "objective": "Plan, generate, and verify a payload file with msfvenom; the artifact stays private with a SHA-256 hash.",
+      "targetLabel": "Local payload artifact; no network target",
+      "steps": [
+        {
+          "title": "Plan the payload",
+          "instruction": "Choose a payload, format, LHOST, and LPORT in the msfvenom form and preview the argv before running it.",
+          "commands": [
+            "review the msfvenom preview",
+            "confirm the payload, format, LHOST and LPORT"
+          ],
+          "expected": "The preview shows the exact msfvenom argv and the private output path."
+        },
+        {
+          "title": "Generate and verify",
+          "instruction": "Run msfvenom and verify the generated file. Crucible hashes it and keeps permission 0600 inside the private payloads directory.",
+          "commands": [
+            "generate payload",
+            "verify payload"
+          ],
+          "expected": "The payload history shows status verified, a SHA-256 hash, and a nonzero size."
+        }
+      ],
+      "resetNote": "Reset clears the disposable lab target state only; payload history stays intact.",
+      "references": [
+        "https://docs.metasploit.com/docs/using-metasploit/basics/using-metasploit.html"
+      ]
+    }
+  ]
+}

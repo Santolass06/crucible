@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
-import { useTerminalEvents } from "./effects";
+import { consumeTerminalBuffer, useTerminalEvents } from "./effects";
 import { decodeTerminalData, terminalClose, terminalResize, terminalWrite } from "./terminal";
 
 export type TerminalHandle = {
@@ -19,6 +19,7 @@ export type TerminalSessionEffects = {
   onExit: (code: number) => void;
   onError: (message: string) => void;
   onReady: (handle: TerminalHandle | null) => void;
+  onData?: (chunk: Uint8Array) => void;
 };
 
 const TERMINAL_THEME: ITheme = {
@@ -60,9 +61,10 @@ export function useTerminalSession({
   onExit,
   onError,
   onReady,
+  onData,
 }: TerminalSessionEffects): void {
-  const latest = useRef({ onExit, onError, onReady });
-  latest.current = { onExit, onError, onReady };
+  const latest = useRef({ onExit, onError, onReady, onData });
+  latest.current = { onExit, onError, onReady, onData };
   const terminalRef = useRef<Terminal | null>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -79,6 +81,7 @@ export function useTerminalSession({
         latest.current.onError(`Terminal output could not be decoded: ${describeError(error)}`);
         return;
       }
+      latest.current.onData?.(bytes);
       const terminal = terminalRef.current;
       if (terminal) {
         terminal.write(bytes);
@@ -126,8 +129,15 @@ export function useTerminalSession({
       });
     }
 
+    const buffered = consumeTerminalBuffer(sessionId);
+    for (const chunk of buffered) {
+      latest.current.onData?.(chunk);
+      terminal.write(chunk);
+    }
     const pending = pendingRef.current.splice(0, pendingRef.current.length);
-    for (const chunk of pending) terminal.write(chunk);
+    if (buffered.length === 0) {
+      for (const chunk of pending) terminal.write(chunk);
+    }
 
     const inputSubscription = terminal.onData((data) => {
       void terminalWrite(sessionId, data).catch((error) => {

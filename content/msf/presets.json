@@ -1,0 +1,64 @@
+{
+  "schema": "crucible.msf-presets/v1",
+  "presets": [
+    {
+      "id": "service-recon",
+      "name": "Service recon",
+      "category": "Scanner",
+      "description": "Search scanner modules and inspect options before running a check.",
+      "commands": [
+        "search auxiliary/scanner",
+        "use auxiliary/scanner/http/http_version",
+        "show options"
+      ],
+      "references": [
+        "https://docs.metasploit.com/docs/using-metasploit/basics/using-metasploit.html"
+      ]
+    },
+    {
+      "id": "http-version",
+      "name": "HTTP version scan",
+      "category": "Scanner",
+      "description": "Point the HTTP version scanner at one authorized host and run it explicitly.",
+      "commands": [
+        "use auxiliary/scanner/http/http_version",
+        "set RHOSTS <target>",
+        "set RPORT <port>",
+        "show options",
+        "run"
+      ],
+      "references": [
+        "https://docs.metasploit.com/docs/using-metasploit/basics/using-metasploit.html"
+      ]
+    },
+    {
+      "id": "payload-handler",
+      "name": "Reverse payload handler",
+      "category": "Payload",
+      "description": "Stage a multi handler for a reverse payload; nothing runs until you paste it and choose exploit.",
+      "commands": [
+        "use exploit/multi/handler",
+        "set PAYLOAD linux/x64/meterpreter/reverse_tcp",
+        "set LHOST <your approved address>",
+        "set LPORT <port>",
+        "show options"
+      ],
+      "references": [
+        "https://docs.metasploit.com/docs/using-metasploit/basics/using-metasploit.html"
+      ]
+    },
+    {
+      "id": "session-review",
+      "name": "Review sessions",
+      "category": "Sessions",
+      "description": "List live sessions and interact with one through the raw console.",
+      "commands": [
+        "sessions -l",
+        "sessions -i <id>"
+      ],
+      "references": [
+        "https://docs.metasploit.com/docs/using-metasploit/basics/using-metasploit.html"
+      ]
+    }
+  ]
+}

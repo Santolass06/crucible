@@ -150,11 +150,17 @@ Proof:
   malformed template is rejected.
 - Report contains the evidence and no secrets when redaction is on.
 
-Status: Sprint 08 (M4A) is done in `plan/sprint-08.md`: curated Arsenal
+Status: M4 is done. Sprint 08 (M4A) is in `plan/sprint-08.md`: curated Arsenal
 templates and gated execution with `arsenal_runs` schema v6, Hydra dialog with
 validated plans and parser, Cameradar plan/parser/redacted export, and the
-project Markdown/JSON evidence report bundle. Sprint 09 covers the Metasploit
-normal and lab profiles, `msfvenom` and sessions.
+project Markdown/JSON evidence report bundle. Sprint 09 is in
+`plan/sprint-09.md` and `docs/proof/sprint-09-msf.md`: normal profile raw
+`msfconsole` PTY, embedded presets, live module browser, explicit user module
+install with warning, `msfvenom` allowlist/verification/history, sessions via
+fixed argv; lab profile guided exercises, disposable loopback target with
+loopback-only guard, transcript/code store, reset and replay; schema v7. Real
+Metasploit binaries are absent on the reference host/CI, so proof is
+fake-binary plus parser/argv tests. The full Podman lab runner remains M4B.
 
 ## M4B — Lab foundation and pilots (3–4 weeks)
 

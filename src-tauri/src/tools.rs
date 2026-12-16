@@ -152,6 +152,12 @@ pub static TOOL_SPECS: &[ToolSpec] = &[
         required: false,
     },
     ToolSpec {
+        id: "msfvenom",
+        binary: "msfvenom",
+        version_args: &["--version"],
+        required: false,
+    },
+    ToolSpec {
         id: "nuclei",
         binary: "nuclei",
         version_args: &["-version"],
@@ -356,9 +362,11 @@ mod tests {
     #[test]
     fn registry_specs_are_valid() {
         validate_specs(TOOL_SPECS).expect("valid registry");
-        assert_eq!(TOOL_SPECS.len(), 14);
+        assert_eq!(TOOL_SPECS.len(), 15);
         assert!(find_tool("nmap").is_some());
         assert!(find_tool("airodump-ng").is_some());
+        assert!(find_tool("msfconsole").is_some());
+        assert!(find_tool("msfvenom").is_some());
         assert!(find_tool("not-a-tool").is_none());
     }
 

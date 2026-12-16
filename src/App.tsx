@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { BrandLockup, BrandMark } from "./components/Brand";
-import { CommandPalette, type CommandAction } from "./components/CommandPalette";
+import type { CommandAction } from "./components/CommandPalette";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Icon } from "./components/Icon";
@@ -20,6 +20,7 @@ import { useHomeAudit } from "./features/audit/useHomeAudit";
 import { useArsenalTemplates } from "./features/arsenal/useArsenalTemplates";
 import { useCameradar } from "./features/cameradar/useCameradar";
 import { useHydra } from "./features/hydra/useHydra";
+import { useMetasploit, type MsfProfile } from "./features/msf/useMetasploit";
 import { useReports } from "./features/reports/useReports";
 import { useWifi } from "./features/wifi/useWifi";
 import { HomePage } from "./pages/HomePage";
@@ -117,6 +118,14 @@ const TerminalPage = lazy(() =>
   import("./pages/TerminalPage").then((module) => ({ default: module.TerminalPage })),
 );
 
+const MetasploitPage = lazy(() =>
+  import("./pages/MetasploitPage").then((module) => ({ default: module.MetasploitPage })),
+);
+
+const CommandPalette = lazy(() =>
+  import("./components/CommandPalette").then((module) => ({ default: module.CommandPalette })),
+);
+
 const SCRATCH_PROJECT: Project = {
   id: "scratch",
   name: "Scratch",
@@ -191,7 +200,9 @@ function App() {
     | "hydra"
     | "cameradar"
     | "reports"
+    | "msf"
   >("overview");
+  const [msfProfile, setMsfProfile] = useState<MsfProfile>("normal");
   const audit = useHomeAudit();
   const wifi = useWifi(() => {
     void refreshJobs();
@@ -206,6 +217,9 @@ function App() {
     void refreshJobs();
   });
   const reports = useReports();
+  const msf = useMetasploit(() => {
+    void refreshJobs();
+  });
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -585,7 +599,8 @@ function App() {
       | "wifi"
       | "hydra"
       | "cameradar"
-      | "reports",
+      | "reports"
+      | "msf",
   ) {
     setJobError("");
     setJobNotice("");
@@ -598,6 +613,21 @@ function App() {
     if (module === "hydra") void hydra.open();
     if (module === "cameradar") cameradar.open();
     if (module === "reports") reports.clear();
+    if (module === "msf") {
+      setMsfProfile("normal");
+      void msf.open(activeProjectId);
+    }
+    resetScroll();
+  }
+
+  function openMsfLab() {
+    setJobError("");
+    setJobNotice("");
+    setMsfProfile("lab");
+    setToolboxView("msf");
+    setDestination("toolbox");
+    setPaletteOpen(false);
+    void msf.open(activeProjectId);
     resetScroll();
   }
 
@@ -763,6 +793,7 @@ function App() {
     if (event.event === "exit") {
       hydra.handleJobExit(event.jobId, event.exit);
       cameradar.handleJobExit(event.jobId, event.exit);
+      msf.handleJobExit(event.jobId, event.exit);
     }
     if (event.jobId === activeJobId) {
       if (event.event === "started") setJobStatus("running");
@@ -940,6 +971,14 @@ function App() {
       detail: "Project evidence bundle with redaction",
       icon: "hard-drive",
       run: () => handleOpenModule("reports"),
+    },
+    {
+      id: "run-msf",
+      group: "Run",
+      label: "Open Metasploit",
+      detail: "Raw msfconsole, presets, module browser, msfvenom, sessions and lab profile",
+      icon: "terminal",
+      run: () => handleOpenModule("msf"),
     },
     {
       id: "run-cve",
@@ -1140,7 +1179,7 @@ function App() {
               onNavigate={navigate}
             />
           ) : null}
-          {destination === "lab" ? <LabPage safetyMode={mode} /> : null}
+          {destination === "lab" ? <LabPage safetyMode={mode} onOpenMsfLab={openMsfLab} /> : null}
           {destination === "toolbox" ? (
             toolboxView === "wifi" ? (
               <WifiPage
@@ -1214,6 +1253,25 @@ function App() {
                 projectName={activeProject.name}
                 onBack={closeModule}
               />
+            ) : toolboxView === "msf" ? (
+              <ErrorBoundary>
+                <Suspense
+                  fallback={
+                    <div className="page">
+                      <p className="muted-note">Loading Metasploit…</p>
+                    </div>
+                  }
+                >
+                  <MetasploitPage
+                    controller={msf}
+                    projectId={activeProjectId}
+                    projectName={activeProject.name}
+                    profile={msfProfile}
+                    onProfileChange={setMsfProfile}
+                    onBack={closeModule}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             ) : toolboxView === "audit" ? (
               <HomeAuditPage
                 controller={audit}
@@ -1314,15 +1372,17 @@ function App() {
       </div>
 
       {paletteOpen ? (
-        <CommandPalette
-          actions={paletteActions}
-          searchHits={searchActions}
-          searching={searching}
-          onClose={closePalette}
-          onGlobalSearch={(query) => {
-            void handleGlobalSearch(query);
-          }}
-        />
+        <Suspense fallback={null}>
+          <CommandPalette
+            actions={paletteActions}
+            searchHits={searchActions}
+            searching={searching}
+            onClose={closePalette}
+            onGlobalSearch={(query) => {
+              void handleGlobalSearch(query);
+            }}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

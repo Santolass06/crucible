@@ -26,6 +26,7 @@ const READ_BUFFER_BYTES: usize = 8192;
 const DEFAULT_SHELL: &str = "/bin/bash";
 const TERM_VALUE: &str = "xterm-256color";
 const READER_PATIENCE: Duration = Duration::from_secs(2);
+const MAX_TRANSCRIPT_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -93,6 +94,7 @@ struct Session {
     master: Box<dyn MasterPty>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     pid: Arc<Mutex<Option<i32>>>,
+    transcript: Arc<Mutex<String>>,
     reader: JoinHandle<()>,
     reader_done: mpsc::Receiver<()>,
     waiter: JoinHandle<()>,
@@ -136,8 +138,58 @@ impl TerminalManager {
         rows: u16,
         sink: Arc<dyn TerminalEventSink>,
     ) -> Result<String, AppError> {
-        validate_size(cols, rows)?;
         let shell = shell_path(Some(shell.as_os_str()));
+        let mut command = CommandBuilder::new(&shell);
+        command.arg("-l");
+        command.env("TERM", TERM_VALUE);
+        if let Some(home) = home_dir() {
+            command.cwd(home);
+        }
+        self.open_builder(command, cols, rows, sink)
+    }
+
+    #[doc(hidden)]
+    pub fn open_program(
+        &self,
+        program: &Path,
+        args: &[String],
+        cols: u16,
+        rows: u16,
+        sink: Arc<dyn TerminalEventSink>,
+    ) -> Result<String, AppError> {
+        if !program.is_absolute() {
+            return Err(AppError::invalid("terminal program path must be absolute"));
+        }
+        for argument in args {
+            if argument.chars().any(char::is_control) {
+                return Err(AppError::invalid(
+                    "terminal program arguments must be printable",
+                ));
+            }
+        }
+        let mut command = CommandBuilder::new(program);
+        for argument in args {
+            command.arg(argument);
+        }
+        command.env_clear();
+        command.env("PATH", crate::command::TRUSTED_PATH);
+        command.env("LC_ALL", "C.UTF-8");
+        command.env("TERM", TERM_VALUE);
+        if let Some(home) = home_dir() {
+            command.env("HOME", &home);
+            command.cwd(home);
+        }
+        self.open_builder(command, cols, rows, sink)
+    }
+
+    fn open_builder(
+        &self,
+        command: CommandBuilder,
+        cols: u16,
+        rows: u16,
+        sink: Arc<dyn TerminalEventSink>,
+    ) -> Result<String, AppError> {
+        validate_size(cols, rows)?;
         let mut sessions = self.sessions();
         if sessions.len() >= MAX_SESSIONS {
             return Err(AppError::invalid(format!(
@@ -158,15 +210,15 @@ impl TerminalManager {
             .take_writer()
             .map_err(|error| AppError::new(format!("failed to write to the terminal: {error}")))?;
 
-        let mut command = CommandBuilder::new(&shell);
-        command.arg("-l");
-        command.env("TERM", TERM_VALUE);
-        if let Some(home) = home_dir() {
-            command.cwd(home);
-        }
-
+        let display = command.get_argv().first().cloned();
         let child = pair.slave.spawn_command(command).map_err(|error| {
-            AppError::new(format!("failed to start {}: {error}", shell.display()))
+            AppError::new(format!(
+                "failed to start {}: {error}",
+                display
+                    .as_deref()
+                    .map(|value| value.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "program".to_string())
+            ))
         })?;
         drop(pair.slave);
 
@@ -174,15 +226,24 @@ impl TerminalManager {
         let child = ChildGuard::new(child);
         let id = format!("terminal-{}", self.next_id.fetch_add(1, Ordering::Relaxed));
         let pid_state = Arc::new(Mutex::new(pid.and_then(|value| i32::try_from(value).ok())));
+        let transcript = Arc::new(Mutex::new(String::new()));
         let sessions_weak = Arc::downgrade(&self.sessions);
 
         let (reader_done_tx, reader_done_rx) = mpsc::channel();
         let reader_id = id.clone();
         let reader_sink = Arc::clone(&sink);
+        let reader_transcript = Arc::clone(&transcript);
         let reader = match thread::Builder::new()
             .name(format!("crucible-terminal-reader-{id}"))
-            .spawn(move || reader_loop(reader, reader_id, reader_sink, reader_done_tx))
-        {
+            .spawn(move || {
+                reader_loop(
+                    reader,
+                    reader_id,
+                    reader_sink,
+                    reader_transcript,
+                    reader_done_tx,
+                )
+            }) {
             Ok(handle) => handle,
             Err(error) => {
                 return Err(AppError::new(format!(
@@ -212,12 +273,25 @@ impl TerminalManager {
                 master: pair.master,
                 writer: Arc::new(Mutex::new(writer)),
                 pid: pid_state,
+                transcript,
                 reader,
                 reader_done: reader_done_rx,
                 waiter,
             },
         );
         Ok(id)
+    }
+
+    pub fn transcript(&self, session_id: &str) -> Result<String, AppError> {
+        let sessions = self.sessions();
+        let session = sessions
+            .get(session_id)
+            .ok_or_else(|| unknown_session(session_id))?;
+        let transcript = session
+            .transcript
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Ok(transcript.clone())
     }
 
     pub fn write(&self, session_id: &str, data: &str) -> Result<(), AppError> {
@@ -319,6 +393,7 @@ fn terminate_session(session: Session) {
         master,
         writer,
         pid,
+        transcript: _transcript,
         reader,
         reader_done,
         waiter,
@@ -344,19 +419,32 @@ fn reader_loop(
     mut reader: Box<dyn Read + Send>,
     session_id: String,
     sink: Arc<dyn TerminalEventSink>,
+    transcript: Arc<Mutex<String>>,
     done: mpsc::Sender<()>,
 ) {
     let mut buffer = [0u8; READ_BUFFER_BYTES];
     loop {
         match reader.read(&mut buffer) {
             Ok(0) => break,
-            Ok(read) => sink.emit(TerminalEvent {
-                session_id: session_id.clone(),
-                kind: TerminalEventKind::Data,
-                data: Some(STANDARD.encode(&buffer[..read])),
-                code: None,
-                message: None,
-            }),
+            Ok(read) => {
+                if let Ok(mut text) = transcript.lock() {
+                    text.push_str(&String::from_utf8_lossy(&buffer[..read]));
+                    if text.len() > MAX_TRANSCRIPT_BYTES {
+                        let mut cut = text.len() - MAX_TRANSCRIPT_BYTES;
+                        while cut < text.len() && !text.is_char_boundary(cut) {
+                            cut += 1;
+                        }
+                        text.drain(..cut);
+                    }
+                }
+                sink.emit(TerminalEvent {
+                    session_id: session_id.clone(),
+                    kind: TerminalEventKind::Data,
+                    data: Some(STANDARD.encode(&buffer[..read])),
+                    code: None,
+                    message: None,
+                });
+            }
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             Err(error) => {
                 sink.emit(TerminalEvent {

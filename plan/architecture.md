@@ -56,8 +56,9 @@ Modules:
 
 - `runner` — spawn an argv array, stream stdout/stderr as events, cancel by
   process group, enforce timeouts, never invoke a shell.
-- `terminal` — local PTY sessions, base64 output events, resize, close/reap;
-  user shell only, no root.
+- `terminal` — local PTY sessions, base64 output events, bounded per-session
+  transcript, resize, close/reap; user shell or a trusted fixed-argv program
+  such as `msfconsole` via `open_program` with scrubbed environment, no root.
 - `jobs` — JSONL job logs and a persistent sink; `storage` owns SQLite projects,
   jobs, FTS5 search and private paths.
 - `privilege` — locate/verify `crucible-helper`, build JSON requests, stream
@@ -247,21 +248,42 @@ runners, not kernel modules.
 
 ## Metasploit
 
-Two profiles:
+Implemented in `src-tauri/src/msf.rs`, `src-tauri/src/msf_lab.rs` and the lazy
+`MetasploitPage`; Safety Mode does not gate any Metasploit path.
 
-- **Normal** — the installed `msfconsole` in a PTY, plus a curated preset file
-  for the common workflows, a live module browser (`show exploits`,
-  `show auxiliary`), `msfvenom`, payload history, sessions, and explicit
-  installation of user modules into the MSF module path. The app does not filter
-  modules; once installed, a user module runs under the same Metasploit
-  privileges and is not controlled by Crucible.
-- **Lab** — guided exercises against a disposable local target: full console,
-  walkthrough, reset, and the lab network guard.
+- **Normal** — the installed `msfconsole` in a PTY (`msf_console_open`, fixed
+  empty argv, scrubbed environment, bounded transcript), embedded curated
+  presets (`content/msf/presets.json`, inert command snippets), a live module
+  browser (`msf_modules` runs `msfconsole -q -x "show exploits; exit"` or
+  `"show auxiliary; exit"` through bounded `capture_argv` and documented table
+  parsing), `msfvenom` (`msfvenom_options`/`msfvenom_plan`/`msfvenom_run`/
+  `msfvenom_verify`/`msfvenom_payloads` with payload/format/LHOST/LPORT
+  allowlists, exact argv validation in `run_job`, private `payloads/` output,
+  0600 verification and SHA-256 history), sessions (`msf_sessions` runs
+  `-q -x "sessions -l; exit"`; interaction stays in the raw console), and
+  explicit user module install (`msf_module_install` accepts an absolute folder,
+  `.rb` file or `.zip`, validates paths/symlinks/sizes, copies `.rb` files into
+  private 0600 `msf/modules`, warns that Crucible does not filter/control and
+  never auto-runs them; `msf_module_list`/`msf_module_remove`). The app does not
+  filter modules; installed modules run under the same Metasploit privileges.
+- **Lab** — embedded guided exercises (`content/msf/exercises.json`,
+  `msf_lab_exercises`), a disposable app-owned loopback HTTP fixture
+  (`127.0.0.1:0`, `Server: CrucibleLab/1.0`, private 0600 request state), a
+  loopback-only target guard (`validate_lab_host`/`validate_lab_target`) that
+  refuses public IPs, other private ranges, IPv6, hostnames, host interface
+  names and mismatched ports before storing a session, a transcript/code
+  snapshot store (`msf_lab_sessions`), raw lab console, reset (clears target
+  state only; keeps transcript/code) and replay (new session/run id; old record
+  marked `replayed`).
+- Storage schema v7 adds `msf_modules`, `msf_payloads` and `msf_lab_sessions`
+  with validation, row caps and a v6→v7 migration preserving existing rows.
+- The lab target is a harness for M4; the rootless Podman lab runner and
+  vulnerable Tier 1 containers remain M4B.
 
 The boundary is the code we write, not the user's tool. Crucible does not
 implement its own remote-command channel; it exposes the installed Metasploit
-framework. The lab guard applies only to lab targets; normal MSF targets are the
-user's responsibility under `TERMS.md`.
+framework. The lab guard applies only to app-mediated lab targets; normal MSF
+targets are the user's responsibility under `TERMS.md`.
 
 ## BLE and WhisperPair
 
@@ -469,6 +491,7 @@ never run tools or upload data.
 ~/.config/crucible/settings.json
 ~/.local/share/crucible/
   captured/  hs/  reports/  wordlists/  ble/  tools/  venv/
+  payloads/  msf/modules/  msf/lab/
   arsenal.json  captures.sqlite  toolchain.json
   projects/  reports/  search.sqlite
 ~/.cache/crucible/

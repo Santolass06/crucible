@@ -24,7 +24,8 @@ type ToolboxPageProps = {
       | "wifi"
       | "hydra"
       | "cameradar"
-      | "reports",
+      | "reports"
+      | "msf",
   ) => void;
 };
 
@@ -39,7 +40,8 @@ type WorkbenchModule =
   | "wifi"
   | "hydra"
   | "cameradar"
-  | "reports";
+  | "reports"
+  | "msf";
 
 type ModuleCard = {
   name: string;
@@ -137,9 +139,9 @@ const MODULES: ModuleCard[] = [
   {
     name: "Metasploit",
     milestone: "M4",
-    description: "Raw msfconsole, curated presets, module browser, sessions, and user modules. Scheduled for Sprint 09.",
+    description: "Raw msfconsole PTY, curated presets, live module browser, msfvenom payloads, sessions, user modules and the guided lab profile.",
     icon: "terminal",
-    open: null,
+    open: "msf",
   },
 ];
 
@@ -244,7 +246,7 @@ export function ToolboxPage({
 
       <Section
         title="Workbench modules"
-        description="Terminal, Nmap and WiFi run locally. BLE and Metasploit remain roadmap surfaces."
+        description="Terminal, Nmap, WiFi and Metasploit run locally. BLE remains a roadmap surface."
         actions={<Badge tone="accent">{availableModules} available</Badge>}
       >
         <div className="module-grid">

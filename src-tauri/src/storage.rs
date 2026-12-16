@@ -17,7 +17,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -223,10 +223,52 @@ CREATE TABLE IF NOT EXISTS arsenal_runs (
     job_id TEXT NOT NULL,
     started_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS msf_modules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    installed_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS msf_payloads (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    format TEXT NOT NULL,
+    lhost TEXT,
+    lport INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT,
+    size_bytes INTEGER,
+    status TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    verified_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS msf_lab_sessions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    exercise_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    target_host TEXT NOT NULL,
+    target_port INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    transcript TEXT NOT NULL,
+    code_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    reset_at INTEGER
+);
 CREATE INDEX IF NOT EXISTS wifi_handshakes_project_idx ON wifi_handshakes(project_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS wordlists_created_idx ON wordlists(created_at DESC);
 CREATE INDEX IF NOT EXISTS crack_runs_handshake_idx ON crack_runs(handshake_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS arsenal_runs_project_idx ON arsenal_runs(project_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS msf_modules_installed_idx ON msf_modules(installed_at DESC);
+CREATE INDEX IF NOT EXISTS msf_payloads_project_idx ON msf_payloads(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS msf_lab_sessions_project_idx ON msf_lab_sessions(project_id, created_at DESC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -265,6 +307,13 @@ const MAX_WORDLIST_LIST: usize = 200;
 const MAX_CRACK_RUNS: usize = 200;
 const MAX_ARSENAL_RUNS: usize = 500;
 const MAX_ARSENAL_RUN_LIST: usize = 200;
+const MAX_MSF_MODULES: usize = 500;
+const MAX_MSF_MODULE_LIST: usize = 200;
+const MAX_MSF_PAYLOADS: usize = 200;
+const MAX_MSF_PAYLOAD_LIST: usize = 200;
+const MAX_MSF_LAB_SESSIONS: usize = 500;
+const MAX_MSF_LAB_SESSION_LIST: usize = 200;
+const MAX_MSF_LAB_TRANSCRIPT_BYTES: usize = 256 * 1024;
 const MAX_HANDSHAKE_NAME_CHARS: usize = 120;
 const MAX_HANDSHAKE_TEXT_CHARS: usize = 4000;
 const MAX_INDEX_TITLE_CHARS: usize = 500;
@@ -799,6 +848,54 @@ pub struct ArsenalRunRecord {
     pub started_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MsfModuleRecord {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub relative_path: String,
+    pub path: String,
+    pub sha256: String,
+    pub source_path: String,
+    pub installed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MsfPayloadRecord {
+    pub id: String,
+    pub project_id: String,
+    pub job_id: String,
+    pub payload: String,
+    pub format: String,
+    pub lhost: Option<String>,
+    pub lport: u16,
+    pub path: String,
+    pub sha256: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub status: String,
+    pub created_at: i64,
+    pub verified_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MsfLabSessionRecord {
+    pub id: String,
+    pub project_id: String,
+    pub exercise_id: String,
+    pub run_id: String,
+    pub target_host: String,
+    pub target_port: u16,
+    pub status: String,
+    pub transcript: String,
+    pub code_json: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub reset_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolIndexRecord {
     pub id: String,
@@ -907,6 +1004,22 @@ impl Store {
 
     pub fn captures_dir(&self) -> PathBuf {
         self.data_dir.join("captures")
+    }
+
+    pub fn msf_dir(&self) -> PathBuf {
+        self.data_dir.join("msf")
+    }
+
+    pub fn msf_modules_dir(&self) -> PathBuf {
+        self.msf_dir().join("modules")
+    }
+
+    pub fn msf_lab_dir(&self) -> PathBuf {
+        self.msf_dir().join("lab")
+    }
+
+    pub fn payloads_dir(&self) -> PathBuf {
+        self.data_dir.join("payloads")
     }
 
     pub fn job_output_path(&self, job_id: &str) -> PathBuf {
@@ -1989,6 +2102,295 @@ impl Store {
         })
     }
 
+    pub fn insert_msf_module(&self, record: &MsfModuleRecord) -> Result<(), AppError> {
+        validate_msf_module(record)?;
+        self.with_connection(|connection| {
+            let count: i64 =
+                connection.query_row("SELECT COUNT(*) FROM msf_modules", [], |row| row.get(0))?;
+            if count as usize >= MAX_MSF_MODULES {
+                return Err(AppError::invalid(format!(
+                    "at most {MAX_MSF_MODULES} Metasploit modules can be installed"
+                )));
+            }
+            connection.execute(
+                "INSERT INTO msf_modules (id, name, kind, relative_path, path, sha256, \
+                 source_path, installed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    record.id,
+                    record.name,
+                    record.kind,
+                    record.relative_path,
+                    record.path,
+                    record.sha256,
+                    record.source_path,
+                    record.installed_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn list_msf_modules(&self, limit: usize) -> Result<Vec<MsfModuleRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_MSF_MODULE_LIST);
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, name, kind, relative_path, path, sha256, source_path, installed_at \
+                 FROM msf_modules ORDER BY installed_at DESC, rowid DESC LIMIT ?1",
+            )?;
+            let rows = statement.query_map([limit as i64], msf_module_from_row)?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn get_msf_module(&self, id: &str) -> Result<Option<MsfModuleRecord>, AppError> {
+        validate_audit_id("msf module id", id)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT id, name, kind, relative_path, path, sha256, source_path, installed_at \
+                     FROM msf_modules WHERE id = ?1",
+                    [id],
+                    msf_module_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn delete_msf_module(&self, id: &str) -> Result<Option<MsfModuleRecord>, AppError> {
+        validate_audit_id("msf module id", id)?;
+        self.with_connection(|connection| {
+            let existing = connection
+                .query_row(
+                    "SELECT id, name, kind, relative_path, path, sha256, source_path, installed_at \
+                     FROM msf_modules WHERE id = ?1",
+                    [id],
+                    msf_module_from_row,
+                )
+                .optional()?;
+            if existing.is_some() {
+                connection.execute("DELETE FROM msf_modules WHERE id = ?1", [id])?;
+            }
+            Ok(existing)
+        })
+    }
+
+    pub fn insert_msf_payload(&self, record: &MsfPayloadRecord) -> Result<(), AppError> {
+        validate_msf_payload(record)?;
+        let size_bytes = record
+            .size_bytes
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| AppError::invalid("msf payload size is invalid"))?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            connection.execute(
+                "INSERT INTO msf_payloads (id, project_id, job_id, payload, format, lhost, \
+                 lport, path, sha256, size_bytes, status, created_at, verified_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.job_id,
+                    record.payload,
+                    record.format,
+                    record.lhost,
+                    record.lport,
+                    record.path,
+                    record.sha256,
+                    size_bytes,
+                    record.status,
+                    record.created_at,
+                    record.verified_at
+                ],
+            )?;
+            connection.execute(
+                "DELETE FROM msf_payloads WHERE project_id = ?1 AND id NOT IN \
+                 (SELECT id FROM msf_payloads WHERE project_id = ?1 \
+                  ORDER BY created_at DESC, id DESC LIMIT ?2)",
+                params![record.project_id, MAX_MSF_PAYLOADS as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_msf_payload(&self, record: &MsfPayloadRecord) -> Result<(), AppError> {
+        validate_msf_payload(record)?;
+        let size_bytes = record
+            .size_bytes
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| AppError::invalid("msf payload size is invalid"))?;
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE msf_payloads SET sha256 = ?2, size_bytes = ?3, status = ?4, \
+                 verified_at = ?5 WHERE id = ?1",
+                params![
+                    record.id,
+                    record.sha256,
+                    size_bytes,
+                    record.status,
+                    record.verified_at
+                ],
+            )?;
+            if changed == 0 {
+                return Err(AppError::invalid(format!(
+                    "unknown payload record: {}",
+                    record.id
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn get_msf_payload(&self, id: &str) -> Result<Option<MsfPayloadRecord>, AppError> {
+        validate_audit_id("msf payload id", id)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT id, project_id, job_id, payload, format, lhost, lport, path, \
+                     sha256, size_bytes, status, created_at, verified_at \
+                     FROM msf_payloads WHERE id = ?1",
+                    [id],
+                    msf_payload_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn list_msf_payloads(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<MsfPayloadRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_MSF_PAYLOAD_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, job_id, payload, format, lhost, lport, path, \
+                 sha256, size_bytes, status, created_at, verified_at \
+                 FROM msf_payloads WHERE (?1 IS NULL OR project_id = ?1) \
+                 ORDER BY created_at DESC, rowid DESC LIMIT ?2",
+            )?;
+            let rows =
+                statement.query_map(params![project_id, limit as i64], msf_payload_from_row)?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn insert_msf_lab_session(&self, record: &MsfLabSessionRecord) -> Result<(), AppError> {
+        validate_msf_lab_session(record)?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            connection.execute(
+                "INSERT INTO msf_lab_sessions (id, project_id, exercise_id, run_id, \
+                 target_host, target_port, status, transcript, code_json, created_at, \
+                 updated_at, reset_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.exercise_id,
+                    record.run_id,
+                    record.target_host,
+                    record.target_port,
+                    record.status,
+                    record.transcript,
+                    record.code_json,
+                    record.created_at,
+                    record.updated_at,
+                    record.reset_at
+                ],
+            )?;
+            connection.execute(
+                "DELETE FROM msf_lab_sessions WHERE project_id = ?1 AND id NOT IN \
+                 (SELECT id FROM msf_lab_sessions WHERE project_id = ?1 \
+                  ORDER BY created_at DESC, id DESC LIMIT ?2)",
+                params![record.project_id, MAX_MSF_LAB_SESSIONS as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_msf_lab_session(&self, record: &MsfLabSessionRecord) -> Result<(), AppError> {
+        validate_msf_lab_session(record)?;
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE msf_lab_sessions SET exercise_id = ?2, run_id = ?3, target_host = ?4, \
+                 target_port = ?5, status = ?6, transcript = ?7, code_json = ?8, \
+                 updated_at = ?9, reset_at = ?10 WHERE id = ?1",
+                params![
+                    record.id,
+                    record.exercise_id,
+                    record.run_id,
+                    record.target_host,
+                    record.target_port,
+                    record.status,
+                    record.transcript,
+                    record.code_json,
+                    record.updated_at,
+                    record.reset_at
+                ],
+            )?;
+            if changed == 0 {
+                return Err(AppError::invalid(format!(
+                    "unknown lab session: {}",
+                    record.id
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn get_msf_lab_session(&self, id: &str) -> Result<Option<MsfLabSessionRecord>, AppError> {
+        validate_audit_id("msf lab session id", id)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT id, project_id, exercise_id, run_id, target_host, target_port, \
+                     status, transcript, code_json, created_at, updated_at, reset_at \
+                     FROM msf_lab_sessions WHERE id = ?1",
+                    [id],
+                    msf_lab_session_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn list_msf_lab_sessions(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<MsfLabSessionRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_MSF_LAB_SESSION_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, exercise_id, run_id, target_host, target_port, \
+                 status, transcript, code_json, created_at, updated_at, reset_at \
+                 FROM msf_lab_sessions WHERE (?1 IS NULL OR project_id = ?1) \
+                 ORDER BY created_at DESC, rowid DESC LIMIT ?2",
+            )?;
+            let rows =
+                statement.query_map(params![project_id, limit as i64], msf_lab_session_from_row)?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
     pub fn index_document(
         &self,
         kind: SearchKind,
@@ -2528,6 +2930,102 @@ fn validate_arsenal_run(record: &ArsenalRunRecord) -> Result<(), AppError> {
     }
     if record.started_at <= 0 {
         return Err(AppError::invalid("arsenal run timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_msf_module(record: &MsfModuleRecord) -> Result<(), AppError> {
+    validate_audit_id("msf module id", &record.id)?;
+    validate_audit_text("msf module name", &record.name, 1, 256)?;
+    validate_audit_text("msf module kind", &record.kind, 1, 32)?;
+    validate_audit_text("msf module relative path", &record.relative_path, 1, 512)?;
+    validate_audit_text("msf module path", &record.path, 1, 2048)?;
+    validate_sha256_text("msf module hash", &record.sha256)?;
+    validate_audit_text("msf module source", &record.source_path, 1, 2048)?;
+    if record.installed_at <= 0 {
+        return Err(AppError::invalid("msf module timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_msf_payload(record: &MsfPayloadRecord) -> Result<(), AppError> {
+    validate_audit_id("msf payload id", &record.id)?;
+    validate_audit_id("msf payload job id", &record.job_id)?;
+    validate_audit_text("msf payload project", &record.project_id, 1, 128)?;
+    validate_audit_text("msf payload name", &record.payload, 1, 160)?;
+    validate_audit_text("msf payload format", &record.format, 1, 32)?;
+    if let Some(lhost) = &record.lhost {
+        validate_audit_text("msf payload lhost", lhost, 1, 253)?;
+    }
+    if record.lport == 0 {
+        return Err(AppError::invalid("msf payload lport is invalid"));
+    }
+    validate_audit_text("msf payload path", &record.path, 1, 2048)?;
+    if !["running", "verified", "failed"].contains(&record.status.as_str()) {
+        return Err(AppError::invalid("msf payload status is invalid"));
+    }
+    match (&record.sha256, record.size_bytes, record.status.as_str()) {
+        (Some(hash), Some(size), "verified") => {
+            validate_sha256_text("msf payload hash", hash)?;
+            if size == 0 {
+                return Err(AppError::invalid("msf payload size is invalid"));
+            }
+            if record.verified_at.is_none_or(|at| at <= 0) {
+                return Err(AppError::invalid(
+                    "msf payload verification timestamp is invalid",
+                ));
+            }
+        }
+        (None, None, "running" | "failed") => {}
+        _ => {
+            return Err(AppError::invalid(
+                "msf payload hash and status are inconsistent",
+            ));
+        }
+    }
+    if record.created_at <= 0 {
+        return Err(AppError::invalid("msf payload timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_msf_lab_session(record: &MsfLabSessionRecord) -> Result<(), AppError> {
+    validate_audit_id("msf lab session id", &record.id)?;
+    validate_audit_id("msf lab run id", &record.run_id)?;
+    validate_audit_text("msf lab project", &record.project_id, 1, 128)?;
+    validate_audit_text("msf lab exercise", &record.exercise_id, 1, 64)?;
+    validate_audit_text("msf lab target host", &record.target_host, 1, 253)?;
+    if record.target_port == 0 {
+        return Err(AppError::invalid("msf lab target port is invalid"));
+    }
+    if !["active", "reset", "replayed"].contains(&record.status.as_str()) {
+        return Err(AppError::invalid("msf lab session status is invalid"));
+    }
+    if record.transcript.len() > MAX_MSF_LAB_TRANSCRIPT_BYTES || record.transcript.contains('\0') {
+        return Err(AppError::invalid("msf lab transcript is invalid"));
+    }
+    if record.code_json.len() > 128 * 1024 {
+        return Err(AppError::invalid("msf lab code snapshot is too large"));
+    }
+    let code: serde_json::Value = serde_json::from_str(&record.code_json)
+        .map_err(|_| AppError::invalid("msf lab code snapshot must be JSON"))?;
+    if !code.is_array() {
+        return Err(AppError::invalid(
+            "msf lab code snapshot must be a JSON array",
+        ));
+    }
+    if record.created_at <= 0 || record.updated_at < record.created_at {
+        return Err(AppError::invalid("msf lab session timestamps are invalid"));
+    }
+    if record.reset_at.is_some_and(|at| at <= 0) {
+        return Err(AppError::invalid("msf lab reset timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_sha256_text(label: &str, value: &str) -> Result<(), AppError> {
+    if value.len() != 64 || !value.chars().all(|character| character.is_ascii_hexdigit()) {
+        return Err(AppError::invalid(format!("{label} is invalid")));
     }
     Ok(())
 }
@@ -3097,6 +3595,66 @@ fn write_document(
         ],
     )?;
     Ok(())
+}
+
+fn msf_module_from_row(row: &Row<'_>) -> rusqlite::Result<MsfModuleRecord> {
+    Ok(MsfModuleRecord {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        kind: row.get(2)?,
+        relative_path: row.get(3)?,
+        path: row.get(4)?,
+        sha256: row.get(5)?,
+        source_path: row.get(6)?,
+        installed_at: row.get(7)?,
+    })
+}
+
+fn msf_payload_from_row(row: &Row<'_>) -> rusqlite::Result<MsfPayloadRecord> {
+    let size_bytes: Option<i64> = row.get(9)?;
+    let size_bytes = match size_bytes {
+        Some(value) if value >= 0 => Some(value as u64),
+        Some(_) => {
+            return Err(rusqlite::Error::InvalidColumnType(
+                9,
+                "size_bytes".to_string(),
+                Type::Integer,
+            ));
+        }
+        None => None,
+    };
+    Ok(MsfPayloadRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        job_id: row.get(2)?,
+        payload: row.get(3)?,
+        format: row.get(4)?,
+        lhost: row.get(5)?,
+        lport: row.get(6)?,
+        path: row.get(7)?,
+        sha256: row.get(8)?,
+        size_bytes,
+        status: row.get(10)?,
+        created_at: row.get(11)?,
+        verified_at: row.get(12)?,
+    })
+}
+
+fn msf_lab_session_from_row(row: &Row<'_>) -> rusqlite::Result<MsfLabSessionRecord> {
+    Ok(MsfLabSessionRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        exercise_id: row.get(2)?,
+        run_id: row.get(3)?,
+        target_host: row.get(4)?,
+        target_port: row.get(5)?,
+        status: row.get(6)?,
+        transcript: row.get(7)?,
+        code_json: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
+        reset_at: row.get(11)?,
+    })
 }
 
 fn project_from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
@@ -3821,6 +4379,136 @@ mod tests {
                 Ok(())
             })
             .expect("version");
+    }
+
+    #[test]
+    fn schema_v6_database_migrates_to_v7_without_losing_rows() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        let store = Store::open(&path).expect("create schema");
+        drop(store);
+        {
+            let connection = Connection::open(&path).expect("open v6");
+            connection
+                .execute_batch(
+                    "DROP TABLE msf_modules;
+                     DROP TABLE msf_payloads;
+                     DROP TABLE msf_lab_sessions;
+                     INSERT INTO arsenal_runs (id, project_id, template_id, name, mode, tool,
+                        args_json, job_id, started_at)
+                     VALUES ('arsenal-v6', 'scratch', 'tcp-port-check', 'TCP port check', 'safe',
+                        'nmap', '[\"-sT\",\"127.0.0.1\"]', 'job-v6', 100);
+                     INSERT INTO wifi_handshakes (id, project_id, name, bssid, ssid, channel, kind,
+                        hash_type, source, path, sha256, size_bytes, status, verify_detail, cracked,
+                        passphrase, crack_status, crack_tool, crack_message, created_at, updated_at, cracked_at)
+                     VALUES ('hs-v6', 'scratch', 'Lab handshake', '02:00:00:00:00:01', 'Lab', 6, 'pcap',
+                        'wpa-handshake', 'import', '/tmp/hs-v6.cap', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                        512, 'verified', '1 handshake', 0, NULL, 'idle', NULL, NULL, 100, 100, NULL);
+                     PRAGMA user_version = 6;",
+                )
+                .expect("seed v6 rows");
+        }
+        let store = Store::open(&path).expect("migrate v6 to v7");
+        assert_eq!(
+            store
+                .list_arsenal_runs(Some("scratch"), 20)
+                .expect("runs")
+                .len(),
+            1
+        );
+        assert_eq!(
+            store.list_handshakes(Some("scratch")).expect("handshakes")[0].id,
+            "hs-v6"
+        );
+        let module = MsfModuleRecord {
+            id: "msf-mod-v7".to_string(),
+            name: "custom.rb".to_string(),
+            kind: "exploits".to_string(),
+            relative_path: "exploits/custom/custom.rb".to_string(),
+            path: "/tmp/private/msf/modules/exploits/custom/custom.rb".to_string(),
+            sha256: "c".repeat(64),
+            source_path: "/tmp/source/custom.rb".to_string(),
+            installed_at: 200,
+        };
+        store.insert_msf_module(&module).expect("insert module");
+        assert_eq!(store.list_msf_modules(20).expect("modules"), vec![module]);
+        let payload = MsfPayloadRecord {
+            id: "msf-payload-v7".to_string(),
+            project_id: "scratch".to_string(),
+            job_id: "job-payload-v7".to_string(),
+            payload: "linux/x64/meterpreter/reverse_tcp".to_string(),
+            format: "elf".to_string(),
+            lhost: Some("127.0.0.1".to_string()),
+            lport: 4444,
+            path: "/tmp/private/payloads/payload.elf".to_string(),
+            sha256: None,
+            size_bytes: None,
+            status: "running".to_string(),
+            created_at: 200,
+            verified_at: None,
+        };
+        store.insert_msf_payload(&payload).expect("insert payload");
+        assert_eq!(
+            store
+                .list_msf_payloads(Some("scratch"), 20)
+                .expect("payloads"),
+            vec![payload.clone()]
+        );
+        let mut verified = payload;
+        verified.sha256 = Some("d".repeat(64));
+        verified.size_bytes = Some(128);
+        verified.status = "verified".to_string();
+        verified.verified_at = Some(300);
+        store.update_msf_payload(&verified).expect("update payload");
+        assert_eq!(
+            store
+                .get_msf_payload("msf-payload-v7")
+                .expect("get payload"),
+            Some(verified)
+        );
+        let lab = MsfLabSessionRecord {
+            id: "msf-lab-v7".to_string(),
+            project_id: "scratch".to_string(),
+            exercise_id: "http-version-scan".to_string(),
+            run_id: "msf-run-v7".to_string(),
+            target_host: "127.0.0.1".to_string(),
+            target_port: 45678,
+            status: "active".to_string(),
+            transcript: "msf6 > sessions -l\n".to_string(),
+            code_json: "[]".to_string(),
+            created_at: 200,
+            updated_at: 200,
+            reset_at: None,
+        };
+        store
+            .insert_msf_lab_session(&lab)
+            .expect("insert lab session");
+        let mut saved = lab.clone();
+        saved.transcript = "msf6 > sessions -l\nsaved\n".to_string();
+        store
+            .update_msf_lab_session(&saved)
+            .expect("update lab session");
+        assert_eq!(
+            store.get_msf_lab_session("msf-lab-v7").expect("get lab"),
+            Some(saved.clone())
+        );
+        assert_eq!(
+            store
+                .list_msf_lab_sessions(Some("scratch"), 20)
+                .expect("list lab"),
+            vec![saved]
+        );
+        let mut bad = lab;
+        bad.id = "msf-lab-bad".to_string();
+        bad.transcript = "bad\0value".to_string();
+        assert!(store.insert_msf_lab_session(&bad).is_err());
+        bad.id = "msf-lab-bad-2".to_string();
+        bad.transcript = String::new();
+        bad.code_json = "not-json".to_string();
+        assert!(store.insert_msf_lab_session(&bad).is_err());
+        bad.code_json = "[]".to_string();
+        bad.target_port = 0;
+        assert!(store.insert_msf_lab_session(&bad).is_err());
     }
 
     fn sample_handshake(project_id: &str) -> HandshakeRecord {

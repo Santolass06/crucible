@@ -117,6 +117,7 @@ const DEMO_TOOLS: ToolReport[] = [
   { id: "hydra", binary: "/usr/bin/hydra", installed: false, version: null, required: false },
   { id: "hashcat", binary: "/usr/bin/hashcat", installed: false, version: null, required: false },
   { id: "msfconsole", binary: "/opt/metasploit/msfconsole", installed: false, version: null, required: false },
+  { id: "msfvenom", binary: "/opt/metasploit/msfvenom", installed: false, version: null, required: false },
   { id: "searchsploit", binary: "/usr/bin/searchsploit", installed: false, version: null, required: false },
   { id: "reaver", binary: "/usr/bin/reaver", installed: false, version: null, required: false },
   { id: "macchanger", binary: "/usr/bin/macchanger", installed: false, version: null, required: false },
@@ -2460,4 +2461,234 @@ export async function crackCancel(): Promise<void> {
 export async function crackRuns(handshakeId: string): Promise<CrackRunRecord[]> {
   if (!isTauri()) return demoWifi.crackRuns.filter((run) => run.handshakeId === handshakeId);
   return invoke<CrackRunRecord[]>("crack_runs", { handshakeId });
+}
+
+export type MsfPreset = {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  commands: string[];
+  references: string[];
+};
+
+export type MsfModule = {
+  path: string;
+  disclosure: string;
+  rank: string;
+  name: string;
+};
+
+export type MsfModulesView = {
+  category: string;
+  modules: MsfModule[];
+};
+
+export type MsfSession = {
+  id: number;
+  name: string;
+  kind: string;
+  information: string;
+  connection: string;
+};
+
+export type MsfModuleRecord = {
+  id: string;
+  name: string;
+  kind: string;
+  relativePath: string;
+  path: string;
+  sha256: string;
+  sourcePath: string;
+  installedAt: number;
+};
+
+export type MsfModuleInstallResult = {
+  modules: MsfModuleRecord[];
+  warning: string;
+};
+
+export type MsfvenomPayloadOption = {
+  id: string;
+  label: string;
+  needsHost: boolean;
+};
+
+export type MsfvenomFormatOption = {
+  id: string;
+  extension: string;
+};
+
+export type MsfvenomOptions = {
+  payloads: MsfvenomPayloadOption[];
+  formats: MsfvenomFormatOption[];
+};
+
+export type MsfvenomRequest = {
+  payload: string;
+  format: string;
+  lhost?: string | null;
+  lport: number;
+};
+
+export type MsfvenomPlan = {
+  payload: string;
+  format: string;
+  lhost: string | null;
+  lport: number;
+  args: string[];
+  outputPath: string;
+  timeoutMs: number;
+};
+
+export type MsfPayloadRecord = {
+  id: string;
+  projectId: string;
+  jobId: string;
+  payload: string;
+  format: string;
+  lhost: string | null;
+  lport: number;
+  path: string;
+  sha256: string | null;
+  sizeBytes: number | null;
+  status: "running" | "verified" | "failed";
+  createdAt: number;
+  verifiedAt: number | null;
+};
+
+export type MsfLabStep = {
+  title: string;
+  instruction: string;
+  commands: string[];
+  expected: string;
+};
+
+export type MsfLabExercise = {
+  id: string;
+  title: string;
+  difficulty: string;
+  objective: string;
+  targetLabel: string;
+  steps: MsfLabStep[];
+  resetNote: string;
+  references: string[];
+};
+
+export type MsfLabSession = {
+  id: string;
+  projectId: string;
+  exerciseId: string;
+  runId: string;
+  targetHost: string;
+  targetPort: number;
+  status: string;
+  transcript: string;
+  code: MsfLabStep[];
+  createdAt: number;
+  updatedAt: number;
+  resetAt: number | null;
+};
+
+export async function msfPresets(): Promise<MsfPreset[]> {
+  if (!isTauri()) return (await import("./msf-demo")).msfPresets();
+  return invoke<MsfPreset[]>("msf_presets");
+}
+
+export async function msfModules(category: "exploits" | "auxiliary"): Promise<MsfModulesView> {
+  if (!isTauri()) return (await import("./msf-demo")).msfModules(category);
+  return invoke<MsfModulesView>("msf_modules", { category });
+}
+
+export async function msfSessions(): Promise<MsfSession[]> {
+  if (!isTauri()) return (await import("./msf-demo")).msfSessions();
+  return invoke<MsfSession[]>("msf_sessions");
+}
+
+export async function msfModuleInstall(
+  sourcePath: string,
+  kind?: string | null,
+): Promise<MsfModuleInstallResult> {
+  if (!isTauri()) return (await import("./msf-demo")).msfModuleInstall(sourcePath, kind);
+  return invoke<MsfModuleInstallResult>("msf_module_install", { sourcePath, kind });
+}
+
+export async function msfModuleList(): Promise<MsfModuleRecord[]> {
+  if (!isTauri()) return (await import("./msf-demo")).msfModuleList();
+  return invoke<MsfModuleRecord[]>("msf_module_list", { limit: 100 });
+}
+
+export async function msfModuleRemove(id: string): Promise<void> {
+  if (!isTauri()) return (await import("./msf-demo")).msfModuleRemove(id);
+  await invoke("msf_module_remove", { id });
+}
+
+export async function msfvenomOptions(): Promise<MsfvenomOptions> {
+  if (!isTauri()) return (await import("./msf-demo")).msfvenomOptions();
+  return invoke<MsfvenomOptions>("msfvenom_options");
+}
+
+export async function msfvenomPlan(request: MsfvenomRequest): Promise<MsfvenomPlan> {
+  if (!isTauri()) return (await import("./msf-demo")).msfvenomPlan(request);
+  return invoke<MsfvenomPlan>("msfvenom_plan", { request });
+}
+
+export async function msfvenomRun(
+  request: MsfvenomRequest,
+  projectId?: string,
+): Promise<MsfPayloadRecord> {
+  if (!isTauri()) return (await import("./msf-demo")).msfvenomRun(request, projectId);
+  return invoke<MsfPayloadRecord>("msfvenom_run", { request, projectId });
+}
+
+export async function msfvenomVerify(payloadId: string): Promise<MsfPayloadRecord> {
+  if (!isTauri()) return (await import("./msf-demo")).msfvenomVerify(payloadId);
+  return invoke<MsfPayloadRecord>("msfvenom_verify", { payloadId });
+}
+
+export async function msfvenomPayloads(projectId?: string, limit = 50): Promise<MsfPayloadRecord[]> {
+  if (!isTauri()) return (await import("./msf-demo")).msfvenomPayloads(projectId, limit);
+  return invoke<MsfPayloadRecord[]>("msfvenom_payloads", { projectId, limit });
+}
+
+export async function msfLabExercises(): Promise<MsfLabExercise[]> {
+  if (!isTauri()) return (await import("./msf-demo")).msfLabExercises();
+  return invoke<MsfLabExercise[]>("msf_lab_exercises");
+}
+
+export async function msfLabStart(
+  exerciseId: string,
+  projectId?: string,
+  targetHost?: string | null,
+  targetPort?: number | null,
+): Promise<MsfLabSession> {
+  if (!isTauri()) {
+    return (await import("./msf-demo")).msfLabStart(exerciseId, projectId, targetHost, targetPort);
+  }
+  return invoke<MsfLabSession>("msf_lab_start", {
+    exerciseId,
+    projectId,
+    targetHost: targetHost ?? null,
+    targetPort: targetPort ?? null,
+  });
+}
+
+export async function msfLabSessions(projectId?: string, limit = 50): Promise<MsfLabSession[]> {
+  if (!isTauri()) return (await import("./msf-demo")).msfLabSessions(projectId, limit);
+  return invoke<MsfLabSession[]>("msf_lab_sessions", { projectId, limit });
+}
+
+export async function msfLabSaveTranscript(sessionId: string, transcript: string): Promise<MsfLabSession> {
+  if (!isTauri()) return (await import("./msf-demo")).msfLabSaveTranscript(sessionId, transcript);
+  return invoke<MsfLabSession>("msf_lab_save_transcript", { sessionId, transcript });
+}
+
+export async function msfLabReset(sessionId: string): Promise<MsfLabSession> {
+  if (!isTauri()) return (await import("./msf-demo")).msfLabReset(sessionId);
+  return invoke<MsfLabSession>("msf_lab_reset", { sessionId });
+}
+
+export async function msfLabReplay(sessionId: string): Promise<MsfLabSession> {
+  if (!isTauri()) return (await import("./msf-demo")).msfLabReplay(sessionId);
+  return invoke<MsfLabSession>("msf_lab_replay", { sessionId });
 }

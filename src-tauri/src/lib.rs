@@ -14,6 +14,8 @@ pub mod helper;
 pub mod hydra;
 pub mod jobs;
 pub mod lan;
+pub mod msf;
+pub mod msf_lab;
 pub mod nmap;
 pub mod nuclei;
 pub mod report;
@@ -109,6 +111,25 @@ fn terminal_resize(
 #[tauri::command]
 fn terminal_close(manager: State<'_, TerminalManager>, session_id: String) -> Result<(), AppError> {
     manager.close(&session_id)
+}
+
+#[tauri::command]
+fn msf_console_open(
+    app: AppHandle,
+    manager: State<'_, TerminalManager>,
+    profile: String,
+    cols: u16,
+    rows: u16,
+) -> Result<String, AppError> {
+    let binary = tools::resolve_binary("msfconsole")?;
+    msf::open_console_with_binary(
+        manager.inner(),
+        &binary,
+        &profile,
+        cols,
+        rows,
+        Arc::new(TauriTerminalSink::new(app)),
+    )
 }
 
 #[tauri::command]
@@ -209,6 +230,7 @@ pub fn run() {
         .manage(cve::CveGate::default())
         .manage(audit::AuditGate::default())
         .manage(wifi::WifiState::new())
+        .manage(msf_lab::MsfLabState::new())
         .invoke_handler(tauri::generate_handler![
             app_info,
             settings::get_settings,
@@ -276,6 +298,24 @@ pub fn run() {
             terminal_write,
             terminal_resize,
             terminal_close,
+            msf_console_open,
+            msf::msf_presets,
+            msf::msf_modules,
+            msf::msf_sessions,
+            msf::msf_module_install,
+            msf::msf_module_list,
+            msf::msf_module_remove,
+            msf::msfvenom_options,
+            msf::msfvenom_plan,
+            msf::msfvenom_run,
+            msf::msfvenom_verify,
+            msf::msfvenom_payloads,
+            msf_lab::msf_lab_exercises,
+            msf_lab::msf_lab_start,
+            msf_lab::msf_lab_sessions,
+            msf_lab::msf_lab_save_transcript,
+            msf_lab::msf_lab_reset,
+            msf_lab::msf_lab_replay,
             list_projects,
             create_project,
             set_active_project,

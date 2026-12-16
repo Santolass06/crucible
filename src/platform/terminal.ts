@@ -11,6 +11,15 @@ export async function terminalOpen(cols: number, rows: number): Promise<string> 
   return invoke<string>("terminal_open", { cols, rows });
 }
 
+export async function msfConsoleOpen(
+  profile: "normal" | "lab",
+  cols: number,
+  rows: number,
+): Promise<string> {
+  requireDesktop();
+  return invoke<string>("msf_console_open", { profile, cols, rows });
+}
+
 export async function terminalWrite(sessionId: string, data: string): Promise<void> {
   requireDesktop();
   await invoke("terminal_write", { sessionId, data });

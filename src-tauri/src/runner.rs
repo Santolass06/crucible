@@ -442,6 +442,7 @@ pub(crate) async fn start_job(
         "nuclei" => crate::nuclei::validate_job_args(&spec.args)?,
         "hydra" => crate::hydra::validate_job_args(&spec.args)?,
         "cameradar" => crate::cameradar::validate_job_args(&spec.args)?,
+        "msfvenom" => crate::msf::validate_msfvenom_job_args(&spec.args)?,
         _ => {}
     }
     let binary = tools::resolve_binary(&spec.tool)?;

@@ -15,7 +15,7 @@
 | Ambient capabilities wider than needed | Helper test asserts only `NET_RAW`/`NET_ADMIN`/`NET_BIND_SERVICE`; unknown capability rejected |
 | A destructive variant that runs while Safety Mode is below destructive | Runtime and UI tests assert the variant is filtered out; content guard requires `mode: destructive` and a warning |
 | A destructive-only CVE shown in Safe mode | UI test asserts the entry is absent, not disabled; list filter is a pure function tested across all three modes |
-| Safety Mode copy implies it gates the lab, Metasploit or user modules | Copy test checks the “normal app” label; Lab and MSF pages state they are separate surfaces |
+| Safety Mode copy implies it gates the lab, Metasploit or user modules | Copy tests `MetasploitPage.test`, `LabPage.test` check “not gated by Safety Mode”/“separate surfaces”; `check_msf_wiring` forbids `SettingsStore`/`safety_mode` in `msf.rs` |
 | Lowering Safety Mode stops or hides a lab | Lab lifecycle test asserts labs continue until Stop/Reset on the Lab page |
 | A destructive variant with no warning | Content guard rejects it; the UI shows a persistent Safety Mode badge |
 | A CVE check that flags a patched service | Every entry has a vulnerable and a patched fixture; false-positive evidence is mandatory |
@@ -58,9 +58,9 @@
 | A CVE pack update is unsigned or silently applied | Update test rejects bad signature, digest mismatch, old app and silent background install |
 | A lab shell or container surviving reset | Reset test checks containers, network, volumes, ports and child processes |
 | QEMU used as the tool execution engine | Boundary test rejects QEMU outside the optional lab backend |
-| A lab MSF session escaping the lab target guard | Lab profile test refuses a public IP or host interface; normal MSF has no such guard by design |
-| A user MSF module installed or executed without an explicit action | Install test requires a chosen folder/zip, shows the module path and a warning, and never auto-runs; after install the app does not claim to filter it |
-| A lab session lost after reset | Session-store test keeps the transcript and code; reset deletes target state only, replay gets a new run id |
+| A lab MSF session escaping the lab target guard | `lab_target_guard_refuses_public_ip_and_host_interfaces`, `lab_session_start_refuses_public_targets_before_storing_anything`, `MetasploitPage.test` refuse public IPs/host interfaces before storing a session; normal MSF has no such guard by design |
+| A user MSF module installed or executed without an explicit action | `module_install_requires_explicit_path_copies_privately_and_never_runs` requires a chosen folder/`.rb`/zip, shows the module path and no-filter/never-run warning, copies privately 0600 and creates no job; `MetasploitPage.test` requires an explicit source; after install the app does not claim to filter it |
+| A lab session lost after reset | `lab_reset_keeps_transcript_and_code_and_replay_gets_new_run_id` keeps transcript and code; reset deletes target state only, replay gets a new run id and marks the old session replayed |
 | `LC_ALL=C` makes `airodump-ng` sleep for one second | `capture_uses_a_deterministic_scrubbed_environment` asserts `LC_ALL=C.UTF-8`; `scripts/bench.sh` records the per-tool floor |
 | ANSI escape sequences parsed as a version (`"0m"`) | `version_extraction_ignores_ansi_escape_sequences` |
 | A root helper accepts a generic `run` verb for allowlisted tools | `check_helper_no_generic_run` guard; `helper_rejects_generic_execution_verbs` and the helper CLI test |
@@ -154,3 +154,9 @@
 | Cameradar RTSP userinfo or crafted output leaks secrets | `sanitize_rtsp` strips userinfo before storage; `parser_extracts_cameras_and_credentials_without_rtsp_userinfo`; `export_writes_private_redacted_and_local_files_without_overwrite` |
 | Project report leaks handshake secrets or overwrites reports | `redacted_markdown_and_json_contain_evidence_without_secrets`; `local_report_keeps_local_evidence_and_validates_requests`; `write_private_file` uses `create_new` 0600 and tested exclusive; `saved_reports_are_private_exclusive_and_distinct` |
 | Schema v6 migration drops WiFi rows | `schema_v5_database_migrates_to_v6_without_losing_wifi_rows` seeds v5 handshake/wordlist rows, migrates and inserts an Arsenal run |
+| Schema v7 migration drops existing rows | `schema_v6_database_migrates_to_v7_without_losing_rows` seeds v6 Arsenal/WiFi rows, migrates and round-trips module, payload and lab session rows |
+| Arbitrary msfvenom flags or output paths bypass the private payloads directory | `msfvenom_plan_builds_exact_args_and_rejects_bad_requests`; `run_job` calls `validate_msfvenom_job_args`; `msfvenom_verify_hashes_and_locks_the_generated_payload` |
+| A fast msfvenom job exits before the active payload ref is set | `runPayload` rechecks `listJobs` after setting the ref (same pattern as the existing fast-job guard); real-app proof with an instant fake msfvenom reached `verified` |
+| Metasploit or lab content drifts from the embedded copy or ships malformed | `check_msf_content` guard validates schemas, fields, references and `include_str!` embedding with self-test; `embedded_presets_and_exercises_are_valid` |
+| Terminal output emitted before the xterm view mounts is lost | `terminal-buffer.test.ts` proves replay-once buffering; real-app raw console proof shows the instant prompt |
+| A user module zip escapes the module directory or installs silently | `module_install_requires_explicit_path_copies_privately_and_never_runs` rejects zip traversal, symlinks, duplicates and non-`.rb` files; files are private 0600 and no job is created |

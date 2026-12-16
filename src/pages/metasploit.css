@@ -1,0 +1,126 @@
+.msf-page {
+  max-width: 1180px;
+}
+
+.msf-surface-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-card);
+  background: var(--cr-surface);
+  color: var(--cr-text-secondary);
+}
+
+.msf-profile-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.msf-profile-switch .segment {
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-control);
+  padding: 6px 12px;
+  background: var(--cr-surface);
+  color: var(--cr-text-secondary);
+}
+
+.msf-profile-switch .segment.is-active {
+  border-color: var(--cr-accent);
+  background: var(--cr-accent-muted);
+  color: var(--cr-accent-muted-text);
+}
+
+.msf-console-frame {
+  position: relative;
+  height: 360px;
+  margin-top: 12px;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-control);
+  background: #0a0c0f;
+  overflow: hidden;
+}
+
+.msf-xterm {
+  inset: 8px 6px 8px 10px;
+}
+
+.msf-lab-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.4fr);
+  gap: 14px;
+}
+
+.msf-exercise-list {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.msf-exercise-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-surface);
+  text-align: left;
+  color: var(--cr-text);
+}
+
+.msf-exercise-card.is-active {
+  border-color: var(--cr-accent);
+  background: var(--cr-accent-muted);
+}
+
+.msf-exercise-title {
+  font-weight: 600;
+}
+
+.msf-exercise-detail {
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-control);
+  background: var(--cr-surface);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.msf-exercise-detail header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.msf-exercise-detail h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.msf-exercise-detail p {
+  margin: 0;
+  color: var(--cr-text-secondary);
+}
+
+.msf-step-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.msf-step-list li {
+  display: grid;
+  gap: 6px;
+}
+
+@media (max-width: 900px) {
+  .msf-lab-grid {
+    grid-template-columns: 1fr;
+  }
+}
