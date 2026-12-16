@@ -638,6 +638,403 @@ def check_wifi_isolation(root):
     return errors
 
 
+LAB_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
+LAB_DIGEST = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
+LAB_DESTRUCTIVE = {"none", "availability", "integrity", "execution", "secret_read"}
+LAB_TRACKS = {
+    "Web & API",
+    "Memory & Binary",
+    "Systems & Kernel",
+    "Crypto & Identity",
+    "Network & Infrastructure",
+    "Wireless & Hardware",
+    "Cloud, Container & CI/CD",
+    "AI/LLM & Agentic",
+    "Detection & Response",
+    "Foundations",
+}
+LAB_TESTS = {"T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"}
+
+
+def lab_nonempty_string(value):
+    return isinstance(value, str) and bool(value.strip()) and value.isprintable()
+
+
+def lab_expected_checks(root):
+    return (root / "content/lab").is_dir() or (root / "src-tauri/src/lab_content.rs").is_file()
+
+
+def check_lab_content(root):
+    if not lab_expected_checks(root):
+        return []
+    errors = []
+    directory = root / "content/lab"
+    module = root / "src-tauri/src/lab_content.rs"
+    module_text = read(module) if module.is_file() else ""
+    if not directory.is_dir():
+        return ["content/lab: content directory is missing"]
+    catalog_path = directory / "catalog.json"
+    if not catalog_path.is_file():
+        errors.append("content/lab/catalog.json: missing")
+        catalog = {}
+    else:
+        try:
+            catalog = json.loads(read(catalog_path))
+        except json.JSONDecodeError as exc:
+            errors.append(f"content/lab/catalog.json: invalid JSON: {exc}")
+            catalog = {}
+    if catalog:
+        if catalog.get("schema") != "crucible.lab-catalog/v1":
+            errors.append("content/lab/catalog.json: schema must be crucible.lab-catalog/v1")
+        paths = catalog.get("paths")
+        if not isinstance(paths, list) or not paths:
+            errors.append("content/lab/catalog.json: paths must be a non-empty array")
+            paths = []
+        lab_ids = {path.parent.name for path in directory.glob("*/lab.json")}
+        seen_paths = set()
+        for path in paths:
+            if not isinstance(path, dict):
+                errors.append("content/lab/catalog.json: path must be an object")
+                continue
+            path_id = path.get("id", "")
+            if not isinstance(path_id, str) or not LAB_SLUG.match(path_id) or path_id in seen_paths:
+                errors.append(f"content/lab/catalog.json: invalid or duplicate path id {path_id!r}")
+            seen_paths.add(path_id)
+            if path.get("track") not in LAB_TRACKS:
+                errors.append(f"content/lab/catalog.json: path {path_id} has unknown track")
+            labs = path.get("labs")
+            if not isinstance(labs, list) or not labs:
+                errors.append(f"content/lab/catalog.json: path {path_id} needs labs")
+                continue
+            for lab_id in labs:
+                if lab_id not in lab_ids:
+                    errors.append(f"content/lab/catalog.json: path {path_id} references unknown lab {lab_id}")
+    lab_dirs = sorted(path for path in directory.iterdir() if path.is_dir())
+    if len(lab_dirs) != 11:
+        errors.append(f"content/lab: expected 11 embedded labs, found {len(lab_dirs)}")
+    embedded = re.findall(r'include_str!\(\s*"\.\./\.\./content/lab/([^"]+)"\s*\)', module_text)
+    embedded_set = {f"content/lab/{name}" for name in embedded}
+    if module.is_file():
+        for name in embedded:
+            if not (directory / name).is_file():
+                errors.append(f"src-tauri/src/lab_content.rs: embedded file content/lab/{name} is missing")
+    for folder in lab_dirs:
+        slug = folder.name
+        if not LAB_SLUG.match(slug):
+            errors.append(f"{rel(folder, root)}: lab directory name must be a lowercase slug")
+        manifest_path = folder / "lab.json"
+        expected_path = folder / "expected.json"
+        if not manifest_path.is_file():
+            errors.append(f"{rel(folder, root)}: lab.json is missing")
+            continue
+        try:
+            manifest = json.loads(read(manifest_path))
+        except json.JSONDecodeError as exc:
+            errors.append(f"{rel(manifest_path, root)}: invalid JSON: {exc}")
+            continue
+        if not isinstance(manifest, dict):
+            errors.append(f"{rel(manifest_path, root)}: top-level must be an object")
+            continue
+        label = rel(manifest_path, root)
+        if manifest.get("schema") != "crucible.lab/v1":
+            errors.append(f"{label}: schema must be crucible.lab/v1")
+        if manifest.get("id") != slug:
+            errors.append(f"{label}: id must match the lab directory")
+        for key in ("title", "conceptId", "summary", "blastRadius"):
+            if not lab_nonempty_string(manifest.get(key)):
+                errors.append(f"{label}: missing {key}")
+        if manifest.get("track") not in LAB_TRACKS:
+            errors.append(f"{label}: unknown track")
+        if manifest.get("tier") not in {"T0", "T1", "T2", "T3", "T4"}:
+            errors.append(f"{label}: tier must be T0..T4")
+        if manifest.get("catalogTier") not in (1, 2, 3):
+            errors.append(f"{label}: catalogTier must be 1..3")
+        if manifest.get("difficulty") not in {"beginner", "intermediate", "advanced"}:
+            errors.append(f"{label}: invalid difficulty")
+        if manifest.get("effort") not in {"S", "M", "L"}:
+            errors.append(f"{label}: invalid effort")
+        if not isinstance(manifest.get("timeMinutes"), int) or not 1 <= manifest["timeMinutes"] <= 480:
+            errors.append(f"{label}: timeMinutes must be 1..480")
+        cves = manifest.get("cves")
+        if not isinstance(cves, list) or any(not isinstance(cve, str) or not cve.startswith("CVE-") for cve in cves):
+            errors.append(f"{label}: cves must be a CVE id array")
+        destructive = manifest.get("destructive")
+        if destructive not in LAB_DESTRUCTIVE:
+            errors.append(f"{label}: invalid destructive class")
+        warning = manifest.get("warning")
+        if destructive != "none" and not lab_nonempty_string(warning):
+            errors.append(f"{label}: destructive labs need a warning")
+        crash = manifest.get("crashExpected")
+        if not isinstance(crash, bool):
+            errors.append(f"{label}: crashExpected must be boolean")
+        tests = manifest.get("tests")
+        if not isinstance(tests, list) or not all(test in LAB_TESTS for test in tests):
+            errors.append(f"{label}: tests must be T1..T8 ids")
+            tests = []
+        for required in ("T1", "T2", "T3", "T4", "T5", "T7"):
+            if required not in tests:
+                errors.append(f"{label}: missing required test {required}")
+        if "T8" in tests:
+            errors.append(f"{label}: T8 is VM-only and not allowed in M4B")
+        if crash and (destructive not in {"availability", "execution"} or "T6" not in tests):
+            errors.append(f"{label}: crashExpected requires availability/execution and T6")
+        if destructive == "availability" and "T6" not in tests:
+            errors.append(f"{label}: availability labs require T6")
+        policy = manifest.get("licensePolicy")
+        licenses = manifest.get("licenses")
+        if policy not in {"original", "compat-gpl3", "link-only"}:
+            errors.append(f"{label}: invalid licensePolicy")
+        if not isinstance(licenses, dict):
+            errors.append(f"{label}: licenses must be an object")
+            licenses = {}
+        for key in ("target", "exploit"):
+            if not lab_nonempty_string(licenses.get(key)):
+                errors.append(f"{label}: licenses.{key} is required")
+        if not isinstance(licenses.get("redistributable"), bool):
+            errors.append(f"{label}: licenses.redistributable must be boolean")
+        if policy == "link-only" and licenses.get("redistributable"):
+            errors.append(f"{label}: link-only content cannot be redistributable")
+        license_text = " ".join(str(licenses.get(key, "")) for key in ("target", "exploit", "notes")).lower()
+        if "cc by-nc-sa" in license_text or "cc-by-nc-sa" in license_text:
+            errors.append(f"{label}: CC BY-NC-SA content is forbidden in GPL")
+        network = manifest.get("network")
+        if not isinstance(network, dict):
+            errors.append(f"{label}: network must be an object")
+            network = {}
+        if (
+            network.get("internal") is not True
+            or network.get("egress") != "deny"
+            or network.get("publish") != "loopback"
+            or network.get("dns") is not False
+            or network.get("subnetPool") != "10.42.0.0/16"
+        ):
+            errors.append(
+                f"{label}: network must be internal, egress deny, loopback publish, DNS off and subnetPool 10.42.0.0/16"
+            )
+        limits = manifest.get("limits")
+        if not isinstance(limits, dict):
+            errors.append(f"{label}: limits must be an object")
+            limits = {}
+        try:
+            cpus = float(limits.get("cpus", 0))
+            min_cpus = float(limits.get("minCpus", 0))
+        except (TypeError, ValueError):
+            cpus = min_cpus = 0.0
+        if not 0 < min_cpus <= cpus <= 8:
+            errors.append(f"{label}: CPU limits require 0 < minCpus <= cpus <= 8")
+        memory = limits.get("memoryMb")
+        min_memory = limits.get("minMemoryMb")
+        swap = limits.get("memorySwapMb")
+        if not all(isinstance(value, int) and not isinstance(value, bool) for value in (memory, min_memory, swap)):
+            errors.append(f"{label}: memory limits must be integers")
+        else:
+            if min_memory < 64 or memory < 64 or min_memory > memory or swap != memory:
+                errors.append(f"{label}: memory limits require min <= memory and memorySwapMb == memoryMb")
+        int_fields = ("pids", "nofile", "diskMb", "runtimeMaxSec", "stopTimeoutSec")
+        if any(not isinstance(limits.get(field), int) or isinstance(limits.get(field), bool) for field in int_fields):
+            errors.append(f"{label}: limits {', '.join(int_fields)} must be integers")
+        else:
+            if limits["pids"] < 16 or limits["nofile"] < 64 or limits["diskMb"] < 16:
+                errors.append(f"{label}: invalid pids/nofile/disk limits")
+            if not 60 <= limits["runtimeMaxSec"] <= 14400 or not 1 <= limits["stopTimeoutSec"] <= 60:
+                errors.append(f"{label}: invalid runtime or stop timeout")
+            if (destructive == "availability" or crash) and limits["runtimeMaxSec"] > 900:
+                errors.append(f"{label}: destructive availability labs must stop within 900 s")
+        attacker = manifest.get("attacker")
+        if not isinstance(attacker, dict):
+            errors.append(f"{label}: attacker must be an object")
+            attacker = {}
+        if not isinstance(attacker.get("image"), str) or not LAB_DIGEST.match(attacker.get("image", "")):
+            errors.append(f"{label}: attacker image must be pinned by sha256 digest")
+        command = attacker.get("command")
+        if not isinstance(command, list) or not command or not all(lab_nonempty_string(item) for item in command):
+            errors.append(f"{label}: attacker command must be a non-empty argv array")
+        reset = manifest.get("reset")
+        if not isinstance(reset, dict):
+            errors.append(f"{label}: reset must be an object")
+            reset = {}
+        if reset.get("strategy") != "recreate" or reset.get("wipeVolumes") is not True:
+            errors.append(f"{label}: reset must use recreate and wipeVolumes")
+        verify = reset.get("verify")
+        for required in ("no_containers", "no_network", "no_ports", "no_volumes", "no_processes"):
+            if not isinstance(verify, list) or required not in verify:
+                errors.append(f"{label}: reset verify missing {required}")
+        target = manifest.get("target")
+        if not isinstance(target, dict):
+            errors.append(f"{label}: target must be an object")
+            target = {}
+        if target.get("type") != "container" or target.get("runtime") != "podman":
+            errors.append(f"{label}: target must be a rootless podman container")
+        arch = target.get("arch")
+        if not isinstance(arch, list) or not arch or any(item not in {"amd64", "arm64"} for item in arch):
+            errors.append(f"{label}: target arch must be amd64/arm64")
+        if target.get("containerfile") != "target/Containerfile":
+            errors.append(f"{label}: target containerfile must be target/Containerfile")
+        if not (folder / "target/Containerfile").is_file():
+            errors.append(f"{rel(folder, root)}: target/Containerfile is missing")
+        health = target.get("health")
+        if not isinstance(health, dict):
+            errors.append(f"{label}: target health must be an object")
+            health = {}
+        if health.get("type") not in {"http", "tcp"}:
+            errors.append(f"{label}: health type must be http or tcp")
+        if health.get("type") == "http" and not (isinstance(health.get("path"), str) and health["path"].startswith("/")):
+            errors.append(f"{label}: http health path must start with /")
+        if not isinstance(health.get("expectStatus"), int) or not 100 <= health["expectStatus"] <= 599:
+            errors.append(f"{label}: invalid health expectStatus")
+        if not isinstance(health.get("timeoutSec"), int) or not 5 <= health["timeoutSec"] <= 180:
+            errors.append(f"{label}: health timeoutSec must be 5..180")
+        shell = target.get("shell")
+        if not isinstance(shell, list) or not shell or not isinstance(shell[0], str) or not shell[0].startswith("/"):
+            errors.append(f"{label}: target shell must start with an absolute path")
+        if not isinstance(target.get("containerPort"), int) or not 1 <= target["containerPort"] <= 65535:
+            errors.append(f"{label}: invalid containerPort")
+        kind = target.get("kind")
+        if kind == "image":
+            if not isinstance(target.get("image"), str) or not LAB_DIGEST.match(target.get("image", "")):
+                errors.append(f"{label}: vulnerable target image must be pinned by sha256 digest")
+            patched = target.get("patchedImage")
+            recipe = target.get("patchedRecipe")
+            if patched is not None:
+                if not isinstance(patched, str) or not LAB_DIGEST.match(patched):
+                    errors.append(f"{label}: patched image must be pinned by sha256 digest")
+                if recipe is not None:
+                    errors.append(f"{label}: patchedImage and patchedRecipe are mutually exclusive")
+            elif recipe not in {"patch.md", "target/Containerfile"}:
+                errors.append(f"{label}: image labs need a patchedImage or a patchedRecipe")
+        elif kind == "build":
+            if not isinstance(target.get("baseImage"), str) or not LAB_DIGEST.match(target.get("baseImage", "")):
+                errors.append(f"{label}: build baseImage must be pinned by sha256 digest")
+            for key in ("buildArgs", "patchedBuildArgs"):
+                args = target.get(key)
+                if not isinstance(args, dict) or not args or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in args.items()):
+                    errors.append(f"{label}: {key} must be a non-empty string map")
+        else:
+            errors.append(f"{label}: target kind must be image or build")
+        files = {
+            "README.md": (folder / "README.md", 120),
+            "patch.md": (folder / "patch.md", 80),
+            "detect.md": (folder / "detect.md", 80),
+            "exploit/exploit.py": (folder / "exploit/exploit.py", 120),
+        }
+        for name, (path, minimum) in files.items():
+            if not path.is_file() or len(read(path).strip()) < minimum:
+                errors.append(f"{rel(folder / name, root)}: missing or too short")
+        exploit_path = folder / "exploit/exploit.py"
+        exploit = read(exploit_path) if exploit_path.is_file() else ""
+        for token in ("assert_target_allowed", "CRUCIBLE_LAB_TOKEN", "CRUCIBLE_LAB_CIDR", "CRUCIBLE_LAB_TARGET_IP"):
+            if token not in exploit:
+                errors.append(f"{rel(exploit_path, root)}: missing target guard token {token}")
+        if not expected_path.is_file():
+            errors.append(f"{rel(expected_path, root)}: expected.json is missing")
+        else:
+            try:
+                expected = json.loads(read(expected_path))
+            except json.JSONDecodeError as exc:
+                errors.append(f"{rel(expected_path, root)}: invalid JSON: {exc}")
+                expected = {}
+            label_e = rel(expected_path, root)
+            if not isinstance(expected, dict):
+                errors.append(f"{label_e}: top-level must be an object")
+            else:
+                vulnerable = expected.get("vulnerable") if isinstance(expected.get("vulnerable"), dict) else {}
+                marker = vulnerable.get("marker")
+                if not lab_nonempty_string(marker) or len(marker) > 200:
+                    errors.append(f"{label_e}: vulnerable marker is required")
+                if not isinstance(vulnerable.get("maxAttempts"), int) or not 1 <= vulnerable["maxAttempts"] <= 5:
+                    errors.append(f"{label_e}: maxAttempts must be 1..5")
+                if not isinstance(vulnerable.get("timeoutSec"), int) or not 5 <= vulnerable["timeoutSec"] <= 300:
+                    errors.append(f"{label_e}: timeoutSec must be 5..300")
+                patched = expected.get("patched") if isinstance(expected.get("patched"), dict) else {}
+                if patched.get("markerAbsent") is not True or patched.get("targetHealthy") is not True:
+                    errors.append(f"{label_e}: patched control must require markerAbsent and targetHealthy")
+                reset_e = expected.get("reset") if isinstance(expected.get("reset"), dict) else {}
+                for key in ("portsClosed", "containersGone", "networkGone", "volumesGone"):
+                    if reset_e.get(key) is not True:
+                        errors.append(f"{label_e}: reset.{key} must be true")
+                limits_e = expected.get("limits") if isinstance(expected.get("limits"), dict) else {}
+                if isinstance(memory, int) and limits_e.get("memoryMb") != memory:
+                    errors.append(f"{label_e}: limits.memoryMb must match the manifest")
+                if isinstance(limits.get("pids"), int) and limits_e.get("pids") != limits.get("pids"):
+                    errors.append(f"{label_e}: limits.pids must match the manifest")
+                host_load = limits_e.get("hostLoadMax")
+                if not isinstance(host_load, (int, float)) or isinstance(host_load, bool) or host_load <= 0:
+                    errors.append(f"{label_e}: limits.hostLoadMax must be positive")
+        if module.is_file():
+            for required in (
+                f"content/lab/{slug}/lab.json",
+                f"content/lab/{slug}/README.md",
+                f"content/lab/{slug}/patch.md",
+                f"content/lab/{slug}/detect.md",
+                f"content/lab/{slug}/expected.json",
+                f"content/lab/{slug}/exploit/exploit.py",
+                f"content/lab/{slug}/target/Containerfile",
+            ):
+                if required not in embedded_set:
+                    errors.append(f"src-tauri/src/lab_content.rs: missing embedded file {required}")
+    if module.is_file():
+        for path in directory.rglob("*"):
+            if path.is_file() and path.name != "catalog.json":
+                relative = str(path.relative_to(directory))
+                if f"content/lab/{relative}" not in embedded_set:
+                    errors.append(f"{rel(path, root)}: lab file is not embedded in lab_content.rs")
+    return errors
+
+
+def check_lab_wiring(root):
+    errors = []
+    for name in ("src-tauri/src/lab.rs", "src-tauri/src/lab_content.rs"):
+        path = root / name
+        if not path.is_file():
+            continue
+        text = product_rust_text(path)
+        if "SettingsStore" in text or "safety_mode" in text:
+            errors.append(f"{name}: the lab is a separate surface and must not be gated by Safety Mode")
+    lab_path = root / "src-tauri/src/lab.rs"
+    if lab_path.is_file():
+        text = product_rust_text(lab_path)
+        for token, message in (
+            ('"--internal"', "lab networks must be created --internal"),
+            ('"--disable-dns"', "lab networks must disable DNS"),
+            ('"--pull=never"', "lab runs must never pull silently"),
+            ('"--cap-drop"', "lab containers must drop capabilities"),
+            ('"--security-opt"', "lab containers must set security options"),
+            ("no-new-privileges", "lab containers must set no-new-privileges"),
+            ('"--sysctl"', "lab containers must allow low in-container ports without adding capabilities"),
+            ("net.ipv4.ip_unprivileged_port_start=0", "lab sysctl must stay inside the container network namespace"),
+            ('"--memory-swap"', "lab memory swap must equal memory"),
+            ('"--pids-limit"', "lab containers must set a PID limit"),
+            ('"--cpus"', "lab containers must set a CPU limit"),
+            ('"127.0.0.1::', "lab ports must be published to loopback only"),
+            ("169.254.0.0/16 drop", "nft guard must drop link-local egress"),
+            ("validate_lab_target(", "lab runner must validate targets"),
+            ("LAB_GUARD_MESSAGE", "lab runner must carry the target guard message"),
+            ("cleanup_session_resources(", "lab runner must clean up session resources"),
+            ("cleanup_orphans(", "lab runner must clean up orphans"),
+            ("inspect_fields_guard(", "lab runner must inspect container isolation"),
+            ("wait_for_health(", "lab runner must poll health instead of sleeping"),
+            ("--no-cache", "build labs must rebuild variants without stale cache"),
+        ):
+            if token not in text:
+                errors.append(f"src-tauri/src/lab.rs: {message} ({token})")
+        for forbidden in ("--privileged", '"--network", "host"', "safety_mode"):
+            if forbidden in text:
+                errors.append(f"src-tauri/src/lab.rs: forbidden lab flag or gate token {forbidden}")
+    lab_ui = root / "src/pages/LabPage.tsx"
+    if lab_ui.is_file():
+        text = read(lab_ui)
+        for token, message in (
+            ("Safety Mode", "Lab UI must state Safety Mode separation"),
+            ("destructive", "Lab UI must show destructive badge/copy"),
+            ("startLab", "Lab UI must wire start"),
+            ("resetLab", "Lab UI must wire reset"),
+            ("replayLab", "Lab UI must wire replay"),
+        ):
+            if token not in text:
+                errors.append(f"src/pages/LabPage.tsx: {message} ({token})")
+    return errors
+
+
 def check_msf_wiring(root):
     errors = []
     msf_path = root / "src-tauri/src/msf.rs"
@@ -708,6 +1105,8 @@ CHECKS = (
     check_audit_wiring,
     check_wifi_isolation,
     check_msf_wiring,
+    check_lab_content,
+    check_lab_wiring,
     check_features_proof,
     check_pii,
 )
@@ -849,6 +1248,58 @@ def self_test():
         for needle in ("loopback host", "managed target port"):
             if not any(needle in error for error in lab_wiring):
                 raise AssertionError(f"msf wiring self-test did not catch {needle}: {lab_wiring}")
+        bad_lab_rs.unlink()
+        bad_lab = clean / "content/lab/bad-lab/lab.json"
+        bad_lab.parent.mkdir(parents=True, exist_ok=True)
+        bad_lab.write_text(json.dumps({
+            "schema": "crucible.lab/v1",
+            "id": "bad-lab",
+            "title": "Bad",
+            "conceptId": "test",
+            "track": "Web & API",
+            "tier": "T1",
+            "catalogTier": 1,
+            "difficulty": "beginner",
+            "effort": "S",
+            "timeMinutes": 30,
+            "recommended": False,
+            "prerequisites": [],
+            "cves": [],
+            "cvss": None,
+            "kev": False,
+            "category": "web",
+            "summary": "Bad lab",
+            "destructive": "none",
+            "crashExpected": False,
+            "warning": None,
+            "blastRadius": "Target only",
+            "licensePolicy": "original",
+            "licenses": {"target": "GPL-3.0", "exploit": "GPL-3.0", "redistributable": True, "notes": "original"},
+            "tests": ["T1", "T2", "T3", "T4", "T5", "T7"],
+            "target": {
+                "type": "container", "runtime": "podman", "arch": ["amd64"], "kind": "image",
+                "image": "docker.io/library/php@sha256:" + "a" * 64,
+                "patchedImage": None, "patchedRecipe": "patch.md", "baseImage": None,
+                "containerfile": "target/Containerfile", "buildArgs": None, "patchedBuildArgs": None,
+                "containerPort": 80, "health": {"type": "tcp", "path": "/", "expectStatus": 200, "timeoutSec": 30},
+                "shell": ["/bin/sh"],
+            },
+            "network": {"internal": False, "egress": "deny", "publish": "loopback", "dns": False, "subnetPool": "10.42.0.0/16"},
+            "limits": {"cpus": 0.5, "minCpus": 0.25, "memoryMb": 128, "minMemoryMb": 96, "memorySwapMb": 128, "pids": 64, "nofile": 512, "diskMb": 64, "runtimeMaxSec": 600, "stopTimeoutSec": 2},
+            "attacker": {"image": "docker.io/library/python@sha256:" + "b" * 64, "command": ["python3", "-"], "cpus": 0.5, "memoryMb": 128, "pids": 64, "timeoutSec": 30},
+            "reset": {"strategy": "recreate", "wipeVolumes": True, "verify": ["no_containers", "no_network", "no_ports", "no_volumes", "no_processes"]},
+        }))
+        lab_errors = check_lab_content(clean)
+        if not any("network must be internal" in error for error in lab_errors):
+            raise AssertionError(f"lab guard self-test did not catch network isolation: {lab_errors}")
+        bad_lab.unlink()
+        bad_lab.parent.rmdir()
+        bad_lab_rs = clean / "src-tauri/src/lab.rs"
+        bad_lab_rs.write_text("use crate::settings::SettingsStore;\nfn safety_mode() {}\n")
+        lab_wiring = check_lab_wiring(clean)
+        for needle in ("must not be gated by Safety Mode", "--internal", "validate_lab_target"):
+            if not any(needle in error for error in lab_wiring):
+                raise AssertionError(f"lab wiring self-test did not catch {needle}: {lab_wiring}")
         bad_lab_rs.unlink()
         if source_pack.is_dir():
             entry_path = clean / "content/cve-pack/entries/CVE-2017-7921.json"

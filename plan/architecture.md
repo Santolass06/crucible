@@ -285,6 +285,64 @@ implement its own remote-command channel; it exposes the installed Metasploit
 framework. The lab guard applies only to app-mediated lab targets; normal MSF
 targets are the user's responsibility under `TERMS.md`.
 
+## Local lab (M4B)
+
+The lab is a separate surface from Safety Mode. Content lives in
+`content/lab/<slug>/` with schema `crucible.lab/v1` (`lab.json`, `README.md`,
+`patch.md`, `detect.md`, `expected.json`, `exploit/exploit.py`,
+`target/Containerfile`, optional target files) plus `content/lab/catalog.json`
+(`crucible.lab-catalog/v1`) for recommended paths. Eleven labs are embedded in
+`lab_content.rs`: the three live-proven pilots (reflected XSS, SQL injection,
+stack overflow) and eight Tier 1 CVE labs (Log4Shell, Spring4Shell, PHP2Shell,
+Vite browser-external, React2Shell, Jenkins CLI file read, Shellshock, vsftpd
+backdoor). Manifests declare target kind (pinned image or local build from a
+pinned base), loopback-only publish, internal network with egress deny and DNS
+off, CPU/memory (no swap)/PID/nofile/tmpfs/runtime limits, attacker image and
+limits, destructive class/warning, licenses and required tests T1–T7.
+
+`lab.rs` is the rootless Podman runner. It resolves trusted `podman`, checks
+architecture and 75% CPU/RAM budgets, validates explicit limit overrides
+between the manifest minimum and the host budget, requires a pinned digest and
+local image (`--pull=never`; `lab_image_pull` pulls only after an explicit
+`confirmed: true` matching the manifest digest and records `lab_images`), and
+builds local variants in a private 0600 scratch context with `--no-cache
+--pull=never`. Start creates `podman network create --internal --disable-dns
+--subnet 10.42.<n>.0/24` avoiding host routes, runs the target with `--cap-drop
+ALL --security-opt no-new-privileges --sysctl
+net.ipv4.ip_unprivileged_port_start=0` (container netns only, so low-ported
+images do not need added capabilities), `--cpus`, `--memory`/`--memory-swap`
+equal, `--pids-limit`, `--ulimit nofile`, a size-capped `/tmp` tmpfs and
+`--publish 127.0.0.1::<port>`. It inspects the container to verify network,
+caps, security options, limits, no mounts/devices and loopback-only bindings,
+adds an nft guard table in the rootless netns dropping link-local egress and
+any discovered gateway, and polls health (`http` or `tcp`) under one deadline;
+there are no fixed sleeps. Exploits run in an ephemeral attacker container on
+the same network with `--rm`, dropped caps, limits, env token/CIDR/target
+IP/port and the embedded script on stdin; they never execute on the host.
+`lab_target_guard` rejects public addresses, host interfaces/IPs, default
+gateway, loopback and addresses outside the session subnet.
+
+Stop stops the target and preserves state; restart starts it and verifies the
+same port; reset removes containers by session label, network, volumes, nft
+table, removes the published port and verifies all are gone (idempotent);
+replay resets old resources, creates a new session/run id linked by
+`replayed_from`, marks the old session `replayed` and keeps its transcript.
+`cleanup_orphans` removes label-scoped containers/networks/volumes and marks
+stale sessions reset; it runs best-effort at app start and from the Lab page.
+The embedded target shell uses `TerminalManager::open_program` with `podman
+exec -it <session container>`; the session keeps a bounded transcript.
+
+Storage schema v8 adds `lab_sessions` (session/run, variant, status/result,
+network/container/nft/image/subnet/target, limits/progress JSON, transcript,
+result detail, reset/replay fields) and `lab_images` (image_ref, digest,
+approved_at). UI is the lazy `LabPage` chunk with host/runtime summary,
+recommended paths, catalog filters, destructive badges, image digest review
+and pull, start vulnerable/patched, workbench actions, embedded terminal,
+progress checklist, isolation report, code viewer (exploit beside
+briefing/patch/detect/target), transcript and replayable session history.
+Guards `check_lab_content` and `check_lab_wiring` validate content, embedding,
+license policy and forbidden Safety Mode gating.
+
 ## BLE and WhisperPair
 
 - `bluer` over BlueZ D-Bus for scanning, advertisement manufacturer data,
@@ -491,7 +549,7 @@ never run tools or upload data.
 ~/.config/crucible/settings.json
 ~/.local/share/crucible/
   captured/  hs/  reports/  wordlists/  ble/  tools/  venv/
-  payloads/  msf/modules/  msf/lab/
+  payloads/  msf/modules/  msf/lab/  lab/build/
   arsenal.json  captures.sqlite  toolchain.json
   projects/  reports/  search.sqlite
 ~/.cache/crucible/

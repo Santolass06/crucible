@@ -20,11 +20,11 @@ import { useHomeAudit } from "./features/audit/useHomeAudit";
 import { useArsenalTemplates } from "./features/arsenal/useArsenalTemplates";
 import { useCameradar } from "./features/cameradar/useCameradar";
 import { useHydra } from "./features/hydra/useHydra";
+import { useLab } from "./features/lab/useLab";
 import { useMetasploit, type MsfProfile } from "./features/msf/useMetasploit";
 import { useReports } from "./features/reports/useReports";
 import { useWifi } from "./features/wifi/useWifi";
 import { HomePage } from "./pages/HomePage";
-import { LabPage } from "./pages/LabPage";
 import { LocalNetworkPage } from "./pages/LocalNetworkPage";
 import { NucleiPage } from "./pages/NucleiPage";
 import { HydraPage } from "./pages/HydraPage";
@@ -120,6 +120,10 @@ const TerminalPage = lazy(() =>
 
 const MetasploitPage = lazy(() =>
   import("./pages/MetasploitPage").then((module) => ({ default: module.MetasploitPage })),
+);
+
+const LabPage = lazy(() =>
+  import("./pages/LabPage").then((module) => ({ default: module.LabPage })),
 );
 
 const CommandPalette = lazy(() =>
@@ -220,6 +224,7 @@ function App() {
   const msf = useMetasploit(() => {
     void refreshJobs();
   });
+  const lab = useLab();
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -407,6 +412,7 @@ function App() {
     setSettings((current) => (current ? { ...current, active_project_id: projectId } : current));
     try {
       setSettings(await setActiveProject(projectId));
+      if (destination === "lab") void lab.open(projectId);
       setNotice(`Project switched to ${projects.find((project) => project.id === projectId)?.name ?? projectId}.`);
     } catch (error) {
       setActionError(`Project was not saved. ${describeError(error)}`);
@@ -743,6 +749,7 @@ function App() {
 
   function navigate(next: Destination) {
     setDestination(next);
+    if (next === "lab") void lab.open(activeProjectId);
     resetScroll();
     setPaletteOpen(false);
   }
@@ -781,6 +788,7 @@ function App() {
       if (target) {
         event.preventDefault();
         setDestination(target.id);
+        if (target.id === "lab") void lab.open(activeProjectId);
         if (paletteOpen) closePalette();
       }
     }
@@ -1179,7 +1187,25 @@ function App() {
               onNavigate={navigate}
             />
           ) : null}
-          {destination === "lab" ? <LabPage safetyMode={mode} onOpenMsfLab={openMsfLab} /> : null}
+          {destination === "lab" ? (
+            <ErrorBoundary>
+              <Suspense
+                fallback={
+                  <div className="page">
+                    <p className="muted-note">Loading Lab…</p>
+                  </div>
+                }
+              >
+                <LabPage
+                  controller={lab}
+                  safetyMode={mode}
+                  projectId={activeProjectId}
+                  projectName={activeProject.name}
+                  onOpenMsfLab={openMsfLab}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          ) : null}
           {destination === "toolbox" ? (
             toolboxView === "wifi" ? (
               <WifiPage

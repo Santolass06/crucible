@@ -184,6 +184,17 @@ Proof:
 - A DoS lab is contained by cgroups; the host stays responsive.
 - The lab runner rejects a public target or a host interface.
 
+Status: M4B is implemented in `plan/sprint-10.md` and
+`docs/proof/sprint-10-lab.md`: embedded catalog/eleven labs with schema
+`crucible.lab/v1`, rootless Podman runner (`--internal --disable-dns`,
+loopback-only publish, cgroup limits, inspect guard, nft drops, target guard),
+digest-gated image pull, local `--no-cache` variant builds, stop/restart/reset/
+replay, orphan cleanup, embedded target shell, isolation probe, schema v8
+(`lab_sessions`, `lab_images`) and the lazy Lab UI. Live proofs cover the three
+pilots (reflected XSS, SQL injection, stack overflow), PHP2Shell start and
+cgroup memory-hog containment, target PTY, orphan cleanup and real UI image
+pull; other Tier 1 exploits remain content-pinned residuals.
+
 ## M5 — BLE / WhisperPair and GeoMac (4–6 weeks)
 
 Deliverables:

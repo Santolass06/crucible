@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/solr@sha256:fe2561b7ac823bf2467fa211935fc9399f9c29874ec7cbe733df35201649ba23

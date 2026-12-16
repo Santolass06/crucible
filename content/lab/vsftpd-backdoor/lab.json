@@ -1,0 +1,118 @@
+{
+  "title": "vsftpd 2.3.4: a backdoor in the build artifact",
+  "conceptId": "network.supplychain.vsftpd",
+  "track": "Network & Infrastructure",
+  "tier": "T1",
+  "catalogTier": 1,
+  "difficulty": "intermediate",
+  "effort": "M",
+  "timeMinutes": 45,
+  "recommended": false,
+  "prerequisites": [],
+  "cves": [
+    "CVE-2011-2523"
+  ],
+  "cvss": 10.0,
+  "kev": false,
+  "category": "network",
+  "summary": "The infected vsftpd 2.3.4 tarball opens a shell on TCP 6200 when a username contains a smiley.",
+  "destructive": "execution",
+  "crashExpected": false,
+  "warning": "The full exploit opens a shell or runs a command inside the disposable target container only.",
+  "blastRadius": "Only the disposable target container and the lab internal network.",
+  "licensePolicy": "compat-gpl3",
+  "licenses": {
+    "target": "See patch.md and target/Containerfile; upstream image is pinned by digest.",
+    "exploit": "GPL-3.0-or-later (original Crucible reimplementation from the public advisory).",
+    "redistributable": true,
+    "notes": "No unlicensed PoC code is copied; the exploit is a reimplementation with its target guard."
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 0.5,
+    "minCpus": 0.25,
+    "memoryMb": 128,
+    "minMemoryMb": 96,
+    "memorySwapMb": 128,
+    "pids": 64,
+    "nofile": 512,
+    "diskMb": 128,
+    "runtimeMaxSec": 600,
+    "stopTimeoutSec": 2
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 256,
+    "pids": 128,
+    "timeoutSec": 120
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64"
+    ],
+    "kind": "build",
+    "image": null,
+    "patchedImage": null,
+    "patchedRecipe": null,
+    "baseImage": "docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
+    "containerfile": "target/Containerfile",
+    "buildArgs": {
+      "VARIANT": "vulnerable"
+    },
+    "patchedBuildArgs": {
+      "VARIANT": "patched"
+    },
+    "containerPort": 21,
+    "health": {
+      "type": "tcp",
+      "path": "/",
+      "expectStatus": 200,
+      "timeoutSec": 180
+    },
+    "shell": [
+      "/bin/sh"
+    ]
+  },
+  "schema": "crucible.lab/v1",
+  "id": "vsftpd-backdoor",
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "vulnerable": {
+    "marker": "CRUCIBLE_VITE_MARKER",
+    "maxAttempts": 2,
+    "timeoutSec": 90
+  },
+  "patched": {
+    "markerAbsent": true,
+    "targetHealthy": true
+  },
+  "reset": {
+    "portsClosed": true,
+    "containersGone": true,
+    "networkGone": true,
+    "volumesGone": true
+  },
+  "limits": {
+    "memoryMb": 256,
+    "pids": 256,
+    "hostLoadMax": 4.0
+  }
+}

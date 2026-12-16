@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/spring-webmvc@sha256:04ef9147d7c73b5853936736ca2af66bbfc2a026dc3968a7ffdba21a0b78dd07

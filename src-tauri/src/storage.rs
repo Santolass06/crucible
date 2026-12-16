@@ -17,7 +17,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -269,6 +269,37 @@ CREATE INDEX IF NOT EXISTS arsenal_runs_project_idx ON arsenal_runs(project_id, 
 CREATE INDEX IF NOT EXISTS msf_modules_installed_idx ON msf_modules(installed_at DESC);
 CREATE INDEX IF NOT EXISTS msf_payloads_project_idx ON msf_payloads(project_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS msf_lab_sessions_project_idx ON msf_lab_sessions(project_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS lab_sessions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    lab_id TEXT NOT NULL,
+    variant TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    result TEXT NOT NULL,
+    network_name TEXT NOT NULL,
+    container_name TEXT NOT NULL,
+    nft_table TEXT NOT NULL,
+    image_ref TEXT NOT NULL,
+    subnet TEXT NOT NULL,
+    target_ip TEXT NOT NULL,
+    target_host TEXT NOT NULL,
+    target_port INTEGER NOT NULL,
+    limits_json TEXT NOT NULL,
+    transcript TEXT NOT NULL,
+    progress_json TEXT NOT NULL,
+    result_detail TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    reset_at INTEGER,
+    replayed_from TEXT
+);
+CREATE TABLE IF NOT EXISTS lab_images (
+    image_ref TEXT PRIMARY KEY,
+    digest TEXT NOT NULL,
+    approved_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lab_sessions_project_idx ON lab_sessions(project_id, created_at DESC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -314,6 +345,11 @@ const MAX_MSF_PAYLOAD_LIST: usize = 200;
 const MAX_MSF_LAB_SESSIONS: usize = 500;
 const MAX_MSF_LAB_SESSION_LIST: usize = 200;
 const MAX_MSF_LAB_TRANSCRIPT_BYTES: usize = 256 * 1024;
+const MAX_LAB_SESSIONS: usize = 500;
+const MAX_LAB_SESSION_LIST: usize = 200;
+const MAX_LAB_TRANSCRIPT_BYTES: usize = 256 * 1024;
+const MAX_LAB_JSON_BYTES: usize = 16 * 1024;
+const MAX_LAB_DETAIL_CHARS: usize = 4000;
 const MAX_HANDSHAKE_NAME_CHARS: usize = 120;
 const MAX_HANDSHAKE_TEXT_CHARS: usize = 4000;
 const MAX_INDEX_TITLE_CHARS: usize = 500;
@@ -894,6 +930,42 @@ pub struct MsfLabSessionRecord {
     pub created_at: i64,
     pub updated_at: i64,
     pub reset_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabSessionRecord {
+    pub id: String,
+    pub project_id: String,
+    pub lab_id: String,
+    pub variant: String,
+    pub run_id: String,
+    pub status: String,
+    pub result: String,
+    pub network_name: String,
+    pub container_name: String,
+    pub nft_table: String,
+    pub image_ref: String,
+    pub subnet: String,
+    pub target_ip: String,
+    pub target_host: String,
+    pub target_port: u16,
+    pub limits_json: String,
+    pub transcript: String,
+    pub progress_json: String,
+    pub result_detail: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub reset_at: Option<i64>,
+    pub replayed_from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabImageRecord {
+    pub image_ref: String,
+    pub digest: String,
+    pub approved_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2391,6 +2463,172 @@ impl Store {
         })
     }
 
+    pub fn insert_lab_session(&self, record: &LabSessionRecord) -> Result<(), AppError> {
+        validate_lab_session(record)?;
+        self.with_connection(|connection| {
+            ensure_project(connection, &record.project_id)?;
+            connection.execute(
+                "INSERT INTO lab_sessions (id, project_id, lab_id, variant, run_id, status, \
+                 result, network_name, container_name, nft_table, image_ref, subnet, target_ip, \
+                 target_host, target_port, limits_json, transcript, progress_json, result_detail, \
+                 created_at, updated_at, reset_at, replayed_from) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
+                 ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
+                params![
+                    record.id,
+                    record.project_id,
+                    record.lab_id,
+                    record.variant,
+                    record.run_id,
+                    record.status,
+                    record.result,
+                    record.network_name,
+                    record.container_name,
+                    record.nft_table,
+                    record.image_ref,
+                    record.subnet,
+                    record.target_ip,
+                    record.target_host,
+                    record.target_port,
+                    record.limits_json,
+                    record.transcript,
+                    record.progress_json,
+                    record.result_detail,
+                    record.created_at,
+                    record.updated_at,
+                    record.reset_at,
+                    record.replayed_from
+                ],
+            )?;
+            connection.execute(
+                "DELETE FROM lab_sessions WHERE project_id = ?1 AND id NOT IN \
+                 (SELECT id FROM lab_sessions WHERE project_id = ?1 \
+                  ORDER BY created_at DESC, id DESC LIMIT ?2)",
+                params![record.project_id, MAX_LAB_SESSIONS as i64],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_lab_session(&self, record: &LabSessionRecord) -> Result<(), AppError> {
+        validate_lab_session(record)?;
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE lab_sessions SET variant = ?2, run_id = ?3, status = ?4, result = ?5, \
+                 network_name = ?6, container_name = ?7, nft_table = ?8, image_ref = ?9, \
+                 subnet = ?10, target_ip = ?11, target_host = ?12, target_port = ?13, \
+                 limits_json = ?14, transcript = ?15, progress_json = ?16, result_detail = ?17, \
+                 updated_at = ?18, reset_at = ?19, replayed_from = ?20 WHERE id = ?1",
+                params![
+                    record.id,
+                    record.variant,
+                    record.run_id,
+                    record.status,
+                    record.result,
+                    record.network_name,
+                    record.container_name,
+                    record.nft_table,
+                    record.image_ref,
+                    record.subnet,
+                    record.target_ip,
+                    record.target_host,
+                    record.target_port,
+                    record.limits_json,
+                    record.transcript,
+                    record.progress_json,
+                    record.result_detail,
+                    record.updated_at,
+                    record.reset_at,
+                    record.replayed_from
+                ],
+            )?;
+            if changed == 0 {
+                return Err(AppError::invalid(format!(
+                    "unknown lab session: {}",
+                    record.id
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn get_lab_session(&self, id: &str) -> Result<Option<LabSessionRecord>, AppError> {
+        validate_audit_id("lab session id", id)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT id, project_id, lab_id, variant, run_id, status, result, \
+                     network_name, container_name, nft_table, image_ref, subnet, target_ip, \
+                     target_host, target_port, limits_json, transcript, progress_json, \
+                     result_detail, created_at, updated_at, reset_at, replayed_from \
+                     FROM lab_sessions WHERE id = ?1",
+                    [id],
+                    lab_session_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn list_lab_sessions(
+        &self,
+        project_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<LabSessionRecord>, AppError> {
+        let limit = limit.clamp(1, MAX_LAB_SESSION_LIST);
+        self.with_connection(|connection| {
+            if let Some(project_id) = project_id {
+                ensure_project(connection, project_id)?;
+            }
+            let mut statement = connection.prepare(
+                "SELECT id, project_id, lab_id, variant, run_id, status, result, \
+                 network_name, container_name, nft_table, image_ref, subnet, target_ip, \
+                 target_host, target_port, limits_json, transcript, progress_json, \
+                 result_detail, created_at, updated_at, reset_at, replayed_from \
+                 FROM lab_sessions WHERE (?1 IS NULL OR project_id = ?1) \
+                 ORDER BY created_at DESC, rowid DESC LIMIT ?2",
+            )?;
+            let rows =
+                statement.query_map(params![project_id, limit as i64], lab_session_from_row)?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn approve_lab_image(&self, record: &LabImageRecord) -> Result<(), AppError> {
+        validate_lab_image(record)?;
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO lab_images (image_ref, digest, approved_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(image_ref) DO UPDATE SET digest = excluded.digest, \
+                 approved_at = excluded.approved_at",
+                params![record.image_ref, record.digest, record.approved_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_lab_image(&self, image_ref: &str) -> Result<Option<LabImageRecord>, AppError> {
+        validate_audit_text("lab image reference", image_ref, 1, 512)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT image_ref, digest, approved_at FROM lab_images WHERE image_ref = ?1",
+                    [image_ref],
+                    |row| {
+                        Ok(LabImageRecord {
+                            image_ref: row.get(0)?,
+                            digest: row.get(1)?,
+                            approved_at: row.get(2)?,
+                        })
+                    },
+                )
+                .optional()?)
+        })
+    }
+
     pub fn index_document(
         &self,
         kind: SearchKind,
@@ -3019,6 +3257,97 @@ fn validate_msf_lab_session(record: &MsfLabSessionRecord) -> Result<(), AppError
     }
     if record.reset_at.is_some_and(|at| at <= 0) {
         return Err(AppError::invalid("msf lab reset timestamp is invalid"));
+    }
+    Ok(())
+}
+
+fn validate_lab_session(record: &LabSessionRecord) -> Result<(), AppError> {
+    validate_audit_id("lab session id", &record.id)?;
+    validate_audit_id("lab run id", &record.run_id)?;
+    validate_audit_text("lab project", &record.project_id, 1, 128)?;
+    validate_audit_id("lab id", &record.lab_id)?;
+    if !["vulnerable", "patched"].contains(&record.variant.as_str()) {
+        return Err(AppError::invalid("lab session variant is invalid"));
+    }
+    if ![
+        "running",
+        "stopped",
+        "reset",
+        "replayed",
+        "failed",
+        "cleanup_failed",
+    ]
+    .contains(&record.status.as_str())
+    {
+        return Err(AppError::invalid("lab session status is invalid"));
+    }
+    if !["none", "exploited", "patched_held", "failed"].contains(&record.result.as_str()) {
+        return Err(AppError::invalid("lab session result is invalid"));
+    }
+    for (label, value, max) in [
+        ("network name", record.network_name.as_str(), 128),
+        ("container name", record.container_name.as_str(), 128),
+        ("nft table", record.nft_table.as_str(), 128),
+        ("image reference", record.image_ref.as_str(), 512),
+        ("subnet", record.subnet.as_str(), 64),
+        ("target ip", record.target_ip.as_str(), 64),
+        ("target host", record.target_host.as_str(), 253),
+    ] {
+        validate_audit_text(label, value, 1, max)?;
+    }
+    if record.target_port == 0 {
+        return Err(AppError::invalid("lab target port is invalid"));
+    }
+    if record.transcript.len() > MAX_LAB_TRANSCRIPT_BYTES || record.transcript.contains('\0') {
+        return Err(AppError::invalid("lab transcript is invalid"));
+    }
+    if record.result_detail.chars().count() > MAX_LAB_DETAIL_CHARS
+        || record.result_detail.contains('\0')
+    {
+        return Err(AppError::invalid("lab result detail is invalid"));
+    }
+    for (label, text) in [
+        ("lab limits", record.limits_json.as_str()),
+        ("lab progress", record.progress_json.as_str()),
+    ] {
+        if text.len() > MAX_LAB_JSON_BYTES {
+            return Err(AppError::invalid(format!("{label} is too large")));
+        }
+        let value: serde_json::Value = serde_json::from_str(text)
+            .map_err(|_| AppError::invalid(format!("{label} must be JSON")))?;
+        if !value.is_object() {
+            return Err(AppError::invalid(format!("{label} must be a JSON object")));
+        }
+    }
+    if record.created_at <= 0 || record.updated_at < record.created_at {
+        return Err(AppError::invalid("lab session timestamps are invalid"));
+    }
+    if record.reset_at.is_some_and(|at| at <= 0) {
+        return Err(AppError::invalid("lab reset timestamp is invalid"));
+    }
+    if let Some(replayed_from) = &record.replayed_from {
+        validate_audit_id("lab replayed_from", replayed_from)?;
+    }
+    Ok(())
+}
+
+fn validate_lab_image(record: &LabImageRecord) -> Result<(), AppError> {
+    validate_audit_text("lab image reference", &record.image_ref, 1, 512)?;
+    if record.digest.len() != 71
+        || !record.digest.starts_with("sha256:")
+        || !record.digest[7..]
+            .chars()
+            .all(|character| character.is_ascii_hexdigit() || ('a'..='f').contains(&character))
+    {
+        return Err(AppError::invalid("lab image digest is invalid"));
+    }
+    if !record.image_ref.ends_with(&format!("@{}", record.digest)) {
+        return Err(AppError::invalid(
+            "lab image digest must match the pinned reference",
+        ));
+    }
+    if record.approved_at <= 0 {
+        return Err(AppError::invalid("lab image approval timestamp is invalid"));
     }
     Ok(())
 }
@@ -3654,6 +3983,34 @@ fn msf_lab_session_from_row(row: &Row<'_>) -> rusqlite::Result<MsfLabSessionReco
         created_at: row.get(9)?,
         updated_at: row.get(10)?,
         reset_at: row.get(11)?,
+    })
+}
+
+fn lab_session_from_row(row: &Row<'_>) -> rusqlite::Result<LabSessionRecord> {
+    Ok(LabSessionRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        lab_id: row.get(2)?,
+        variant: row.get(3)?,
+        run_id: row.get(4)?,
+        status: row.get(5)?,
+        result: row.get(6)?,
+        network_name: row.get(7)?,
+        container_name: row.get(8)?,
+        nft_table: row.get(9)?,
+        image_ref: row.get(10)?,
+        subnet: row.get(11)?,
+        target_ip: row.get(12)?,
+        target_host: row.get(13)?,
+        target_port: row.get(14)?,
+        limits_json: row.get(15)?,
+        transcript: row.get(16)?,
+        progress_json: row.get(17)?,
+        result_detail: row.get(18)?,
+        created_at: row.get(19)?,
+        updated_at: row.get(20)?,
+        reset_at: row.get(21)?,
+        replayed_from: row.get(22)?,
     })
 }
 
@@ -4737,5 +5094,104 @@ mod tests {
         assert_eq!(path.parent(), Some(store.jobs_dir()));
         assert!(path.starts_with(store.jobs_dir()));
         assert!(!path.to_string_lossy().contains(".."));
+    }
+
+    #[test]
+    fn schema_v7_database_migrates_to_v8_without_losing_rows() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        let store = Store::open(&path).expect("create schema");
+        drop(store);
+        {
+            let connection = Connection::open(&path).expect("open v7");
+            connection
+                .execute_batch(
+                    "DROP TABLE lab_sessions;
+                     DROP TABLE lab_images;
+                     INSERT INTO msf_lab_sessions (id, project_id, exercise_id, run_id, target_host,
+                        target_port, status, transcript, code_json, created_at, updated_at, reset_at)
+                     VALUES ('msf-lab-v7', 'scratch', 'http-version-scan', 'msf-run-v7', '127.0.0.1',
+                        45678, 'active', 'msf6 > ', '[]', 100, 100, NULL);
+                     PRAGMA user_version = 7;",
+                )
+                .expect("seed v7 rows");
+        }
+        let store = Store::open(&path).expect("migrate v7 to v8");
+        let version: i64 = store
+            .with_connection(|connection| {
+                Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+            })
+            .expect("version");
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(
+            store
+                .get_msf_lab_session("msf-lab-v7")
+                .expect("msf session")
+                .expect("exists")
+                .run_id,
+            "msf-run-v7"
+        );
+        let session = LabSessionRecord {
+            id: "lab-v8".to_string(),
+            project_id: "scratch".to_string(),
+            lab_id: "reflected-xss".to_string(),
+            variant: "vulnerable".to_string(),
+            run_id: "lab-run-v8".to_string(),
+            status: "running".to_string(),
+            result: "none".to_string(),
+            network_name: "crucible-lab-reflected-xss-1".to_string(),
+            container_name: "crucible-lab-reflected-xss-1-target".to_string(),
+            nft_table: "crucible_lab_1".to_string(),
+            image_ref: "localhost/crucible-lab-reflected-xss-vulnerable:local".to_string(),
+            subnet: "10.42.50.0/24".to_string(),
+            target_ip: "10.42.50.2".to_string(),
+            target_host: "127.0.0.1".to_string(),
+            target_port: 32768,
+            limits_json: "{\"cpus\":0.5,\"memoryMb\":192}".to_string(),
+            transcript: String::new(),
+            progress_json: "{\"targetStarted\":true}".to_string(),
+            result_detail: String::new(),
+            created_at: 200,
+            updated_at: 200,
+            reset_at: None,
+            replayed_from: None,
+        };
+        store
+            .insert_lab_session(&session)
+            .expect("insert lab session");
+        assert_eq!(
+            store.get_lab_session("lab-v8").expect("lab session"),
+            Some(session.clone())
+        );
+        let mut reset = session;
+        reset.status = "reset".to_string();
+        reset.reset_at = Some(300);
+        reset.updated_at = 300;
+        store
+            .update_lab_session(&reset)
+            .expect("update lab session");
+        assert_eq!(
+            store
+                .list_lab_sessions(Some("scratch"), 20)
+                .expect("list")
+                .len(),
+            1
+        );
+        let image_ref = "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8";
+        let image = LabImageRecord {
+            image_ref: image_ref.to_string(),
+            digest: "sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8"
+                .to_string(),
+            approved_at: 400,
+        };
+        store.approve_lab_image(&image).expect("approve image");
+        assert_eq!(store.get_lab_image(image_ref).expect("image"), Some(image));
+        let bad = LabImageRecord {
+            image_ref: "docker.io/library/python:3.12-alpine".to_string(),
+            digest: "sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8"
+                .to_string(),
+            approved_at: 1,
+        };
+        assert!(store.approve_lab_image(&bad).is_err());
     }
 }

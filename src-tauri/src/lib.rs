@@ -13,6 +13,8 @@ mod error;
 pub mod helper;
 pub mod hydra;
 pub mod jobs;
+pub mod lab;
+pub mod lab_content;
 pub mod lan;
 pub mod msf;
 pub mod msf_lab;
@@ -61,12 +63,12 @@ fn app_info() -> AppInfo {
     }
 }
 
-struct TauriTerminalSink {
+pub(crate) struct TauriTerminalSink {
     app: AppHandle,
 }
 
 impl TauriTerminalSink {
-    fn new(app: AppHandle) -> Self {
+    pub(crate) fn new(app: AppHandle) -> Self {
         Self { app }
     }
 }
@@ -221,6 +223,8 @@ pub fn run() {
         .setup(|app| {
             let store =
                 Store::open_default().map_err(|error| std::io::Error::other(error.message))?;
+            let cleanup_store = store.clone();
+            std::thread::spawn(move || lab::cleanup_orphans_best_effort(&cleanup_store));
             app.manage(store);
             app.manage(TerminalManager::new());
             Ok(())
@@ -316,6 +320,23 @@ pub fn run() {
             msf_lab::msf_lab_save_transcript,
             msf_lab::msf_lab_reset,
             msf_lab::msf_lab_replay,
+            lab::lab_catalog,
+            lab::lab_detail,
+            lab::lab_image_plan,
+            lab::lab_image_pull,
+            lab::lab_start,
+            lab::lab_sessions,
+            lab::lab_session,
+            lab::lab_stop,
+            lab::lab_restart,
+            lab::lab_reset,
+            lab::lab_replay,
+            lab::lab_run_exploit,
+            lab::lab_probe_isolation,
+            lab::lab_cleanup,
+            lab::lab_save_transcript,
+            lab::lab_mark_progress,
+            lab::lab_shell_open,
             list_projects,
             create_project,
             set_active_project,

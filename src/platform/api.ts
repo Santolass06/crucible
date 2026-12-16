@@ -2692,3 +2692,349 @@ export async function msfLabReplay(sessionId: string): Promise<MsfLabSession> {
   if (!isTauri()) return (await import("./msf-demo")).msfLabReplay(sessionId);
   return invoke<MsfLabSession>("msf_lab_replay", { sessionId });
 }
+
+export type LabHostInfo = {
+  arch: string;
+  cpus: number;
+  memoryMb: number;
+  cpuBudget: number;
+  memoryBudgetMb: number;
+  podmanVersion: string | null;
+  podmanAvailable: boolean;
+};
+
+export type LabCatalogEntry = {
+  id: string;
+  title: string;
+  conceptId: string;
+  track: string;
+  tier: string;
+  catalogTier: number;
+  difficulty: string;
+  effort: string;
+  timeMinutes: number;
+  recommended: boolean;
+  prerequisites: string[];
+  cves: string[];
+  cvss: number | null;
+  kev: boolean;
+  category: string;
+  summary: string;
+  destructive: string;
+  crashExpected: boolean;
+  warning: string | null;
+  targetKind: string;
+  runtimeState: string;
+  runtimeNote: string;
+};
+
+export type LabPathView = {
+  id: string;
+  name: string;
+  track: string;
+  description: string;
+  labs: string[];
+};
+
+export type LabCatalogView = {
+  host: LabHostInfo;
+  labs: LabCatalogEntry[];
+  paths: LabPathView[];
+};
+
+export type LabImagePlan = {
+  labId: string;
+  variant: string;
+  kind: string;
+  reference: string | null;
+  digest: string | null;
+  local: boolean;
+  approved: boolean;
+  baseReference: string | null;
+  baseDigest: string | null;
+  baseLocal: boolean;
+  built: boolean;
+  canPull: boolean;
+  canStart: boolean;
+  note: string;
+};
+
+export type LabImagePlans = {
+  vulnerable: LabImagePlan;
+  patched: LabImagePlan;
+  attacker: LabImagePlan;
+};
+
+export type LabHealthSpec = {
+  type: string;
+  path: string;
+  expectStatus: number;
+  timeoutSec: number;
+};
+
+export type LabTargetSpec = {
+  type: string;
+  runtime: string;
+  arch: string[];
+  kind: string;
+  image: string | null;
+  patchedImage: string | null;
+  patchedRecipe: string | null;
+  baseImage: string | null;
+  containerfile: string;
+  buildArgs: Record<string, string> | null;
+  patchedBuildArgs: Record<string, string> | null;
+  containerPort: number;
+  health: LabHealthSpec;
+  shell: string[];
+};
+
+export type LabManifest = {
+  schema: string;
+  id: string;
+  title: string;
+  conceptId: string;
+  track: string;
+  tier: string;
+  catalogTier: number;
+  difficulty: string;
+  effort: string;
+  timeMinutes: number;
+  recommended: boolean;
+  prerequisites: string[];
+  cves: string[];
+  cvss: number | null;
+  kev: boolean;
+  category: string;
+  summary: string;
+  destructive: string;
+  crashExpected: boolean;
+  warning: string | null;
+  blastRadius: string;
+  licensePolicy: string;
+  licenses: {
+    target: string;
+    exploit: string;
+    redistributable: boolean;
+    notes: string;
+  };
+  tests: string[];
+  target: LabTargetSpec;
+  network: {
+    internal: boolean;
+    egress: string;
+    publish: string;
+    dns: boolean;
+    subnetPool: string;
+  };
+  limits: {
+    cpus: number;
+    minCpus: number;
+    memoryMb: number;
+    minMemoryMb: number;
+    memorySwapMb: number;
+    pids: number;
+    nofile: number;
+    diskMb: number;
+    runtimeMaxSec: number;
+    stopTimeoutSec: number;
+  };
+  attacker: {
+    image: string;
+    command: string[];
+    cpus: number;
+    memoryMb: number;
+    pids: number;
+    timeoutSec: number;
+  };
+  reset: {
+    strategy: string;
+    wipeVolumes: boolean;
+    verify: string[];
+  };
+  content: {
+    briefing: string;
+    walkthrough: string;
+    exploit: string;
+    patch: string;
+    detect: string;
+    expected: string;
+  };
+};
+
+export type LabExpected = {
+  vulnerable: { marker: string; maxAttempts: number; timeoutSec: number };
+  patched: { markerAbsent: boolean; targetHealthy: boolean };
+  reset: { portsClosed: boolean; containersGone: boolean; networkGone: boolean; volumesGone: boolean };
+  limits: { memoryMb: number; pids: number; hostLoadMax: number };
+};
+
+export type LabDetailView = {
+  entry: LabCatalogEntry;
+  manifest: LabManifest;
+  expected: LabExpected;
+  readme: string;
+  patch: string;
+  detect: string;
+  exploit: string;
+  containerfile: string;
+  images: LabImagePlans;
+};
+
+export type LabProgress = {
+  briefing: boolean;
+  targetStarted: boolean;
+  exploitRun: boolean;
+  patchedControl: boolean;
+  reset: boolean;
+  isolationChecked: boolean;
+};
+
+export type LabRuntimeLimits = {
+  cpus: number;
+  memoryMb: number;
+  pids: number;
+  nofile: number;
+  diskMb: number;
+  runtimeMaxSec: number;
+  stopTimeoutSec: number;
+};
+
+export type LabSessionView = {
+  id: string;
+  projectId: string;
+  labId: string;
+  variant: string;
+  runId: string;
+  status: string;
+  result: string;
+  networkName: string;
+  containerName: string;
+  nftTable: string;
+  imageRef: string;
+  subnet: string;
+  targetIp: string;
+  targetHost: string;
+  targetPort: number;
+  limits: LabRuntimeLimits;
+  transcript: string;
+  progress: LabProgress;
+  resultDetail: string;
+  createdAt: number;
+  updatedAt: number;
+  resetAt: number | null;
+  replayedFrom: string | null;
+};
+
+export type LabIsolationReport = {
+  sessionId: string;
+  gatewayBlocked: boolean;
+  publicBlocked: boolean;
+  metadataBlocked: boolean;
+  dnsBlocked: boolean;
+  capsDropped: boolean;
+  noHostMounts: boolean;
+  noPodmanSocket: boolean;
+  noPrivileged: boolean;
+  noHostNetwork: boolean;
+  loopbackPublished: boolean;
+  memoryLimited: boolean;
+  pidsLimited: boolean;
+  passed: boolean;
+  detail: string;
+};
+
+export type LabOrphanReport = {
+  containersRemoved: number;
+  networksRemoved: number;
+  volumesRemoved: number;
+  sessionsMarked: number;
+  detail: string;
+};
+
+export async function labCatalog(): Promise<LabCatalogView> {
+  if (!isTauri()) return (await import("./lab-demo")).labCatalog();
+  return invoke<LabCatalogView>("lab_catalog");
+}
+
+export async function labDetail(labId: string): Promise<LabDetailView> {
+  if (!isTauri()) return (await import("./lab-demo")).labDetail(labId);
+  return invoke<LabDetailView>("lab_detail", { labId });
+}
+
+export async function labImagePull(
+  labId: string,
+  variant: string,
+  digest: string,
+  confirmed: boolean,
+): Promise<LabImagePlan> {
+  if (!isTauri()) return (await import("./lab-demo")).labImagePull(labId, variant, digest, confirmed);
+  return invoke<LabImagePlan>("lab_image_pull", { labId, variant, digest, confirmed });
+}
+
+export async function labStart(
+  labId: string,
+  projectId?: string,
+  variant = "vulnerable",
+  cpus?: number | null,
+  memoryMb?: number | null,
+): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labStart(labId, projectId, variant);
+  return invoke<LabSessionView>("lab_start", {
+    labId,
+    projectId: projectId ?? null,
+    variant,
+    cpus: cpus ?? null,
+    memoryMb: memoryMb ?? null,
+  });
+}
+
+export async function labSessions(projectId?: string, limit = 50): Promise<LabSessionView[]> {
+  if (!isTauri()) return (await import("./lab-demo")).labSessions(projectId, limit);
+  return invoke<LabSessionView[]>("lab_sessions", { projectId, limit });
+}
+
+export async function labStop(sessionId: string): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labStop(sessionId);
+  return invoke<LabSessionView>("lab_stop", { sessionId });
+}
+
+export async function labRestart(sessionId: string): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labRestart(sessionId);
+  return invoke<LabSessionView>("lab_restart", { sessionId });
+}
+
+export async function labReset(sessionId: string): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labReset(sessionId);
+  return invoke<LabSessionView>("lab_reset", { sessionId });
+}
+
+export async function labReplay(sessionId: string): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labReplay(sessionId);
+  return invoke<LabSessionView>("lab_replay", { sessionId });
+}
+
+export async function labRunExploit(sessionId: string): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labRunExploit(sessionId);
+  return invoke<LabSessionView>("lab_run_exploit", { sessionId });
+}
+
+export async function labProbeIsolation(sessionId: string): Promise<LabIsolationReport> {
+  if (!isTauri()) return (await import("./lab-demo")).labProbeIsolation(sessionId);
+  return invoke<LabIsolationReport>("lab_probe_isolation", { sessionId });
+}
+
+export async function labCleanup(): Promise<LabOrphanReport> {
+  if (!isTauri()) return (await import("./lab-demo")).labCleanup();
+  return invoke<LabOrphanReport>("lab_cleanup");
+}
+
+export async function labSaveTranscript(sessionId: string, transcript: string): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labSaveTranscript(sessionId, transcript);
+  return invoke<LabSessionView>("lab_save_transcript", { sessionId, transcript });
+}
+
+export async function labMarkProgress(sessionId: string, step: string): Promise<LabSessionView> {
+  if (!isTauri()) return (await import("./lab-demo")).labMarkProgress(sessionId, step);
+  return invoke<LabSessionView>("lab_mark_progress", { sessionId, step });
+}

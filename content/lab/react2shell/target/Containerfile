@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/nextjs@sha256:baa0c3f6c76ccb4106b7e276a0253749c0744a08214d723f625698cb9968df4e

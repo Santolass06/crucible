@@ -1,0 +1,116 @@
+{
+  "title": "PHP2Shell: worker state after an OOM longjmp",
+  "conceptId": "web.memory.php2shell",
+  "track": "Web & API",
+  "tier": "T2",
+  "catalogTier": 1,
+  "difficulty": "advanced",
+  "effort": "M",
+  "timeMinutes": 90,
+  "recommended": false,
+  "prerequisites": [],
+  "cves": [
+    "CVE-2026-109618",
+    "CVE-2026-109619"
+  ],
+  "cvss": 9.8,
+  "kev": true,
+  "category": "web",
+  "summary": "An OOM longjmp leaves PHP request state stale across worker reuse; the patched release fixes the engine.",
+  "destructive": "availability",
+  "crashExpected": true,
+  "warning": "The exploit intentionally exhausts the PHP target memory and can kill Apache children; it runs only inside the disposable container with memory and PID caps.",
+  "blastRadius": "The disposable PHP container on the internal lab network; cgroup memory/PID limits contain the OOM.",
+  "licensePolicy": "compat-gpl3",
+  "licenses": {
+    "target": "See patch.md and target/Containerfile; upstream image is pinned by digest.",
+    "exploit": "GPL-3.0-or-later (original Crucible reimplementation from the public advisory).",
+    "redistributable": true,
+    "notes": "No unlicensed PoC code is copied; the exploit is a reimplementation with its target guard."
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T6",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 1.0,
+    "minCpus": 0.5,
+    "memoryMb": 512,
+    "minMemoryMb": 256,
+    "memorySwapMb": 512,
+    "pids": 128,
+    "nofile": 512,
+    "diskMb": 128,
+    "runtimeMaxSec": 300,
+    "stopTimeoutSec": 5
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 256,
+    "pids": 128,
+    "timeoutSec": 120
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64"
+    ],
+    "kind": "image",
+    "image": "docker.io/library/php@sha256:60111400ff77bdc44fa79b4f072afe49a42abba71e0846ad496be4761dc9c11a",
+    "patchedImage": "docker.io/library/php@sha256:884f64b47174de2c0e813270fe7b24a18605729fcebe201302d98c38805530d0",
+    "patchedRecipe": null,
+    "baseImage": null,
+    "containerfile": "target/Containerfile",
+    "buildArgs": null,
+    "patchedBuildArgs": null,
+    "containerPort": 80,
+    "health": {
+      "type": "tcp",
+      "path": "/",
+      "expectStatus": 200,
+      "timeoutSec": 120
+    },
+    "shell": [
+      "/bin/bash"
+    ]
+  },
+  "schema": "crucible.lab/v1",
+  "id": "php2shell",
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

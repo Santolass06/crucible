@@ -1,0 +1,7 @@
+FROM docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8
+ARG VARIANT=vulnerable
+ENV VARIANT=${VARIANT}
+WORKDIR /app
+COPY app.py /app/app.py
+EXPOSE 8080
+CMD ["python3", "/app/app.py"]

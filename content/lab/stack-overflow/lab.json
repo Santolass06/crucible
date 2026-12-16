@@ -1,0 +1,117 @@
+{
+  "title": "Stack overflow: bytes past the array bound",
+  "conceptId": "memory.stack.overflow",
+  "track": "Memory & Binary",
+  "tier": "T2",
+  "catalogTier": 1,
+  "difficulty": "intermediate",
+  "effort": "S",
+  "timeMinutes": 45,
+  "recommended": false,
+  "prerequisites": [],
+  "cves": [],
+  "cvss": null,
+  "kev": false,
+  "category": "memory",
+  "summary": "A C service copies a line into a fixed stack buffer; the overflow crosses into the adjacent role field.",
+  "destructive": "none",
+  "crashExpected": false,
+  "warning": null,
+  "blastRadius": "Only the disposable target container on its internal lab network.",
+  "licensePolicy": "original",
+  "licenses": {
+    "target": "GPL-3.0-or-later (original Crucible code)",
+    "exploit": "GPL-3.0-or-later (original Crucible code)",
+    "redistributable": true,
+    "notes": "Original code and text; no upstream lab content is bundled."
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 0.5,
+    "minCpus": 0.25,
+    "memoryMb": 128,
+    "minMemoryMb": 96,
+    "memorySwapMb": 128,
+    "pids": 64,
+    "nofile": 512,
+    "diskMb": 32,
+    "runtimeMaxSec": 600,
+    "stopTimeoutSec": 2
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 192,
+    "pids": 128,
+    "timeoutSec": 60
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64",
+      "arm64"
+    ],
+    "kind": "build",
+    "image": null,
+    "patchedImage": null,
+    "patchedRecipe": null,
+    "baseImage": "docker.io/library/gcc@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15",
+    "containerfile": "target/Containerfile",
+    "buildArgs": {
+      "VARIANT": "vulnerable"
+    },
+    "patchedBuildArgs": {
+      "VARIANT": "patched"
+    },
+    "containerPort": 9090,
+    "health": {
+      "type": "tcp",
+      "path": "/",
+      "expectStatus": 200,
+      "timeoutSec": 60
+    },
+    "shell": [
+      "/server"
+    ]
+  },
+  "schema": "crucible.lab/v1",
+  "id": "stack-overflow",
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

@@ -1,0 +1,16 @@
+FROM docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+ARG VARIANT=vulnerable
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential curl ca-certificates libpam0g-dev libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN if [ "$VARIANT" = "vulnerable" ]; then \
+      curl -fsSL https://github.com/nikdubois/vsftpd-2.3.4-infected/archive/refs/heads/master.tar.gz -o vsftpd.tar.gz; \
+    else \
+      curl -fsSL https://security.appspot.com/downloads/vsftpd-2.3.4.tar.gz -o vsftpd.tar.gz; \
+    fi \
+    && tar -xzf vsftpd.tar.gz --strip-components=1 \
+    && make \
+    && install -m 0755 vsftpd /usr/local/sbin/vsftpd
+COPY vsftpd.conf /etc/vsftpd.conf
+EXPOSE 21
+CMD ["/usr/local/sbin/vsftpd", "/etc/vsftpd.conf"]

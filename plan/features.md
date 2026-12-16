@@ -84,23 +84,27 @@ with no proof is not done. Status values: `planned`, `building`, `done`,
 
 | Feature | User path | Proof | Status |
 |---|---|---|---|
-| Lab runner | Drawer → Lab | Rootless Podman network, start/stop/reset, resource limits, target guard | planned |
-| Lab catalog | Lab | Tracks, tiers, pilots, M4B preview; runner M4B | building |
-| Concept labs | Lab → Web/Memory/Crypto/... | T0 → XSS → CSRF → SQLi → SSRF, then other tracks; vulnerable/patched fixtures | planned |
-| Recommended path | Lab → Paths | Ordered track with prerequisites and progress; recommended labs marked | planned |
-| Lab terminal | Lab → target | Arbitrary commands only inside the disposable target; closed on reset | planned |
-| Lab persistence | Lab → target | Cron/unit/SSH-key demo inside the target; reset removes the marker | planned |
+| Lab runner | Drawer → Lab | Rootless Podman `--internal --disable-dns` network, loopback-only published port, start/stop/restart/reset/replay, memory (no swap)/CPU/PID/nofile/tmpfs limits, target guard, nft link-local drop, orphan cleanup; `fake_podman_lifecycle_start_exploit_isolation_stop_restart_reset_replay`, `target_guard_rejects_public_host_and_gateway_targets`, `limits_are_bounded_by_manifest_minimum_and_host_budget`, `parsers_handle_ports_routes_and_fib_trie`, live pilot/php2shell/orphan tests in `src-tauri/src/lab.rs`, real proof `docs/proof/sprint-10-lab.md` | done |
+| Lab catalog | Lab | Embedded `content/lab/catalog.json` and eleven lab manifests (`crucible.lab/v1`) validated in Rust and guards; tracks, tiers, recommended paths, destructive badges, hardware-incompatible labs hidden, runtime-missing labs show requirement; `embedded_lab_content_and_catalog_are_valid`, `catalog_hides_incompatible_labs_and_marks_runtime_missing_with_a_requirement`, `LabPage.test` | done |
+| Pilot concept labs | Lab → Reflected XSS / SQL injection / Stack overflow | Original vulnerable/patched targets built from pinned bases; exploit runs in attacker container with target guard; vulnerable marker works, patched control holds, reset removes containers/network/volumes/ports and isolation probe passes; live tests `live_podman_pilot_vulnerable_patched_isolation_and_reset`, `live_podman_sql_injection_vulnerable_patched_isolation_and_reset`, `live_podman_stack_overflow_vulnerable_patched_isolation_and_reset`; `docs/proof/sprint-10-lab.md` | done |
+| Tier 1 CVE labs | Lab → Log4Shell / Spring4Shell / PHP2Shell / Vite / React2Shell / Jenkins / Shellshock / vsftpd | Eight content entries with pinned vulnerable images or pinned-base build recipes, walkthrough/patch/detect/exploit/expected, destructive warnings and T1–T7 declarations; content guard `check_lab_content` rejects unsafe networks, unpinned refs, missing warnings/tests/guard/licences; PHP2Shell live start and cgroup containment proven; other Tier1 images not pulled/exercised on the reference host (residual) | done |
+| Remaining concept labs | Lab → Web/Memory/Crypto/... | Stored/DOM XSS, CSRF, SSRF, auth/IDOR, deserialization and Tier 2/3 containers remain M5B | planned |
+| Recommended path | Lab → Paths | Ordered track paths in `content/lab/catalog.json`, lab ids/tracks validated by Rust and guards, cards select labs; `embedded_lab_content_and_catalog_are_valid`, `LabPage.test` | done |
+| Lab terminal | Lab → target shell | `podman exec -it` into the session's named target container through `TerminalManager::open_program`; output buffered replay-once, transcript captured; `live_podman_target_shell_pty_runs_inside_the_container`, `LabPage.test`, `terminal-buffer.test.ts` | done |
+| Lab persistence | Lab → target | Marker written inside the disposable target; reset removes container, network, volumes and ports; live proof in `docs/proof/sprint-10-lab.md` | done |
 | Lab authoring | Lab → Create lab | Template, target, attacker container, walkthrough, patch, detect, expected | planned |
 | Lab package import | Lab → Import `.crucible` | Zip validation, checksum, signature, manifest review, no auto-start | planned |
 | Lab package export | Lab → Share | Re-pack with checksums and signature; no upload | planned |
 | Lab package trust | Settings → Lab packages | Signed key pin; unsigned requires global opt-in or one trust action | planned |
-| Lab review | Lab → completed session | Transcript, commands, exploit source, solution, patch/detection notes, screenshots | planned |
-| Lab replay | Lab → completed session → Replay | Reset target, fresh run id, same lesson; previous transcript kept | planned |
-| Lab learning tabs | Lab → entry | Overview (concept/objectives/prereqs), Guide (hint ladder), Workbench, Review | planned |
-| Exploit walkthrough | Lab → entry | Vulnerability/patch diff, exploit source, detection, expected result | planned |
-| Lab isolation | Lab | Default: no host/LAN route, host mounts, Docker socket, privileged, host network or unpinned image; orphan cleanup | planned |
+| Lab review | Lab → completed session | Transcript, exploit output, exploit source, patch/detection/target viewer, progress checklist, isolation report and session history; `fake_podman_lifecycle_start_exploit_isolation_stop_restart_reset_replay`, `LabPage.test`, `docs/proof/sprint-10-lab.md` | done |
+| Lab replay | Lab → completed session → Replay | Hard reset of old session, fresh session and run id, `replayed_from` link, previous transcript/result kept and status replayed; `fake_podman_lifecycle_start_exploit_isolation_stop_restart_reset_replay`, `LabPage.test` | done |
+| Lab learning tabs | Lab → entry | Briefing, Workbench, code viewer (exploit/patch/detect/target) and Review exist; hint ladder remains M5B | building |
+| Exploit walkthrough | Lab → entry | Exploit source beside briefing, patch, detection and target build; expected marker/patched control/reset checks; `check_lab_content`, `LabPage.test`, embedded content for three pilots and eight Tier1 labs | done |
+| Lab isolation | Lab | Default: `--internal --disable-dns`, no host/LAN route, no host mounts, no Podman socket, no privileged, no host network, unpinned image refused, `--cap-drop ALL`, `no-new-privileges`, loopback-only publish, nft link-local/gateway drop, container-netns low-port sysctl, orphan cleanup; `inspect_fields_guard`, live probe `live_podman_pilot...`, `check_lab_wiring`, `docs/proof/sprint-10-lab.md` | done |
+| Image approval and pull | Lab → image plan | Pinned digest required; `--pull=never` at start; explicit digest review/confirmation records approval and runs `podman pull`; patched recipe shown when no pinned fixed image exists; `settled digest tests`, `bundled_tier1_image_plans_pin_digests_and_missing_patched_recipes_are_explicit`, `LabPage.test`, real pull in `docs/proof/sprint-10-lab.md` | done |
 | Advanced local lab | Lab → Create lab → Advanced | Global opt-in; host-integrated badge; imported packages require `requires_advanced` + explicit trust | planned |
-| Destructive lab | Lab → DoS entry | cgroup limit contains the target; host stays responsive | planned |
+| Destructive lab | Lab → PHP2Shell (availability) | cgroup limits (512 MB, no swap, 128 PIDs, 1 CPU) contain a 1 GiB memory hog (`exit 137`, `memory.events oom 1/oom_kill 1`, container kept running); host MemAvailable stayed above 10% and load below 4×vCPU; `live_podman_php2shell_starts_and_cgroups_contain_a_memory_hog`, `docs/proof/sprint-10-lab.md` | done |
+| Lab content licences | Lab content guard | `licensePolicy` enum, no CC BY-NC-SA content in GPL, pinned image digests, SEED link-only policy; `check_lab_content` and self-test | done |
 | VM lab | Lab → VM entry | Optional QEMU/libvirt; user-supplied ISO checksum; snapshot revert | planned |
 
 ## BLE

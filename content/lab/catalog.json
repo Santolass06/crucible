@@ -1,0 +1,40 @@
+{
+  "schema": "crucible.lab-catalog/v1",
+  "paths": [
+    {
+      "id": "web-fundamentals",
+      "name": "Web fundamentals",
+      "track": "Web & API",
+      "description": "Output encoding and query handling first, then current framework and engine bugs.",
+      "labs": [
+        "reflected-xss",
+        "sql-injection",
+        "shellshock",
+        "log4shell",
+        "spring4shell",
+        "vite-browser-external",
+        "react2shell",
+        "php2shell",
+        "jenkins-cli-file-read"
+      ]
+    },
+    {
+      "id": "network-starter",
+      "name": "Network starter",
+      "track": "Network & Infrastructure",
+      "description": "Service exposure and supply-chain thinking on disposable targets.",
+      "labs": [
+        "vsftpd-backdoor"
+      ]
+    },
+    {
+      "id": "memory-starter",
+      "name": "Memory starter",
+      "track": "Memory & Binary",
+      "description": "Stack layout, bounds checks and the consequence of writing past an array.",
+      "labs": [
+        "stack-overflow"
+      ]
+    }
+  ]
+}

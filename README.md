@@ -14,12 +14,16 @@ desktop product built around four surfaces:
 4. **Metasploit** — the installed `msfconsole` as a standard tool, with curated
    presets, module browser, `msfvenom`, sessions, and explicit user modules.
 
-Status: **Sprint 09 / M4 complete**. The shell, terminal, Nmap, local network,
+Status: **Sprint 10 / M4B complete**. The shell, terminal, Nmap, local network,
 Nuclei, Arsenal, twelve-entry CVE pack, Home Network Audit, WiFi isolation,
-Hydra, Cameradar, project reports and Metasploit normal/lab profiles are
-implemented and gate-green. M4B (rootless Podman lab foundation) is next. See
-[`plan/sprint-09.md`](plan/sprint-09.md), [`plan/sprint-08.md`](plan/sprint-08.md),
-[`plan/CONTEXT.md`](plan/CONTEXT.md) and [`plan/roadmap.md`](plan/roadmap.md).
+Hydra, Cameradar, project reports, Metasploit normal/lab profiles and the
+rootless Podman lab foundation (catalog, eleven labs, three live-proven pilots,
+embedded target shell, reset/replay and isolation probe) are implemented and
+gate-green. M5 (BLE/WhisperPair and GeoMac) is next. See
+[`plan/sprint-10.md`](plan/sprint-10.md),
+[`docs/proof/sprint-10-lab.md`](docs/proof/sprint-10-lab.md),
+[`plan/sprint-09.md`](plan/sprint-09.md), [`plan/CONTEXT.md`](plan/CONTEXT.md)
+and [`plan/roadmap.md`](plan/roadmap.md).
 
 ## Stack
 

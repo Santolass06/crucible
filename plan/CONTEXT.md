@@ -46,9 +46,29 @@ new run id; schema v7 adds `msf_modules`, `msf_payloads`, `msf_lab_sessions`.
 Proof is in `plan/sprint-09.md` and `docs/proof/sprint-09-msf.md` with
 screenshots `docs/screenshots/m4-msf-normal.png`,
 `docs/screenshots/m4-msf-modules.png` and `docs/screenshots/m4-msf-lab.png`.
-The gate is now 317 Rust and 183 frontend tests (500 total; 5 Rust ignored);
-Sprint 09 proof code is `e46b939` and CI run 49837516695 is green in 3m22s on
-`e46b939`; Sprint 06 proof is in
+M4B (Sprint 10) is implemented and gate-green: embedded content for eleven labs
+(`content/lab/<slug>/` schema `crucible.lab/v1`) plus recommended paths
+(`catalog.json`); rootless Podman runner with `--internal --disable-dns`
+networks, loopback-only ports, cgroup memory (no swap)/CPU/PID/nofile/tmpfs
+limits, `--cap-drop ALL`, `no-new-privileges`, container-netns low-port sysctl,
+`podman inspect` isolation guard, nft link-local/gateway drops, health polling,
+target guard, pinned-digest image approval/pull, local `--no-cache` variant
+builds, stop/restart/reset/replay, orphan cleanup, embedded target shell,
+isolation probe and progress checklist; schema v8 adds `lab_sessions` and
+`lab_images`; lazy `LabPage` chunk with catalog filters, destructive badges,
+image review, workbench, code viewer and session history. The three pilots
+(reflected XSS, SQL injection, stack overflow) are live-proven vulnerable/
+patched/isolation/reset; PHP2Shell start and cgroup DoS containment, target PTY,
+orphan cleanup and real UI image pull approval are live-proven; the other Tier1
+CVE content is pinned/guarded but not pulled/exploited live. Proof is in
+`plan/sprint-10.md` and `docs/proof/sprint-10-lab.md` with screenshots
+`docs/screenshots/m4b-lab-catalog.png`,
+`docs/screenshots/m4b-lab-image-review.png`,
+`docs/screenshots/m4b-lab-workbench.png`,
+`docs/screenshots/m4b-lab-replay.png` and
+`docs/screenshots/m4b-lab-shell.png`. The gate is now 329 Rust and 194 frontend
+tests (523 total; 12 Rust ignored); Sprint 09 proof code is `e46b939` and CI
+run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
 `docs/screenshots/m2.5-audit-findings.png`,
 `docs/screenshots/m2.5-retest-results.png`,
@@ -66,11 +86,16 @@ Sprint 09 proof is in `docs/proof/sprint-09-msf.md`). CI 49845024245 is green
 in 3m32s on the proof commit. The post-Sprint-08 proof run remains above for
 history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
-Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the lab
-profile target is the app-owned disposable loopback HTTP fixture, not the M4B
-Podman lab runner. A direct `zip` 2.6.1 dependency (deflate only) was added for
-user module archives. The post-Sprint-08 100x/zero-bug proof in `plan/limits.md`
-was not rerun for Sprint 09.
+Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
+lab profile target remains the app-owned disposable loopback HTTP fixture, while
+the M4B generic lab runner now exists for container labs. A direct `zip` 2.6.1
+dependency (deflate only) was added for user module archives. The post-Sprint-08
+100x/zero-bug proof in `plan/limits.md` was not rerun for Sprint 09 or Sprint
+10; the latest proof is the post-Sprint-09 run at the end of that file. Tier1
+CVE images beyond PHP2Shell (and the pulled Shellshock image used for the UI
+approval proof) were not exercised live on the reference host; Spring4Shell,
+React2Shell and Shellshock have explicit `patchedRecipe` rebuild notes instead
+of a published pinned patched image.
 Mutation testing was attempted with `cargo mutants --in-place` on the diff;
 the Tauri rebuild cost (tens to hundreds of seconds per mutant) prevented a
 complete run, and two partial link-monitor survivors were killed with new unit
@@ -80,8 +105,10 @@ Destructive home-audit content, default-credential attempts, HTTPS/SMB/RDP
 probes outside the home audit's fingerprint scope, a full IEEE OUI database and
 a timestamped token-bucket test remain deferred. M4 (M4A Arsenal execution,
 Hydra, Cameradar, reports; Sprint 09 Metasploit normal and lab profiles,
-msfvenom and sessions) is complete. The next sprint is M4B: rootless Podman lab
-foundation and the Tier 1 container pilots.
+msfvenom and sessions) and M4B (Sprint 10: rootless Podman lab foundation,
+three live-proven pilots and eight Tier 1 CVE labs) are complete. The next
+sprint is M5: BLE / WhisperPair scanner, verification, GATT explorer, Fast Pair
+model lookup and GeoMac.
 
 ## What this is
 
@@ -192,7 +219,8 @@ manager and diagnostics, and no VNC.
   opt-in). Destructive content and default-credential attempts still need an
   owner decision and reviewed spare-device fixtures; the engine, policy model
   and UI gate already support the modes and refuse destructive content.
-- M2.5, M3 WiFi isolation and M4 (Sprints 08 and 09) are complete. The next
-  sprint is M4B: rootless Podman lab foundation, Tier 1 containers and the
-  three pilots. Real Metasploit binaries must be installed to exercise the
-  normal/lab profiles beyond fixture/fake-binary proof.
+- M2.5, M3 WiFi isolation, M4 (Sprints 08 and 09) and M4B (Sprint 10) are
+  complete. The next sprint is M5: BLE / WhisperPair and GeoMac. Real Metasploit
+  binaries must be installed to exercise the normal/lab profiles beyond
+  fixture/fake-binary proof; Tier 1 CVE exploits beyond PHP2Shell start/cgroup
+  containment must be exercised against their pinned images when available.
