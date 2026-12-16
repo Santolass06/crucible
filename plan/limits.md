@@ -2055,8 +2055,9 @@ Date: 2026-12-16. Code at `f69881e` (Sprint 10 feature code `7f175e3`,
 CI record `f69881e`); this proof document follows that code. The measurements
 were taken on the working tree with the same source after the Sprint 10 gate
 and both CI runs were green: feature run 49867183672 green in 4m53s on
-`7f175e3`, and CI record run 49868344703 green in 3m34s on `f69881e`. This
-section supersedes the post-Sprint-09 numbers above.
+`7f175e3`, and CI record run 49868344703 green in 3m34s on `f69881e`. CI run
+49871532347 is green in 5m2s on proof commit `5f0b731`. This section
+supersedes the post-Sprint-09 numbers above.
 
 Environment: the same Arch/Omarchy reference host, now with rootless Podman
 6.2.1 (systemd cgroups) installed and used by the M4B lab runner. Startup is
