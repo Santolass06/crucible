@@ -135,27 +135,26 @@ run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 49444144020 is green in 4m34s on `4dd540d`. Earlier CI runs: 49378818239 on
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
-at the end of `plan/limits.md` (after Sprint 12, measured on `ae562d9`; the
-product run migrated a v4 database to v10, warm runs used schema v10, and the
-Sprint 12 proof is in `docs/proof/sprint-12-ble-hfp.md`). CI 49933984301 is
-green in 5m4s on `450566f`; CI 49934898348 is green in 4m35s on `ae562d9`;
-CI 49939144707 is green in 3m54s on proof commit `eebd242`. The post-Sprint-11
-proof run remains above for history.
+at the end of `plan/limits.md` (after Sprint 13, measured on `a6da411`; the
+product run migrated a v4 database to v11, warm runs used schema v11, and the
+Sprint 13 proof is in `docs/proof/sprint-13-lab-library.md`). CI 49956378649
+is green in 3m59s on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`;
+CI 49953438999 is green in 5m2s on `ab7bcea`; CI 49954304581 is green in 4m35s
+on `692526f`. The post-Sprint-12 proof run remains below for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
 the M4B generic lab runner now exists for container labs. A direct `zip` 2.6.1
 dependency (deflate only) was added for user module archives. The
-100x/zero-bug proof was rerun after Sprint 12 and is at the end of
+100x/zero-bug proof was rerun after Sprint 13 and is at the end of
 `plan/limits.md`; it keeps the prior `bluer`, `p256`, `aes`, `zeroize`,
-`async-trait`, `futures-util`, `rand_core`, system `curl` and bundled
-model/geometry data in the TCB, keeps the package counts at 296 normal / 462
-lock with no new Cargo dependency, and adds the PipeWire 1.6.12/WirePlumber/
-`pactl`/`pw-record` HFP runtime path, the scoped BlueZ `Agent1` pairing path
-and the local recording-encryption key handling at privacy B/C. Sprint 13
-adds `ed25519-dalek` and its curve25519/fiat-crypto crates for `.crucible`
-package signatures (300 normal / 467 lock packages); the 100x/zero-bug proof
-was not rerun for Sprint 13. Tier1
+`async-trait`, `futures-util`, `rand_core`, system `curl`, PipeWire HFP path,
+scoped BlueZ `Agent1` and local recording-key handling in the TCB, and adds
+`ed25519-dalek` and its curve25519/fiat-crypto crates for `.crucible` package
+signatures (300 normal / 467 lock packages). It records 633 passing tests
+(403 Rust + 230 frontend; 13 ignored), warm schema v11 startup 133-153 ms
+window / 1186-1222 ms paint, fresh v4→v11 first migration 175 ms/1206 ms, and
+zero known gate warnings. Tier1
 CVE images beyond PHP2Shell (and the pulled Shellshock image used for the UI
 approval proof) were not exercised live on the reference host; Spring4Shell,
 React2Shell and Shellshock have explicit `patchedRecipe` rebuild notes instead

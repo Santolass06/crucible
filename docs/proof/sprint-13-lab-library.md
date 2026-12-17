@@ -211,8 +211,10 @@ personal data; OCR was checked for the local username and home path.
   lab id; side-by-side multiple versions are not shown in the catalog.
 - Advanced host-integrated local labs (host mounts/privileged/host network/
   Docker socket/unpinned images) remain out of scope and refused.
-- The 100x/zero-bug proof was not rerun for Sprint 13; the new Ed25519 package
-  dependency adds `ed25519-dalek`, `ed25519`, `curve25519-dalek`,
-  `curve25519-dalek-derive` and `fiat-crypto` (300 normal Rust packages / 467
-  lock packages) to the TCB. No claim of universal correctness or security
-  ratios is made.
+- The 100x/zero-bug proof was rerun after Sprint 13 and is recorded at the end
+  of `plan/limits.md` (measured on `a6da411`; 633 passing tests; fresh v4→v11
+  migration first run 175 ms window / 1206 ms paint, warm v11 133-153 ms
+  window / 1186-1222 ms paint). The new Ed25519 package dependency adds
+  `ed25519-dalek`, `ed25519`, `curve25519-dalek`, `curve25519-dalek-derive`
+  and `fiat-crypto` (300 normal Rust packages / 467 lock packages) to the TCB.
+  No claim of universal correctness or security ratios is made.

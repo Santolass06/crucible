@@ -145,5 +145,8 @@ key in `6e09ac5` and CI run 49955744520 is green in 3m53s.
   pulled or run live on the reference host; WebLogic, SambaCry and Heartbleed
   retain documented patched recipes rather than published pinned patched
   images; TeamCity and WebLogic require user-supplied licensed media.
-- 100x/zero-bug proof not rerun for Sprint 13 (new dependency `ed25519-dalek`
-  adds signing crates; counts recorded in proof).
+- The 100x/zero-bug proof was rerun after Sprint 13 and is recorded at the
+  end of `plan/limits.md` (measured on `a6da411`; 633 passing tests; new
+  dependency `ed25519-dalek` adds curve25519/fiat-crypto crates, 300 normal /
+  467 lock packages; fresh v4→v11 migration first 175 ms window / 1206 ms
+  paint, warm v11 133-153 ms window / 1186-1222 ms paint).
