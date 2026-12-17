@@ -183,8 +183,11 @@ exit 0
 - Sprint 13 hardware/tool residuals remain (physical HFP/WhisperPair/WLoc,
   absent real Metasploit/Hydra/Cameradar/Nuclei/SearchSploit/hashcat binaries,
   Tier 2 image pulls, destructive home-audit/default-credential content,
-  physical RF/WPS and shared-adapter reruns). The 100x/zero-bug proof is not
-  rerun for Sprint 14; see `plan/limits.md`.
+  physical RF/WPS and shared-adapter reruns). The 100x/zero-bug proof was
+  rerun after Sprint 14 and is recorded at the end of `plan/limits.md`
+  (measured on `08dab92`; 642 passing tests; 300 normal / 467 lock Rust
+  packages; warm schema v11 startup 139-155 ms window / 1269-1283 ms paint;
+  fresh v4-to-v11 first migration 164 ms / 1319 ms).
 
 ## Reproduce
 

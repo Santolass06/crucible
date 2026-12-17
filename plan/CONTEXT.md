@@ -135,13 +135,13 @@ run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 49444144020 is green in 4m34s on `4dd540d`. Earlier CI runs: 49378818239 on
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
-at the end of `plan/limits.md` (after Sprint 13, measured on `a6da411`; the
+at the end of `plan/limits.md` (after Sprint 14, measured on `08dab92`; the
 product run migrated a v4 database to v11, warm runs used schema v11, and the
-Sprint 13 proof is in `docs/proof/sprint-13-lab-library.md`). CI 50036841899
-is green in 4m58s on proof commit `9b92ded`; CI 49956378649 is green in 3m59s
-on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`; CI 49953438999 is
-green in 5m2s on `ab7bcea`; CI 49954304581 is green in 4m35s on `692526f`. The
-post-Sprint-12 proof run remains below for history.
+Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`). CI 50143706806 is
+green in 5m38s on `08dab92`; CI 50142695202 is green in 4m30s on proof commit
+`b73e299`; CI 50036841899 is green in 4m58s on `9b92ded`; CI 49956378649 is
+green in 3m59s on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`.
+The post-Sprint-13 proof run remains below for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
@@ -202,9 +202,12 @@ proof commit `b73e299`) with screenshots `m6-first-run.png`,
 and interactive polkit authorization remain owner steps because the reference
 user has no passwordless sudo and no polkit agent; clean rootfs pacman
 transaction plus `gtk-launch` sandbox proof covers install, launcher,
-first-run, Doctor and language persistence. The 100x/zero-bug proof was not
-rerun for Sprint 14. The listed hardware/tool residuals remain; v0.1.0 is the
-first packaged release.
+first-run, Doctor and language persistence. The 100x/zero-bug proof was rerun
+after Sprint 14 and is at the end of `plan/limits.md` (measured on `08dab92`;
+642 passing tests = 407 Rust + 235 frontend; fresh v4-to-v11 first migration
+164 ms window / 1319 ms paint, warm schema v11 139-155 ms window / 1269-1283 ms
+paint; package counts unchanged at 300 normal / 467 lock Rust packages). The
+listed hardware/tool residuals remain; v0.1.0 is the first packaged release.
 
 ## What this is
 

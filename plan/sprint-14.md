@@ -134,6 +134,11 @@ a clean-install first-run launch from the app launcher.
   (result in `docs/proof/sprint-14-packaging.md`; first attempt exposed and
   fixed the 5 s jsdom timeout and 500 kB chunk warning defects).
 - CI: run 50142695202 green in 4m30s on proof commit `b73e299`.
+- The 100x/zero-bug proof was rerun after Sprint 14 and is recorded at the
+  end of `plan/limits.md` (measured on `08dab92`; 642 passing tests = 407
+  Rust + 235 frontend; 300 normal / 467 lock Rust packages; fresh v4-to-v11
+  first migration 164 ms window / 1319 ms paint, warm schema v11 139-155 ms
+  window / 1269-1283 ms paint; gate 18,980-28,296 ms across five runs).
 - Defects caught/fixed: 5 (makepkg LTO/debug against bundled SQLite;
   package artifacts in Vite `dist/`; desktop `StartupWMClass` vs actual
   `app_id`; jsdom 5 s timeout under cold parallel build; main chunk 500 kB
