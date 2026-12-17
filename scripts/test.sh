@@ -36,6 +36,10 @@ frontend() {
   wait "$lint" || status=1
   wait "$test" || status=1
   npm run build >"$tmp/frontend-build.log" 2>&1 || status=1
+  if grep -q '(!)' "$tmp/frontend-build.log"; then
+    printf '%s\n' "frontend build emitted a warning" >>"$tmp/frontend-build.log"
+    status=1
+  fi
   cat "$tmp"/frontend-lint.log "$tmp"/frontend-test.log "$tmp"/frontend-build.log >"$tmp/frontend.log" 2>/dev/null || true
   return "$status"
 }

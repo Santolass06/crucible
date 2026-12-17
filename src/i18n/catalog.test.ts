@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { en, type MessageKey } from "./en";
 import { ptPT } from "./pt-PT";
-import { LANGUAGES, makeTranslator, translate } from "./index";
+import { LANGUAGES, ensureCatalog, makeTranslator, translate } from "./index";
+
+beforeAll(async () => {
+  await Promise.all([ensureCatalog("en"), ensureCatalog("pt-PT")]);
+});
 
 function placeholders(template: string): string[] {
   return [...template.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((match) => match[1]).sort();

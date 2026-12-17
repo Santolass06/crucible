@@ -1731,6 +1731,20 @@ def check_i18n_wiring(root):
     return errors
 
 
+def check_test_patience(root):
+    errors = []
+    config = root / "vitest.config.ts"
+    if config.is_file():
+        text = read(config)
+        match = re.search(r"testTimeout:\s*(\d+)", text)
+        if not match or int(match.group(1)) < 15000:
+            errors.append("vitest.config.ts: tests need a shared generous testTimeout for cold builds")
+    script = root / "scripts/test.sh"
+    if script.is_file() and "(!)" not in read(script):
+        errors.append("scripts/test.sh: frontend build must fail on Vite warnings")
+    return errors
+
+
 def check_features_proof(root):
     path = root / "plan/features.md"
     if not path.is_file():
@@ -1779,6 +1793,7 @@ CHECKS = (
     check_lab_package_wiring,
     check_packaging,
     check_i18n_wiring,
+    check_test_patience,
     check_features_proof,
     check_pii,
 )

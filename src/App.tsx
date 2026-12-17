@@ -14,7 +14,7 @@ import {
   SAFETY_MODES,
   SAFETY_TONES,
 } from "./components/safety";
-import { I18nProvider, makeTranslator, type Language } from "./i18n";
+import { I18nProvider, ensureCatalog, makeTranslator, type Language } from "./i18n";
 import { TermsGate } from "./components/TermsGate";
 import { searchHitActions } from "./features/search/actions";
 import { useHomeAudit } from "./features/audit/useHomeAudit";
@@ -303,6 +303,11 @@ function App() {
       loadCveRuns(50),
     ]);
 
+    if (settingsResult.status === "fulfilled") {
+      await ensureCatalog(settingsResult.value.language);
+    } else {
+      await ensureCatalog("en");
+    }
     if (infoResult.status === "rejected") {
       setBootError(`app_info failed: ${describeError(infoResult.reason)}`);
       setBooting(false);
@@ -822,6 +827,7 @@ function App() {
     setLanguageSaving(true);
     setActionError("");
     try {
+      await ensureCatalog(next);
       const updated = await setLanguage(next);
       setSettings(updated);
       const nextLabel = next === "pt-PT" ? "Português (Portugal)" : "English";
