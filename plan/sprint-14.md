@@ -133,6 +133,7 @@ a clean-install first-run launch from the app launcher.
 - Clean checkout: fresh clone of `e546664` + `npm ci` + `scripts/test.sh`
   (result in `docs/proof/sprint-14-packaging.md`; first attempt exposed and
   fixed the 5 s jsdom timeout and 500 kB chunk warning defects).
+- CI: run 50142695202 green in 4m30s on proof commit `b73e299`.
 - Defects caught/fixed: 5 (makepkg LTO/debug against bundled SQLite;
   package artifacts in Vite `dist/`; desktop `StartupWMClass` vs actual
   `app_id`; jsdom 5 s timeout under cold parallel build; main chunk 500 kB

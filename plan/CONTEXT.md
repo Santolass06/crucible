@@ -195,7 +195,8 @@ SHA-256 `211f23f9b5ad5aee267e2850324aada850adab42edc7155142d356a8fc532e46`
 (binary 13,237,472 bytes SHA-256 `16c2769b52a3661c63e781e73ea07c704e7690d2df58cc2fc29c62f2c5a7fea0`;
 helper 2,406,752 bytes SHA-256 `1f674f8827ae3224cf59cf7ae213b0aa2189df46c82076b2e4ae6f9e80d5374f`);
 Sprint 14 proof is in `plan/sprint-14.md` and
-`docs/proof/sprint-14-packaging.md` with screenshots `m6-first-run.png`,
+`docs/proof/sprint-14-packaging.md` (CI run 50142695202 green in 4m30s on
+proof commit `b73e299`) with screenshots `m6-first-run.png`,
 `m6-home-doctor.png`, `m6-doctor-setup.png`,
 `m6-settings-language.png` and `m6-home-pt-PT.png`. Host-wide `sudo pacman -U`
 and interactive polkit authorization remain owner steps because the reference
