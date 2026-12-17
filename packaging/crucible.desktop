@@ -12,4 +12,4 @@ Terminal=false
 Categories=System;Security;
 Keywords=security;pentest;network;lab;wifi;ble;
 StartupNotify=true
-StartupWMClass=com.santolass.crucible
+StartupWMClass=crucible

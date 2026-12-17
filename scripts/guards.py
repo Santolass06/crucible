@@ -1627,7 +1627,7 @@ def check_packaging(root):
         errors.append("packaging/crucible.desktop: missing")
     else:
         desktop = read(desktop_path)
-        for token in ("Type=Application", "Exec=crucible", "Icon=crucible", "Terminal=false", "Categories=System;Security;", "Name[pt_PT]=Crucible"):
+        for token in ("Type=Application", "Exec=crucible", "Icon=crucible", "Terminal=false", "Categories=System;Security;", "Name[pt_PT]=Crucible", "StartupWMClass=crucible"):
             if token not in desktop:
                 errors.append(f"packaging/crucible.desktop: missing {token}")
         if "sh -c" in desktop:

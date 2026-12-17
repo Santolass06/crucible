@@ -116,7 +116,7 @@ def desktop_problems(text):
         "Exec": "crucible",
         "Icon": "crucible",
         "Terminal": "false",
-        "StartupWMClass": DESKTOP_ID,
+        "StartupWMClass": "crucible",
     }
     for key, value in expected.items():
         if parsed.get(key) != value:
@@ -367,7 +367,7 @@ def self_test():
     assert udev_problems('KERNEL=="rfkill"\n')
     assert desktop_problems(
         "[Desktop Entry]\nType=Application\nName=Crucible\nName[pt_PT]=Crucible\nExec=crucible\n"
-        "Icon=crucible\nTerminal=false\nCategories=System;Security;\nStartupWMClass=com.santolass.crucible\n"
+        "Icon=crucible\nTerminal=false\nCategories=System;Security;\nStartupWMClass=crucible\n"
         "GenericName[pt_PT]=Bancada\nComment[pt_PT]=Teste\nKeywords=test;\n"
     ) == []
     assert desktop_problems("[Desktop Entry]\nType=Application\nExec=sh -c crucible\n")
