@@ -12,6 +12,12 @@ live with Podman. No real device was contacted.
 - `scripts/test.sh` green: guards self-test and clean guards, ESLint
   `--max-warnings 0`, Vitest, Vite build, rustfmt, clippy `-D warnings`, Rust
   tests and Lean models (2m33.820s on the final run).
+- CI: run **49953438999** is green in **5m2s** on commit `ab7bcea`. The first
+  CI run (49952587608 on `6636b46`) caught one test-portability defect: the
+  fake-Podman catalog test assumed all 29 labs were visible, while the 2-CPU
+  CI runner's budget correctly hid heavy labs (28 shown). The test now
+  compares the catalog against `entry_from_manifest` for the actual host
+  budget; re-run and CI are green.
 - Tests: **633 passing** = 403 Rust passed (13 ignored) + 230 frontend passed
   (29 files). New tests include 29-lab content validation, capability gates,
   package export/preview/signature/tamper/traversal/oversize/checksum/trust,
@@ -80,7 +86,10 @@ memory/PID limits), verified reset removed containers/network/volumes and
 closed ports, then started the patched control, confirmed the marker was
 absent and the target stayed healthy, and reset it. One defect was caught in
 this live run before the final gate: the deserialization exploit lacked
-`base64`/`pickle` imports; fixed and re-run green.
+`base64`/`pickle` imports; fixed and re-run green. A second defect was caught
+by CI before the final CI record: the fake-Podman catalog assertion assumed
+all 29 labs fit every host; CI's 2-CPU runner correctly hid heavy labs, so the
+test now derives expected visibility from the host budget.
 
 ### `.crucible` packages and authoring
 

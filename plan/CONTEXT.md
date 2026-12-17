@@ -113,7 +113,9 @@ frontend = 633 passing tests** (13 Rust ignored); Sprint 13 proof is in
 `plan/sprint-13.md` and `docs/proof/sprint-13-lab-library.md` with screenshots
 `m5b-lab-authoring.png`, `m5b-lab-user-media.png`,
 `m5b-lab-package-preview.png`, `m5b-settings-lab-packages.png` and
-`m5b-settings-unsigned-on.png`. Six new concept labs are live-proven on
+`m5b-settings-unsigned-on.png`; CI 49953438999 is green in 5m2s on commit
+`ab7bcea` (first run caught a host-budget-dependent catalog test and it was
+fixed). Six new concept labs are live-proven on
 rootless Podman vulnerable/patched/isolation/reset; Tier 2 images remain
 pinned/guarded content with explicit pull/patched residuals. Sprint 10 proof code is `7f175e3` and CI
 run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is

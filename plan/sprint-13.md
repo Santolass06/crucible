@@ -110,6 +110,12 @@ started automatically.
 - Gate: `scripts/test.sh` green in 2m33.820s; **403 Rust passed + 13 ignored
   + 230 frontend = 633 passing tests**; main bundle 478.96 kB (under 500 kB),
   `LabPage` 32.58 kB, `SettingsPage` 10.78 kB, zero warnings.
+- CI: run 49953438999 green in 5m2s on `ab7bcea`. The first run 49952587608 on
+  `6636b46` failed because the fake-Podman catalog test assumed all 29 labs
+  were visible on the 2-CPU CI runner; fixed to compare against the actual
+  host-budget visibility and re-run green. The live concept test caught one
+  pre-gate defect: missing `base64`/`pickle` imports in the deserialization
+  exploit.
 - Release build `npx tauri build --no-bundle` warning-free in 2m43.664s:
   binary 13,993,448 bytes SHA-256
   `50b32e521a4cddbca1458a592100d71d7ed4d3527b8933b79e7e0b6ef0468c89`;
