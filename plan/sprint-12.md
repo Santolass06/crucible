@@ -125,5 +125,10 @@ never persisted, logged, exported or uploaded.
 - No physical owned vulnerable/patched Fast Pair accessory was tested; the
   real BlueZ pairing agent is policy/unit-proven and wired, while the live
   end-to-end bond/passkey/account-key chain remains simulator-proven.
-- The full 100x/zero-bug proof was not rerun for Sprint 12; no new
-  dependencies or bundled third-party data were added.
+- The 100x/zero-bug proof was rerun after Sprint 12 and recorded at the end of
+  `plan/limits.md` (measured on `ae562d9`; v4→v10 migration first run 180 ms
+  window / 1311 ms paint, warm v10 134–151 ms window / 1240–1280 ms paint;
+  617 passing tests). No new Cargo dependency or bundled third-party data was
+  added; the TCB now also includes PipeWire 1.6.12/WirePlumber/`pactl`/
+  `pw-record`, the scoped BlueZ `Agent1` pairing path and the local 0600
+  recording key handling at B/C.

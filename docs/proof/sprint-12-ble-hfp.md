@@ -157,8 +157,9 @@ user runtime directory, while Wayland was a headless Sway output.
   dependencies and a separate private local recording key; no account or
   session key is persisted at any level, superseding the earlier Topic 7
   B/C wording about encrypted local account keys.
-- The 100x/zero-bug proof was not rerun for Sprint 12; no new Rust dependency
-  or bundled third-party data was added.
+- The 100x/zero-bug proof was rerun after Sprint 12 and recorded at the end of
+  `plan/limits.md`; no new Rust dependency or bundled third-party data was
+  added (296 normal packages / 462 lock unchanged).
 
 ## Reproduce
 
