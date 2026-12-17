@@ -1,22 +1,18 @@
-import type { AppInfo, BlePrivacyLevel, Settings } from "../platform/api";
+import type { AppInfo, BlePrivacyLevel, Language, Settings } from "../platform/api";
 import type { SafetyMode } from "../features/safety/model";
-import {
-  ACCOUNT_KEY_NEVER_PERSISTED_NOTE,
-  BLE_PRIVACY_LEVELS,
-  blePrivacySummary,
-} from "../features/ble/model";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 import { SafetyModeControl } from "../components/SafetyModeControl";
 import {
   SAFETY_ICONS,
-  SAFETY_LABELS,
-  SAFETY_NEVER_GATES,
-  SAFETY_SCOPE,
+  SAFETY_LABEL_KEYS,
+  SAFETY_NEVER_GATE_KEYS,
   SAFETY_TONES,
 } from "../components/safety";
 import { Section } from "../components/Section";
+import { LANGUAGES, useI18n } from "../i18n";
+import type { MessageKey } from "../i18n/en";
 
 type SettingsPageProps = {
   info: AppInfo;
@@ -25,11 +21,21 @@ type SettingsPageProps = {
   safetySaving: boolean;
   blePrivacySaving: boolean;
   labPackagePolicySaving: boolean;
+  languageSaving: boolean;
   onThemeChange: (theme: "dark" | "light") => void;
   onSafetyModeChange: (mode: SafetyMode) => void;
   onBlePrivacyChange: (level: BlePrivacyLevel) => void;
   onLabPackagePolicyChange: (allowUnsigned: boolean) => void;
+  onLanguageChange: (language: Language) => void;
 };
+
+const BLE_LEVEL_KEYS: Record<BlePrivacyLevel, { label: MessageKey; summary: MessageKey }> = {
+  a: { label: "settings.ble.levelA.label", summary: "settings.ble.levelA.summary" },
+  b: { label: "settings.ble.levelB.label", summary: "settings.ble.levelB.summary" },
+  c: { label: "settings.ble.levelC.label", summary: "settings.ble.levelC.summary" },
+};
+
+const BLE_LEVELS: BlePrivacyLevel[] = ["a", "b", "c"];
 
 export function SettingsPage({
   info,
@@ -38,11 +44,14 @@ export function SettingsPage({
   safetySaving,
   blePrivacySaving,
   labPackagePolicySaving,
+  languageSaving,
   onThemeChange,
   onSafetyModeChange,
   onBlePrivacyChange,
   onLabPackagePolicyChange,
+  onLanguageChange,
 }: SettingsPageProps) {
+  const { t } = useI18n();
   const termsCurrent = settings.terms_accepted_version === info.terms_version;
   const mode = settings.safety_mode;
   const blePrivacy = settings.ble_privacy_level;
@@ -50,26 +59,26 @@ export function SettingsPage({
   return (
     <div className="page settings-page">
       <PageHeader
-        eyebrow="Configuration"
-        title="Settings"
-        description="Appearance, the global Safety Mode, evidence levels, terms, and local data paths. Values marked M1 are placeholders in this build."
+        eyebrow={t("settings.eyebrow")}
+        title={t("settings.title")}
+        description={t("settings.description")}
         actions={
           <Badge tone="neutral" icon="info">
-            Local settings
+            {t("settings.localBadge")}
           </Badge>
         }
       />
 
       <div className="settings-stack">
-        <Section title="Appearance" description="One system, two surfaces: Graphite Ledger dark and warm porcelain light.">
+        <Section title={t("settings.appearance.title")} description={t("settings.appearance.description")}>
           <div className="settings-rows">
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Theme</strong>
-                <p>Dark is the default. Light keeps the steel interaction accent and the same safety colors.</p>
+                <strong>{t("settings.theme.title")}</strong>
+                <p>{t("settings.theme.description")}</p>
               </div>
               <div className="setting-control">
-                <div className="segmented" role="group" aria-label="Theme">
+                <div className="segmented" role="group" aria-label={t("settings.theme.group")}>
                   <button
                     type="button"
                     className={`segment${theme === "dark" ? " is-active" : ""}`}
@@ -77,7 +86,7 @@ export function SettingsPage({
                     onClick={() => onThemeChange("dark")}
                   >
                     <Icon name="moon" size={14} />
-                    Dark
+                    {t("settings.theme.dark")}
                   </button>
                   <button
                     type="button"
@@ -86,29 +95,57 @@ export function SettingsPage({
                     onClick={() => onThemeChange("light")}
                   >
                     <Icon name="sun" size={14} />
-                    Light
+                    {t("settings.theme.light")}
                   </button>
                 </div>
-                <span className="setting-hint">Saved locally in this build; backend settings write arrives in M1.</span>
+                <span className="setting-hint">{t("settings.theme.hint")}</span>
+              </div>
+            </div>
+          </div>
+        </Section>
+
+        <Section title={t("language.heading")} description={t("language.description")}>
+          <div className="settings-rows">
+            <div className="setting-row">
+              <div className="setting-copy">
+                <strong>{t("language.label")}</strong>
+                <p>{t("language.ptPT")} · English</p>
+              </div>
+              <div className="setting-control">
+                <div className="segmented" role="group" aria-label={t("language.label")}>
+                  {LANGUAGES.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={`segment${settings.language === entry.id ? " is-active" : ""}`}
+                      aria-pressed={settings.language === entry.id}
+                      disabled={languageSaving}
+                      onClick={() => onLanguageChange(entry.id)}
+                    >
+                      {t(entry.labelKey)}
+                    </button>
+                  ))}
+                </div>
+                <span className="setting-hint">{t("language.hint")}</span>
               </div>
             </div>
           </div>
         </Section>
 
         <Section
-          title="Safety Mode"
-          description="Normal-app CVE content only. The lab and Metasploit are separate surfaces."
+          title={t("settings.safety.title")}
+          description={t("settings.safety.description")}
           actions={
             <Badge tone={SAFETY_TONES[mode]} icon={SAFETY_ICONS[mode]}>
-              {SAFETY_LABELS[mode]}
+              {t(SAFETY_LABEL_KEYS[mode])}
             </Badge>
           }
         >
           <div className="settings-rows">
             <div className="setting-row is-stacked">
               <div className="setting-copy">
-                <strong>Mode</strong>
-                <p>{SAFETY_SCOPE}</p>
+                <strong>{t("settings.safety.mode")}</strong>
+                <p>{t("safety.scope")}</p>
               </div>
               <div className="setting-control">
                 <SafetyModeControl
@@ -117,34 +154,28 @@ export function SettingsPage({
                   disabled={safetySaving}
                   layout="segments"
                 />
-                <span className="setting-hint">
-                  No per-action consent. Switching down to Safe cancels normal-app jobs above the new
-                  mode.
-                </span>
+                <span className="setting-hint">{t("settings.safety.hint")}</span>
               </div>
             </div>
             {mode === "destructive" ? (
               <div className="setting-row is-stacked">
                 <div className="inline-warning" role="status">
                   <Icon name="octagon-alert" size={16} />
-                  <span>
-                    Normal-app CVE checks can affect availability in Destructive mode. A hatched rule
-                    stays visible under the top bar.
-                  </span>
+                  <span>{t("settings.safety.destructiveWarning")}</span>
                 </div>
               </div>
             ) : null}
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Does not gate</strong>
-                <p>These surfaces keep their own rules and are never hidden by Safety Mode.</p>
+                <strong>{t("settings.safety.doesNotGate")}</strong>
+                <p>{t("settings.safety.doesNotGateDescription")}</p>
               </div>
               <div className="setting-control">
                 <ul className="plain-list">
-                  {SAFETY_NEVER_GATES.map((item) => (
-                    <li key={item}>
+                  {SAFETY_NEVER_GATE_KEYS.map((key) => (
+                    <li key={key}>
                       <span className="plain-list-dot" aria-hidden="true" />
-                      {item}
+                      {t(key)}
                     </li>
                   ))}
                 </ul>
@@ -154,62 +185,63 @@ export function SettingsPage({
         </Section>
 
         <Section
-          title="BLE privacy"
-          description="HFP Audio Gateway capture scope, local recording protection and explicit upload policy. Account keys stay never persisted."
-          actions={<Badge tone={blePrivacy === "a" ? "neutral" : blePrivacy === "b" ? "info" : "warn"}>Privacy {blePrivacy.toUpperCase()}</Badge>}
+          title={t("settings.ble.title")}
+          description={t("settings.ble.description")}
+          actions={
+            <Badge tone={blePrivacy === "a" ? "neutral" : blePrivacy === "b" ? "info" : "warn"}>
+              {t("settings.ble.badge", { level: blePrivacy.toUpperCase() })}
+            </Badge>
+          }
         >
           <div className="settings-rows">
             <div className="setting-row is-stacked">
               <div className="setting-copy">
-                <strong>Privacy level</strong>
-                <p>{blePrivacySummary(blePrivacy)}</p>
+                <strong>{t("settings.ble.level")}</strong>
+                <p>{t(BLE_LEVEL_KEYS[blePrivacy].summary)}</p>
               </div>
               <div className="setting-control">
-                <div className="segmented" role="group" aria-label="BLE privacy level">
-                  {BLE_PRIVACY_LEVELS.map((entry) => (
+                <div className="segmented" role="group" aria-label={t("settings.ble.group")}>
+                  {BLE_LEVELS.map((level) => (
                     <button
-                      key={entry.id}
+                      key={level}
                       type="button"
-                      className={`segment${blePrivacy === entry.id ? " is-active" : ""}`}
-                      aria-pressed={blePrivacy === entry.id}
-                      onClick={() => onBlePrivacyChange(entry.id)}
+                      className={`segment${blePrivacy === level ? " is-active" : ""}`}
+                      aria-pressed={blePrivacy === level}
+                      onClick={() => onBlePrivacyChange(level)}
                       disabled={blePrivacySaving}
                     >
-                      {entry.label}
+                      {t(BLE_LEVEL_KEYS[level].label)}
                     </button>
                   ))}
                 </div>
-                <span className="setting-hint">
-                  Changing privacy level stops any active HFP AG capture and discards its unkept file.
-                </span>
+                <span className="setting-hint">{t("settings.ble.hint")}</span>
               </div>
             </div>
             <div className="setting-row is-stacked">
               <div className="inline-warning" role="note">
                 <Icon name="shield" size={16} />
-                <span>{ACCOUNT_KEY_NEVER_PERSISTED_NOTE}</span>
+                <span>{t("settings.ble.neverKey")}</span>
               </div>
             </div>
           </div>
         </Section>
 
         <Section
-          title="Lab packages"
-          description="Signed .crucible packages verify against a pinned Ed25519 signer key; unsigned packages need a global policy or an explicit one-time trust at import."
+          title={t("settings.labPackages.title")}
+          description={t("settings.labPackages.description")}
           actions={
             <Badge tone={settings.allow_unsigned_lab_packages ? "warn" : "neutral"}>
-              {settings.allow_unsigned_lab_packages ? "Unsigned allowed" : "Signed or trust once"}
+              {settings.allow_unsigned_lab_packages
+                ? t("settings.labPackages.allowed")
+                : t("settings.labPackages.denied")}
             </Badge>
           }
         >
           <div className="settings-rows">
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Allow unsigned lab packages</strong>
-                <p>
-                  When off (default), an unsigned .crucible package can only be imported after a one-time trust
-                  checkbox. Signed packages still require pinning an unknown signer key.
-                </p>
+                <strong>{t("settings.labPackages.label")}</strong>
+                <p>{t("settings.labPackages.copy")}</p>
               </div>
               <div className="setting-control">
                 <label className="lab-check">
@@ -219,83 +251,92 @@ export function SettingsPage({
                     disabled={labPackagePolicySaving}
                     onChange={(event) => onLabPackagePolicyChange(event.target.checked)}
                   />
-                  Allow unsigned packages globally
+                  {t("settings.labPackages.checkbox")}
                 </label>
-                <span className="setting-hint">
-                  Imported labs are installed privately and never started automatically. No package is uploaded.
-                </span>
+                <span className="setting-hint">{t("settings.labPackages.hint")}</span>
               </div>
             </div>
           </div>
         </Section>
 
-        <Section title="Evidence and audit" description="What a run records, and what stays out of the log.">
+        <Section title={t("settings.evidence.title")} description={t("settings.evidence.description")}>
           <div className="settings-rows">
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Evidence level</strong>
-                <p>Minimal, Standard, Full, or Custom. Full evidence is local 0600 with a warning.</p>
+                <strong>{t("settings.evidence.level")}</strong>
+                <p>{t("settings.evidence.levelCopy")}</p>
               </div>
               <div className="setting-control">
-                <select className="input" defaultValue="standard" disabled aria-label="Evidence level">
-                  <option value="minimal">Minimal</option>
-                  <option value="standard">Standard</option>
-                  <option value="full">Full</option>
-                  <option value="custom">Custom</option>
+                <select
+                  className="input"
+                  defaultValue="standard"
+                  disabled
+                  aria-label={t("settings.evidence.levelAria")}
+                >
+                  <option value="minimal">{t("settings.evidence.minimal")}</option>
+                  <option value="standard">{t("settings.evidence.standard")}</option>
+                  <option value="full">{t("settings.evidence.full")}</option>
+                  <option value="custom">{t("settings.evidence.custom")}</option>
                 </select>
                 <Badge tone="neutral">M1</Badge>
               </div>
             </div>
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Audit level</strong>
-                <p>Default records metadata only. Full audit stores command output locally with a warning.</p>
+                <strong>{t("settings.evidence.auditLevel")}</strong>
+                <p>{t("settings.evidence.auditCopy")}</p>
               </div>
               <div className="setting-control">
-                <select className="input" defaultValue="metadata" disabled aria-label="Audit level">
-                  <option value="metadata">Metadata only</option>
-                  <option value="full">Full command and output</option>
+                <select
+                  className="input"
+                  defaultValue="metadata"
+                  disabled
+                  aria-label={t("settings.evidence.auditAria")}
+                >
+                  <option value="metadata">{t("settings.evidence.metadata")}</option>
+                  <option value="full">{t("settings.evidence.auditFull")}</option>
                 </select>
                 <Badge tone="neutral">M1</Badge>
               </div>
             </div>
             <div className="setting-row is-stacked">
-              <p className="muted-note">
-                Evidence and audit storage land with the runner in M1. Secrets are redacted before
-                JSONL is written or exported; nothing is uploaded.
-              </p>
+              <p className="muted-note">{t("settings.evidence.note")}</p>
             </div>
           </div>
         </Section>
 
-        <Section title="Terms and acceptance" description="Accepted once per TERMS.md version.">
+        <Section title={t("settings.terms.title")} description={t("settings.terms.description")}>
           <div className="settings-rows">
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Status</strong>
-                <p>A new version requires one re-acceptance. It never re-prompts per run.</p>
+                <strong>{t("settings.terms.status")}</strong>
+                <p>{t("settings.terms.statusCopy")}</p>
               </div>
               <div className="setting-control">
                 <Badge
                   tone={termsCurrent ? "safe" : "warn"}
                   icon={termsCurrent ? "check" : "triangle-alert"}
                 >
-                  {termsCurrent ? "Accepted" : "Re-acceptance required"}
+                  {termsCurrent ? t("settings.terms.accepted") : t("settings.terms.reaccept")}
                 </Badge>
               </div>
             </div>
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Versions</strong>
-                <p>Stored with the app settings as <code>terms_accepted_version</code>.</p>
+                <strong>{t("settings.terms.versions")}</strong>
+                <p>
+                  {t("settings.terms.versionsCopy")} <code>terms_accepted_version</code>.
+                </p>
               </div>
               <dl className="kv-list setting-control">
                 <div>
-                  <dt>Accepted</dt>
-                  <dd className="mono">{settings.terms_accepted_version ?? "Not accepted"}</dd>
+                  <dt>{t("settings.terms.acceptedLabel")}</dt>
+                  <dd className="mono">
+                    {settings.terms_accepted_version ?? t("settings.terms.notAccepted")}
+                  </dd>
                 </div>
                 <div>
-                  <dt>Required</dt>
+                  <dt>{t("settings.terms.requiredLabel")}</dt>
                   <dd className="mono">{info.terms_version}</dd>
                 </div>
               </dl>
@@ -303,63 +344,105 @@ export function SettingsPage({
           </div>
         </Section>
 
-        <Section title="Data" description="Everything stays local to this machine.">
+        <Section title={t("settings.data.title")} description={t("settings.data.description")}>
           <div className="settings-rows">
             <div className="setting-row">
               <div className="setting-copy">
-                <strong>Paths</strong>
-                <p>Settings and data live outside the repository. Evidence and captures are never committed.</p>
+                <strong>{t("settings.data.paths")}</strong>
+                <p>{t("settings.data.pathsCopy")}</p>
               </div>
               <div className="setting-control">
                 <div className="path-list">
                   <div>
-                    <span>Settings</span>
+                    <span>{t("settings.data.settingsLabel")}</span>
                     <code>~/.config/crucible/settings.json</code>
                   </div>
                   <div>
-                    <span>Data</span>
+                    <span>{t("settings.data.dataLabel")}</span>
                     <code>~/.local/share/crucible/</code>
                   </div>
                 </div>
               </div>
             </div>
             <div className="setting-row is-stacked">
-              <p className="muted-note">
-                Audit logs default to metadata and local 0600 permissions. Full audit is an explicit
-                level with a warning. Redaction runs before write and export.
-              </p>
+              <p className="muted-note">{t("settings.data.note")}</p>
             </div>
           </div>
         </Section>
 
-        <Section title="About" description="Build details and license.">
+        <Section title={t("settings.setup.title")} description={t("settings.setup.description")}>
+          <div className="settings-rows">
+            <div className="setting-row">
+              <div className="setting-copy">
+                <strong>{t("settings.setup.helper")}</strong>
+                <p>{t("settings.setup.helperCopy")}</p>
+              </div>
+              <div className="setting-control">
+                <code>/usr/lib/crucible/crucible-helper</code>
+                <span className="setting-hint">0755 · root:root</span>
+              </div>
+            </div>
+            <div className="setting-row">
+              <div className="setting-copy">
+                <strong>{t("settings.setup.polkit")}</strong>
+                <p>{t("settings.setup.polkitCopy")}</p>
+              </div>
+              <div className="setting-control">
+                <code>/usr/share/polkit-1/actions/com.santolass.crucible.helper.policy</code>
+              </div>
+            </div>
+            <div className="setting-row">
+              <div className="setting-copy">
+                <strong>{t("settings.setup.sudo")}</strong>
+                <p>{t("settings.setup.sudoCopy")}</p>
+              </div>
+              <div className="setting-control">
+                <code>/usr/share/crucible/sudoers/crucible-helper.example</code>
+              </div>
+            </div>
+            <div className="setting-row">
+              <div className="setting-copy">
+                <strong>{t("settings.setup.udev")}</strong>
+                <p>{t("settings.setup.udevCopy")}</p>
+              </div>
+              <div className="setting-control">
+                <code>/usr/share/crucible/udev/70-crucible-rfkill-uaccess.rules</code>
+              </div>
+            </div>
+            <div className="setting-row is-stacked">
+              <p className="muted-note">{t("settings.setup.docs")}</p>
+            </div>
+          </div>
+        </Section>
+
+        <Section title={t("settings.about.title")} description={t("settings.about.description")}>
           <dl className="about-grid">
             <div>
-              <dt>Application</dt>
+              <dt>{t("settings.about.application")}</dt>
               <dd>
                 {info.name} {info.version}
               </dd>
             </div>
             <div>
-              <dt>License</dt>
+              <dt>{t("settings.about.license")}</dt>
               <dd>{info.license}</dd>
             </div>
             <div>
-              <dt>Platform</dt>
+              <dt>{t("settings.about.platform")}</dt>
               <dd className="mono">
                 {info.os} / {info.arch}
               </dd>
             </div>
             <div>
-              <dt>Safety scope</dt>
-              <dd>Normal app only</dd>
+              <dt>{t("settings.about.safetyScope")}</dt>
+              <dd>{t("settings.about.safetyScopeValue")}</dd>
             </div>
             <div>
-              <dt>Attribution</dt>
+              <dt>{t("settings.about.attribution")}</dt>
               <dd>ATTRIBUTION.md · THIRD-PARTY-NOTICES.md</dd>
             </div>
             <div>
-              <dt>Terms version</dt>
+              <dt>{t("settings.about.termsVersion")}</dt>
               <dd className="mono">{info.terms_version}</dd>
             </div>
           </dl>

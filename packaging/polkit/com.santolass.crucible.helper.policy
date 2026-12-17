@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>Crucible contributors</vendor>
+  <vendor_url>https://github.com/Santolass06/crucible</vendor_url>
+  <icon_name>network-wireless</icon_name>
+  <action id="com.santolass.crucible.helper">
+    <description>Run the Crucible privilege helper</description>
+    <description xml:lang="pt">Executar o helper de privilégios do Crucible</description>
+    <message>Authentication is required to run privileged WiFi isolation actions through crucible-helper</message>
+    <message xml:lang="pt">É necessária autenticação para executar ações privilegiadas de isolamento WiFi através do crucible-helper</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/crucible/crucible-helper</annotate>
+  </action>
+</policyconfig>

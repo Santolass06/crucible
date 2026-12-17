@@ -73,7 +73,12 @@ def check_pii(root):
 def check_markdown_links(root):
     errors = []
     link = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
-    for path in list(root.glob("*.md")) + list((root / "plan").glob("*.md")) + list((root / "research").glob("*.md")):
+    for path in (
+        list(root.glob("*.md"))
+        + list((root / "plan").glob("*.md"))
+        + list((root / "research").glob("*.md"))
+        + list((root / "docs").glob("*.md"))
+    ):
         if not path.is_file():
             continue
         for target in link.findall(read(path)):
@@ -737,9 +742,11 @@ def check_lab_package_wiring(root):
     settings = root / "src/pages/SettingsPage.tsx"
     if settings.is_file():
         text = read(settings)
-        for token in ("Allow unsigned packages globally", "onLabPackagePolicyChange"):
-            if token not in text:
-                errors.append(f"src/pages/SettingsPage.tsx: missing {token}")
+        en_text = read(root / "src/i18n/en.ts") if (root / "src/i18n/en.ts").is_file() else ""
+        if "Allow unsigned packages globally" not in text + en_text:
+            errors.append("src/pages/SettingsPage.tsx: missing Allow unsigned packages globally")
+        if "onLabPackagePolicyChange" not in text:
+            errors.append("src/pages/SettingsPage.tsx: missing onLabPackagePolicyChange")
     return errors
 
 
@@ -1484,13 +1491,19 @@ def check_hfp_wiring(root):
     settings_page = root / "src/pages/SettingsPage.tsx"
     if settings_page.is_file():
         text = read(settings_page)
+        en_text = read(root / "src/i18n/en.ts") if (root / "src/i18n/en.ts").is_file() else ""
+        pt_text = read(root / "src/i18n/pt-PT.ts") if (root / "src/i18n/pt-PT.ts").is_file() else ""
         for token, message in (
-            ("BLE_PRIVACY_LEVELS", "Settings BLE page must expose privacy levels A/B/C"),
+            ("BLE_LEVEL_KEYS", "Settings BLE page must expose privacy levels A/B/C"),
             ("onBlePrivacyChange", "Settings BLE page must save privacy level changes"),
-            ("ACCOUNT_KEY_NEVER_PERSISTED_NOTE", "Settings BLE page must state account keys are never persisted"),
+            ("settings.ble.neverKey", "Settings BLE page must state account keys are never persisted"),
         ):
             if token not in text:
                 errors.append(f"src/pages/SettingsPage.tsx: {message} ({token})")
+        if "never persisted, logged, exported or uploaded at any privacy level" not in en_text:
+            errors.append("src/i18n/en.ts: Settings BLE page must state account keys are never persisted")
+        if "nunca são guardadas, registadas, exportadas ou enviadas" not in pt_text:
+            errors.append("src/i18n/pt-PT.ts: pt-PT BLE page must state account keys are never persisted")
     return errors
 
 
@@ -1574,6 +1587,150 @@ def check_msf_wiring(root):
     return errors
 
 
+def check_packaging(root):
+    errors = []
+    pkgbuild_path = root / "packaging/arch/PKGBUILD"
+    if not pkgbuild_path.is_file():
+        return errors
+    pkgbuild = read(pkgbuild_path)
+    required = (
+        "pkgname=crucible",
+        "license=('GPL-3.0-only')",
+        "REPLACE_WITH_SOURCE_SHA256",
+        "options=(!lto !debug)",
+        'src-tauri/target/release/crucible-helper "$pkgdir/usr/lib/crucible/crucible-helper"',
+        "packaging/crucible.desktop",
+        "packaging/polkit/com.santolass.crucible.helper.policy",
+        "packaging/sudoers/crucible-helper.example",
+        "packaging/udev/70-crucible-rfkill-uaccess.rules",
+        "LICENSE",
+        "THIRD-PARTY-NOTICES.md",
+        "ATTRIBUTION.md",
+        "docs/install.md",
+        "docs/first-run.md",
+        "docs/adapter-isolation.md",
+        "docs/cve-pack-authoring.md",
+        "docs/safety.md",
+        "docs/release-notes.md",
+    )
+    for token in required:
+        if token not in pkgbuild:
+            errors.append(f"packaging/arch/PKGBUILD: missing {token}")
+    if "sudo " in pkgbuild:
+        errors.append("packaging/arch/PKGBUILD: must not call sudo")
+    if "/etc/sudoers.d" in pkgbuild:
+        errors.append("packaging/arch/PKGBUILD: optional sudoers rule must not be installed by default")
+    if "/usr/lib/udev" in pkgbuild or "/etc/udev" in pkgbuild:
+        errors.append("packaging/arch/PKGBUILD: optional udev rule must not be installed into an active directory")
+    desktop_path = root / "packaging/crucible.desktop"
+    if not desktop_path.is_file():
+        errors.append("packaging/crucible.desktop: missing")
+    else:
+        desktop = read(desktop_path)
+        for token in ("Type=Application", "Exec=crucible", "Icon=crucible", "Terminal=false", "Categories=System;Security;", "Name[pt_PT]=Crucible"):
+            if token not in desktop:
+                errors.append(f"packaging/crucible.desktop: missing {token}")
+        if "sh -c" in desktop:
+            errors.append("packaging/crucible.desktop: Exec must not use a shell")
+    policy_path = root / "packaging/polkit/com.santolass.crucible.helper.policy"
+    if not policy_path.is_file():
+        errors.append("packaging/polkit/com.santolass.crucible.helper.policy: missing")
+    else:
+        policy = read(policy_path)
+        for token in (
+            'action id="com.santolass.crucible.helper"',
+            '<allow_any>no</allow_any>',
+            '<allow_inactive>no</allow_inactive>',
+            '<allow_active>auth_admin_keep</allow_active>',
+            'org.freedesktop.policykit.exec.path">/usr/lib/crucible/crucible-helper',
+            'xml:lang="pt"',
+        ):
+            if token not in policy:
+                errors.append(f"packaging polkit policy: missing {token}")
+    sudoers_path = root / "packaging/sudoers/crucible-helper.example"
+    if not sudoers_path.is_file():
+        errors.append("packaging/sudoers/crucible-helper.example: missing")
+    else:
+        active = [line.strip() for line in read(sudoers_path).splitlines() if line.strip() and not line.strip().startswith("#")]
+        if len(active) != 1 or "NOPASSWD:" not in active[0] or active[0].split("NOPASSWD:", 1)[1].strip() != "/usr/lib/crucible/crucible-helper":
+            errors.append("packaging sudoers example must allow only the exact helper path with NOPASSWD")
+    udev_path = root / "packaging/udev/70-crucible-rfkill-uaccess.rules"
+    if not udev_path.is_file():
+        errors.append("packaging/udev/70-crucible-rfkill-uaccess.rules: missing")
+    else:
+        udev = read(udev_path)
+        if 'KERNEL=="rfkill"' not in udev or 'TAG+="uaccess"' not in udev:
+            errors.append("packaging udev example must grant uaccess only for rfkill")
+    package_script = root / "scripts/package-arch.sh"
+    if package_script.is_file():
+        script_text = read(package_script)
+        if "root/artifacts" not in script_text:
+            errors.append("scripts/package-arch.sh: missing root/artifacts output directory")
+        if "dist/" in script_text:
+            errors.append("scripts/package-arch.sh: package artifacts must not use the frontend dist directory")
+    for relative in (
+        "packaging/icons/crucible.svg",
+        "packaging/icons/crucible-32.png",
+        "packaging/icons/crucible-128.png",
+        "packaging/icons/crucible-512.png",
+        "packaging/com.santolass.crucible.metainfo.xml",
+        "packaging/sudoers/crucible-helper.example",
+        "scripts/package-arch.sh",
+        "scripts/package_audit.py",
+        "scripts/license_audit.py",
+    ):
+        if not (root / relative).is_file():
+            errors.append(f"{relative}: missing")
+    for relative in (
+        "docs/install.md",
+        "docs/first-run.md",
+        "docs/adapter-isolation.md",
+        "docs/cve-pack-authoring.md",
+        "docs/safety.md",
+        "docs/release-notes.md",
+    ):
+        if not (root / relative).is_file() or len(read(root / relative).strip()) < 200:
+            errors.append(f"{relative}: missing or too short")
+    return errors
+
+
+def check_i18n_wiring(root):
+    errors = []
+    if not (root / "src/i18n").is_dir():
+        return errors
+    for relative in ("src/i18n/en.ts", "src/i18n/pt-PT.ts", "src/i18n/index.tsx", "src/i18n/catalog.test.ts"):
+        if not (root / relative).is_file():
+            errors.append(f"{relative}: missing")
+    en = read(root / "src/i18n/en.ts") if (root / "src/i18n/en.ts").is_file() else ""
+    pt = read(root / "src/i18n/pt-PT.ts") if (root / "src/i18n/pt-PT.ts").is_file() else ""
+    en_keys = set(re.findall(r'^\s*"([^"]+)":', en, flags=re.MULTILINE))
+    pt_keys = set(re.findall(r'^\s*"([^"]+)":', pt, flags=re.MULTILINE))
+    if not en_keys:
+        errors.append("src/i18n/en.ts: no catalog keys found")
+    if en_keys != pt_keys:
+        errors.append("src/i18n: en and pt-PT catalogs have different keys")
+    app = read(root / "src/App.tsx") if (root / "src/App.tsx").is_file() else ""
+    for token in ("I18nProvider", "makeTranslator", "handleLanguageChange", "setLanguage"):
+        if token not in app:
+            errors.append(f"src/App.tsx: missing {token}")
+    settings_page = read(root / "src/pages/SettingsPage.tsx") if (root / "src/pages/SettingsPage.tsx").is_file() else ""
+    for token in ("useI18n", "onLanguageChange", "languageSaving", "settings.language"):
+        if token not in settings_page:
+            errors.append(f"src/pages/SettingsPage.tsx: missing {token}")
+    settings_rs = read(root / "src-tauri/src/settings.rs") if (root / "src-tauri/src/settings.rs").is_file() else ""
+    for token in ("enum Language", "pub language: Language", "pub fn set_language", "pt-PT"):
+        if token not in settings_rs:
+            errors.append(f"src-tauri/src/settings.rs: missing {token}")
+    lib = read(root / "src-tauri/src/lib.rs") if (root / "src-tauri/src/lib.rs").is_file() else ""
+    if "settings::set_language" not in lib:
+        errors.append("src-tauri/src/lib.rs: set_language command is not registered")
+    api = read(root / "src/platform/api.ts") if (root / "src/platform/api.ts").is_file() else ""
+    for token in ("export type Language", "language: Language", "export async function setLanguage"):
+        if token not in api:
+            errors.append(f"src/platform/api.ts: missing {token}")
+    return errors
+
+
 def check_features_proof(root):
     path = root / "plan/features.md"
     if not path.is_file():
@@ -1620,6 +1777,8 @@ CHECKS = (
     check_lab_content,
     check_lab_wiring,
     check_lab_package_wiring,
+    check_packaging,
+    check_i18n_wiring,
     check_features_proof,
     check_pii,
 )
@@ -1982,6 +2141,29 @@ def self_test():
         if not any("remote map tiles" in error for error in geomac_errors):
             raise AssertionError(f"geomac guard self-test did not catch remote tiles: {geomac_errors}")
         geomac_page.unlink()
+        pkgbuild = clean / "packaging/arch/PKGBUILD"
+        pkgbuild.parent.mkdir(parents=True, exist_ok=True)
+        pkgbuild.write_text("pkgname=crucible\nlicense=('GPL-3.0-only')\n")
+        packaging_errors = check_packaging(clean)
+        if not any("missing" in error for error in packaging_errors):
+            raise AssertionError(f"packaging guard self-test did not catch missing tokens: {packaging_errors}")
+        pkgbuild.write_text(
+            "pkgname=crucible\nlicense=('GPL-3.0-only')\nsudo pacman\n/etc/sudoers.d/crucible-helper\n"
+        )
+        packaging_errors = check_packaging(clean)
+        for needle in ("must not call sudo", "must not be installed by default"):
+            if not any(needle in error for error in packaging_errors):
+                raise AssertionError(f"packaging guard self-test did not catch {needle}: {packaging_errors}")
+        pkgbuild.unlink()
+        pkgbuild.parent.rmdir()
+        i18n_dir = clean / "src/i18n"
+        i18n_dir.mkdir(parents=True, exist_ok=True)
+        (i18n_dir / "en.ts").write_text('export const en = {\n  "a": "A",\n};\n')
+        (i18n_dir / "pt-PT.ts").write_text('export const ptPT = {\n  "a": "A",\n  "b": "B",\n};\n')
+        i18n_errors = check_i18n_wiring(clean)
+        if not any("different keys" in error for error in i18n_errors):
+            raise AssertionError(f"i18n guard self-test did not catch key mismatch: {i18n_errors}")
+        shutil.rmtree(i18n_dir)
         if source_pack.is_dir():
             entry_path = clean / "content/cve-pack/entries/CVE-2017-7921.json"
             entry = json.loads(entry_path.read_text())

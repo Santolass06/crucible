@@ -14,16 +14,19 @@ desktop product built around four surfaces:
 4. **Metasploit** — the installed `msfconsole` as a standard tool, with curated
    presets, module browser, `msfvenom`, sessions, and explicit user modules.
 
-Status: **Sprint 13 / M5B complete**. The shell, terminal, Nmap, local network,
-Nuclei, Arsenal, twelve-entry CVE pack, Home Network Audit, WiFi isolation,
-Hydra, Cameradar, project reports, Metasploit normal/lab profiles, BLE /
-WhisperPair and GeoMac, HFP capture/privacy levels and the rootless Podman lab
-library (catalog, 29 labs, three live-proven pilots, six live-proven concept
-labs, Tier 1/2 CVE content, capability gates, `.crucible` authoring/import/
-export with Ed25519 signatures, embedded target shell, reset/replay and
-isolation probe) are implemented and gate-green. M6 packaging/release is next.
-See [`plan/sprint-13.md`](plan/sprint-13.md),
-[`docs/proof/sprint-13-lab-library.md`](docs/proof/sprint-13-lab-library.md),
+Status: **Sprint 14 / M6 complete — v0.1.0 packaged release**. The shell,
+terminal, Nmap, local network, Nuclei, Arsenal, twelve-entry CVE pack, Home
+Network Audit, WiFi isolation, Hydra, Cameradar, project reports, Metasploit
+normal/lab profiles, BLE / WhisperPair and GeoMac, HFP capture/privacy levels,
+the rootless Podman lab library (catalog, 29 labs, live-proven pilots and
+concept labs, Tier 1/2 CVE content, capability gates, `.crucible`
+authoring/import/export with Ed25519 signatures, embedded target shell,
+reset/replay and isolation probe), Arch packaging, polkit/sudo setup,
+desktop/icons/AppStream metadata, en/pt-PT core catalogs, docs and license
+audit are implemented and gate-green. See [`plan/sprint-14.md`](plan/sprint-14.md),
+[`docs/proof/sprint-14-packaging.md`](docs/proof/sprint-14-packaging.md),
+[`docs/install.md`](docs/install.md), [`docs/first-run.md`](docs/first-run.md),
+[`docs/release-notes.md`](docs/release-notes.md),
 [`plan/CONTEXT.md`](plan/CONTEXT.md) and [`plan/roadmap.md`](plan/roadmap.md).
 
 ## Stack
@@ -47,7 +50,7 @@ research/       upstream analysis and designs
 scripts/        bootstrap, test, guards, hardware tests
 ```
 
-## Build
+## Build and package
 
 ```sh
 npm install
@@ -55,7 +58,26 @@ npm run tauri dev
 ```
 
 Requirements: Arch/Omarchy, Rust, Node, `webkit2gtk-4.1`, plus the tools you
-intend to use. `scripts/bootstrap.sh` documents the full set.
+intend to use. `scripts/bootstrap.sh` documents the full dev set. To build and
+inspect the Arch package from a committed tree:
+
+```sh
+scripts/package-arch.sh
+python3 scripts/package_audit.py --package artifacts/crucible-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U artifacts/crucible-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+See [`docs/install.md`](docs/install.md) for optional helper-only sudoers and
+udev setup, verification, rollback and uninstall.
+
+## Documentation
+
+- [`docs/install.md`](docs/install.md) — Arch package, privilege setup, update/uninstall
+- [`docs/first-run.md`](docs/first-run.md) — first-run flow, language, Doctor
+- [`docs/adapter-isolation.md`](docs/adapter-isolation.md) — WiFi isolation model
+- [`docs/cve-pack-authoring.md`](docs/cve-pack-authoring.md) — CVE pack schema and workflow
+- [`docs/safety.md`](docs/safety.md) — Safety Mode, privacy, data and limits
+- [`docs/release-notes.md`](docs/release-notes.md) — v0.1.0 notes, artifacts and residuals
 
 ## Safety
 

@@ -1,3 +1,4 @@
+import type { MessageKey } from "../i18n/en";
 import type { SafetyMode } from "../features/safety/model";
 import type { IconName } from "./Icon";
 import type { Tone } from "./Badge";
@@ -41,4 +42,22 @@ export const SAFETY_NEVER_GATES = [
   "The disposable local lab",
   "Raw msfconsole and user modules",
   "External tools run from the Toolbox",
+];
+
+export const SAFETY_LABEL_KEYS: Record<SafetyMode, MessageKey> = {
+  safe: "safety.safe",
+  intrusive: "safety.intrusive",
+  destructive: "safety.destructive",
+};
+
+export const SAFETY_DESCRIPTION_KEYS: Record<SafetyMode, MessageKey> = {
+  safe: "safety.description.safe",
+  intrusive: "safety.description.intrusive",
+  destructive: "safety.description.destructive",
+};
+
+export const SAFETY_NEVER_GATE_KEYS: MessageKey[] = [
+  "safety.neverGate.lab",
+  "safety.neverGate.msf",
+  "safety.neverGate.tools",
 ];

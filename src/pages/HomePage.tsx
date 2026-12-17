@@ -14,16 +14,16 @@ import { Icon, type IconName } from "../components/Icon";
 import type { Destination } from "../components/navigation";
 import { PageHeader } from "../components/PageHeader";
 import {
-  SAFETY_DESCRIPTIONS,
+  SAFETY_DESCRIPTION_KEYS,
   SAFETY_ICONS,
-  SAFETY_LABELS,
-  SAFETY_NEVER_GATES,
-  SAFETY_SCOPE,
-  SAFETY_TONES,
+  SAFETY_LABEL_KEYS,
+  SAFETY_NEVER_GATE_KEYS,
 } from "../components/safety";
 import { Section } from "../components/Section";
 import { StatusCard } from "../components/StatusCard";
 import { ToolTable } from "../components/ToolTable";
+import { useI18n, type Language, type Translate } from "../i18n";
+import type { MessageKey } from "../i18n/en";
 
 type HomePageProps = {
   info: AppInfo;
@@ -41,49 +41,46 @@ type HomePageProps = {
   onOpenJob: (jobId: string) => void;
 };
 
-const JOB_STATUS: Record<JobStatus, { label: string; tone: Tone; icon: IconName }> = {
-  running: { label: "Running", tone: "info", icon: "activity" },
-  exited: { label: "Exited", tone: "safe", icon: "circle-check" },
-  cancelled: { label: "Cancelled", tone: "neutral", icon: "x" },
-  failed: { label: "Failed", tone: "danger", icon: "octagon-alert" },
+const JOB_STATUS: Record<JobStatus, { key: MessageKey; tone: Tone; icon: IconName }> = {
+  running: { key: "home.job.running", tone: "info", icon: "activity" },
+  exited: { key: "home.job.exited", tone: "safe", icon: "circle-check" },
+  cancelled: { key: "home.job.cancelled", tone: "neutral", icon: "x" },
+  failed: { key: "home.job.failed", tone: "danger", icon: "octagon-alert" },
 };
-
-const ABSOLUTE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "short",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const RELATIVE_TIME_FORMAT = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 604_800_000;
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
+function localeFor(language: Language): string {
+  return language === "pt-PT" ? "pt-PT" : "en";
 }
 
-function formatAbsoluteTime(timestamp: number): string {
-  return ABSOLUTE_TIME_FORMAT.format(new Date(timestamp));
+function formatAbsoluteTime(timestamp: number, language: Language): string {
+  return new Intl.DateTimeFormat(localeFor(language), {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(timestamp));
 }
 
-function formatJobTime(timestamp: number, now: number): string {
+function formatJobTime(timestamp: number, now: number, language: Language): string {
   const delta = timestamp - now;
   const magnitude = Math.abs(delta);
-  if (magnitude < MINUTE_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / 1000), "second");
-  if (magnitude < HOUR_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / MINUTE_MS), "minute");
-  if (magnitude < DAY_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / HOUR_MS), "hour");
-  if (magnitude < WEEK_MS) return RELATIVE_TIME_FORMAT.format(Math.round(delta / DAY_MS), "day");
-  return formatAbsoluteTime(timestamp);
+  const relative = new Intl.RelativeTimeFormat(localeFor(language), { numeric: "auto" });
+  if (magnitude < MINUTE_MS) return relative.format(Math.round(delta / 1000), "second");
+  if (magnitude < HOUR_MS) return relative.format(Math.round(delta / MINUTE_MS), "minute");
+  if (magnitude < DAY_MS) return relative.format(Math.round(delta / HOUR_MS), "hour");
+  if (magnitude < WEEK_MS) return relative.format(Math.round(delta / DAY_MS), "day");
+  return formatAbsoluteTime(timestamp, language);
 }
 
-function summarizeArgs(args: string[]): string {
+function summarizeArgs(args: string[], t: Translate): string {
   const joined = args.join(" ").trim();
-  if (!joined) return "No arguments";
+  if (!joined) return t("home.recent.noArgs");
   return joined.length > 56 ? `${joined.slice(0, 55)}…` : joined;
 }
 
@@ -91,16 +88,34 @@ function jobIcon(tool: string): IconName {
   return tool.toLowerCase().includes("nmap") ? "network" : "terminal";
 }
 
-function exitLabel(exitCode: number | null): string {
-  return exitCode === null ? "exit —" : `exit ${exitCode}`;
+function exitLabel(exitCode: number | null, t: Translate): string {
+  return exitCode === null ? t("home.job.exitUnknown") : t("home.job.exit", { code: exitCode });
 }
 
-function jobStatus(status: JobStatus, exitCode: number | null): { label: string; tone: Tone; icon: IconName } {
+function jobStatus(status: JobStatus, exitCode: number | null) {
   const spec = JOB_STATUS[status];
   if (status === "exited" && exitCode !== null && exitCode !== 0) {
-    return { label: spec.label, tone: "warn", icon: "triangle-alert" };
+    return { key: spec.key, tone: "warn" as Tone, icon: "triangle-alert" as IconName };
   }
   return spec;
+}
+
+function requiredMissingLabel(count: number, t: Translate): string {
+  return count === 1
+    ? t("home.next.missingToolsOne")
+    : t("home.next.missingTools", { count });
+}
+
+function jobCountLabel(count: number, t: Translate): string {
+  return count === 1 ? t("home.recent.badgeOne") : t("home.recent.badge", { count });
+}
+
+function yesNoBadge(value: boolean, t: Translate, readyKey: MessageKey, missingKey: MessageKey) {
+  return (
+    <Badge tone={value ? "safe" : "warn"} icon={value ? "check" : "x"}>
+      {t(value ? readyKey : missingKey)}
+    </Badge>
+  );
 }
 
 export function HomePage({
@@ -118,6 +133,7 @@ export function HomePage({
   onOpenTerminal,
   onOpenJob,
 }: HomePageProps) {
+  const { t, language } = useI18n();
   const installed = tools.filter((tool) => tool.installed).length;
   const requiredMissing = tools.filter((tool) => tool.required && !tool.installed);
   const optionalMissing = tools.filter((tool) => !tool.required && !tool.installed);
@@ -138,50 +154,50 @@ export function HomePage({
     requiredMissing.length > 0
       ? {
           tone: "danger" as Tone,
-          title: `${plural(requiredMissing.length, "required tool")} missing`,
-          detail: "Resolve the toolchain before a run.",
-          label: "Open Toolbox",
+          title: requiredMissingLabel(requiredMissing.length, t),
+          detail: t("home.next.resolveToolchain"),
+          label: t("home.next.openToolbox"),
           run: () => onNavigate("toolbox" as Destination),
         }
       : !report
         ? {
             tone: "warn" as Tone,
-            title: "Doctor has not run",
-            detail: "Check the toolchain, helper, adapters, and disk.",
-            label: "Run doctor",
+            title: t("home.next.doctorNotRun"),
+            detail: t("home.next.doctorDetail"),
+            label: t("home.next.runDoctor"),
             run: onRefresh,
           }
         : externalAdapters.length === 0
           ? {
               tone: "warn" as Tone,
-              title: "No external adapter detected",
-              detail: "Connect one to probe monitor mode and injection. The internal link stays untouched.",
-              label: "Open Toolbox",
+              title: t("home.next.noExternal"),
+              detail: t("home.next.noExternalDetail"),
+              label: t("home.next.openToolbox"),
               run: () => onNavigate("toolbox" as Destination),
             }
           : {
               tone: "accent" as Tone,
-              title: "Scratch is ready",
-              detail: "Start with a read-only probe, or preview the lab catalog.",
-              label: "Open Lab",
+              title: t("home.next.ready"),
+              detail: t("home.next.readyDetail"),
+              label: t("home.next.openLab"),
               run: () => onNavigate("lab" as Destination),
             };
 
   return (
     <div className="page">
       <PageHeader
-        eyebrow="Authorized testing"
-        title="Home"
-        description="Status for the local workbench. Safety Mode gates normal-app CVE checks only; the lab and Metasploit remain separate surfaces."
+        eyebrow={t("home.eyebrow")}
+        title={t("home.title")}
+        description={t("home.description")}
         actions={
           <>
             <button type="button" className="btn" onClick={onOpenPalette}>
               <Icon name="command" size={14} />
-              Command palette
+              {t("home.commandPalette")}
             </button>
             <button type="button" className="btn btn-primary" onClick={onRefresh} disabled={refreshing}>
               <Icon name="refresh" size={14} />
-              {refreshing ? "Running doctor…" : "Run doctor"}
+              {refreshing ? t("home.runningDoctor") : t("home.runDoctor")}
             </button>
           </>
         }
@@ -200,56 +216,67 @@ export function HomePage({
 
       <div className="status-grid">
         <StatusCard
-          label="Tools ready"
+          label={t("home.status.tools")}
           icon="toolbox"
           tone={toolsTone}
           value={`${installed}/${tools.length}`}
           detail={
             tools.length === 0
-              ? "Tool registry unavailable"
+              ? t("home.status.toolsUnavailable")
               : requiredMissing.length > 0
-                ? `${plural(requiredMissing.length, "required tool")} missing`
-                : "All required tools ready"
+                ? t("home.status.requiredMissing", { count: requiredMissing.length })
+                : t("home.status.allRequired")
           }
         />
         <StatusCard
-          label="Adapters"
+          label={t("home.status.adapters")}
           icon="wifi"
           tone={adapterTone}
           value={adapters.length}
-          detail={`${externalAdapters.length} external · ${internalAdapters.length} internal`}
+          detail={t("home.status.adaptersDetail", {
+            external: externalAdapters.length,
+            internal: internalAdapters.length,
+          })}
         />
         <StatusCard
-          label="Helper"
+          label={t("home.status.helper")}
           icon="key"
           tone={helperTone}
-          value={report ? (helperReady ? "Ready" : "Missing") : "Unknown"}
-          detail="crucible-helper · pkexec"
+          value={
+            report
+              ? helperReady
+                ? t("home.status.helperReady")
+                : t("home.status.helperMissing")
+              : t("home.status.unknown")
+          }
+          detail={t("home.status.helperDetail")}
         />
         <StatusCard
-          label="Disk free"
+          label={t("home.status.disk")}
           icon="hard-drive"
           tone={diskTone}
-          value={disk === null ? "—" : `${disk.toFixed(1)} GB`}
-          detail="Evidence and lab storage"
+          value={disk === null ? "—" : `${disk.toFixed(1)} ${t("home.status.unitGb")}`}
+          detail={t("home.status.diskDetail")}
         />
       </div>
 
       <div className="home-grid">
         <Section
-          title="Recent activity"
-          description="The last five jobs from local history, newest first."
-          actions={<Badge tone={jobs.length > 0 ? "info" : "neutral"}>{plural(jobs.length, "job")}</Badge>}
+          title={t("home.recent.title")}
+          description={t("home.recent.description")}
+          actions={
+            <Badge tone={jobs.length > 0 ? "info" : "neutral"}>{jobCountLabel(jobs.length, t)}</Badge>
+          }
         >
           {recentJobs.length === 0 ? (
             <EmptyState
               icon="activity"
-              title="No jobs yet"
-              description="Nmap runs and terminal jobs appear here after a run. Start with a validated Nmap profile."
+              title={t("home.recent.emptyTitle")}
+              description={t("home.recent.emptyDescription")}
               action={
                 <button type="button" className="btn btn-sm" onClick={onOpenNmap}>
                   <Icon name="network" size={14} />
-                  Open Nmap
+                  {t("home.recent.openNmap")}
                 </button>
               }
             />
@@ -257,33 +284,34 @@ export function HomePage({
             <div className="pilot-list">
               {recentJobs.map((job) => {
                 const status = jobStatus(job.status, job.exitCode);
+                const args = summarizeArgs(job.args, t);
                 return (
                   <button
                     key={job.id}
                     type="button"
                     className="pilot-row menu-item"
-                    aria-label={`Open ${job.tool} job ${summarizeArgs(job.args)}`}
+                    aria-label={t("home.recent.openJob", { tool: job.tool, args })}
                     onClick={() => onOpenJob(job.id)}
                   >
                     <Icon name={jobIcon(job.tool)} size={18} />
                     <span className="pilot-copy">
                       <strong>
                         {job.tool}
-                        <span className="mono"> {summarizeArgs(job.args)}</span>
+                        <span className="mono"> {args}</span>
                       </strong>
                       <span>
                         <time
                           dateTime={new Date(job.startedAt).toISOString()}
-                          title={formatAbsoluteTime(job.startedAt)}
+                          title={formatAbsoluteTime(job.startedAt, language)}
                         >
-                          {formatJobTime(job.startedAt, now)}
+                          {formatJobTime(job.startedAt, now, language)}
                         </time>
                         {" · "}
-                        <span className="mono">{exitLabel(job.exitCode)}</span>
+                        <span className="mono">{exitLabel(job.exitCode, t)}</span>
                       </span>
                     </span>
                     <Badge tone={status.tone} icon={status.icon}>
-                      {status.label}
+                      {t(status.key)}
                     </Badge>
                     <Icon name="arrow-right" size={14} />
                   </button>
@@ -294,23 +322,33 @@ export function HomePage({
         </Section>
 
         <Section
-          title="Quick actions"
-          description="Open a local surface without leaving the dashboard."
+          title={t("home.quick.title")}
+          description={t("home.quick.description")}
         >
           <div className="pilot-list">
-            <button type="button" className="pilot-row menu-item" aria-label="Open Terminal" onClick={onOpenTerminal}>
+            <button
+              type="button"
+              className="pilot-row menu-item"
+              aria-label={t("palette.openTerminal")}
+              onClick={onOpenTerminal}
+            >
               <Icon name="terminal" size={18} />
               <span className="pilot-copy">
-                <strong>Terminal</strong>
-                <span>Local PTY shell as your user. Closing a tab reaps the child.</span>
+                <strong>{t("home.quick.terminal")}</strong>
+                <span>{t("home.quick.terminalDetail")}</span>
               </span>
               <Icon name="arrow-right" size={14} />
             </button>
-            <button type="button" className="pilot-row menu-item" aria-label="Open Nmap" onClick={onOpenNmap}>
+            <button
+              type="button"
+              className="pilot-row menu-item"
+              aria-label={t("palette.openNmap")}
+              onClick={onOpenNmap}
+            >
               <Icon name="network" size={18} />
               <span className="pilot-copy">
-                <strong>Nmap</strong>
-                <span>Profiles with a validated target, live output, cancel, and export.</span>
+                <strong>{t("home.quick.nmap")}</strong>
+                <span>{t("home.quick.nmapDetail")}</span>
               </span>
               <Icon name="arrow-right" size={14} />
             </button>
@@ -320,23 +358,23 @@ export function HomePage({
 
       <div className="home-grid">
         <Section
-          title="Doctor"
-          description={`Toolchain, helper, adapters, and disk · ${info.os}/${info.arch}`}
+          title={t("home.doctor.title")}
+          description={t("home.doctor.description", { os: info.os, arch: info.arch })}
           actions={
             <button type="button" className="btn btn-sm" onClick={onRefresh} disabled={refreshing}>
               <Icon name="refresh" size={14} />
-              {refreshing ? "Checking…" : "Re-run"}
+              {refreshing ? t("home.doctor.checking") : t("home.doctor.rerun")}
             </button>
           }
         >
           {!report ? (
             <EmptyState
               icon="activity"
-              title="No doctor report"
-              description="Run the doctor to check the toolchain, helper, adapter inventory, and free disk."
+              title={t("home.doctor.noReportTitle")}
+              description={t("home.doctor.noReportDescription")}
               action={
                 <button type="button" className="btn btn-sm" onClick={onRefresh}>
-                  Run doctor
+                  {t("home.next.runDoctor")}
                 </button>
               }
             />
@@ -345,28 +383,77 @@ export function HomePage({
               {report.stale_netns ? (
                 <div className="inline-warning" role="alert">
                   <Icon name="triangle-alert" size={16} />
-                  <span>A stale Crucible network namespace was found. Cleanup is required before capture.</span>
+                  <span>{t("home.doctor.staleNamespace")}</span>
                 </div>
               ) : null}
 
               <div className="doctor-facts">
                 <div className="doctor-fact">
-                  <span>Helper</span>
-                  <Badge tone={report.helper ? "safe" : "warn"} icon={report.helper ? "check" : "x"}>
-                    {report.helper ? "Ready" : "Missing"}
+                  <span>{t("home.doctor.helper")}</span>
+                  {yesNoBadge(report.helper, t, "home.doctor.ready", "home.doctor.missing")}
+                </div>
+                <div className="doctor-fact">
+                  <span>{t("home.doctor.polkitPolicy")}</span>
+                  {yesNoBadge(
+                    report.setup.polkit_policy,
+                    t,
+                    "home.doctor.installed",
+                    "home.doctor.notInstalled",
+                  )}
+                </div>
+                <div className="doctor-fact">
+                  <span>{t("home.doctor.polkitAgent")}</span>
+                  {yesNoBadge(
+                    report.setup.polkit_agent,
+                    t,
+                    "home.doctor.running",
+                    "home.doctor.notRunning",
+                  )}
+                </div>
+                <div className="doctor-fact">
+                  <span>{t("home.doctor.sudoRule")}</span>
+                  <Badge
+                    tone={report.setup.sudo_rule === true ? "safe" : report.setup.sudo_rule === false ? "neutral" : "neutral"}
+                    icon={report.setup.sudo_rule === true ? "check" : "info"}
+                  >
+                    {report.setup.sudo_rule === true
+                      ? t("home.doctor.sudoActive")
+                      : report.setup.sudo_rule === false
+                        ? t("home.doctor.sudoAbsent")
+                        : t("home.doctor.sudoUnknown")}
                   </Badge>
                 </div>
                 <div className="doctor-fact">
-                  <span>Disk free</span>
+                  <span>{t("home.doctor.diskFree")}</span>
                   <strong className="mono">{report.disk_free_gb.toFixed(1)} GB</strong>
                 </div>
                 <div className="doctor-fact">
-                  <span>Stale namespace</span>
-                  <Badge tone={report.stale_netns ? "danger" : "safe"} icon={report.stale_netns ? "x" : "check"}>
-                    {report.stale_netns ? "Found" : "None"}
+                  <span>{t("home.doctor.staleNamespaceLabel")}</span>
+                  <Badge
+                    tone={report.stale_netns ? "danger" : "safe"}
+                    icon={report.stale_netns ? "x" : "check"}
+                  >
+                    {report.stale_netns ? t("home.doctor.found") : t("home.doctor.none")}
                   </Badge>
                 </div>
               </div>
+
+              {!report.helper || !report.setup.polkit_policy || !report.setup.polkit_agent ? (
+                <div className="doctor-block setup-remediation">
+                  <div className="doctor-block-head">
+                    <h3>{t("home.doctor.remediationTitle")}</h3>
+                  </div>
+                  <ul className="note-list">
+                    {!report.helper ? <li>{t("home.doctor.remediationPackage")}</li> : null}
+                    {!report.setup.polkit_policy ? <li>{t("home.doctor.remediationPackage")}</li> : null}
+                    {!report.setup.polkit_agent ? <li>{t("home.doctor.remediationPolkit")}</li> : null}
+                    {!report.setup.polkit_agent && report.setup.sudo_rule !== true ? (
+                      <li>{t("home.doctor.remediationSudo")}</li>
+                    ) : null}
+                    <li>{t("home.doctor.docsHint")}</li>
+                  </ul>
+                </div>
+              ) : null}
 
               {report.notes.length > 0 ? (
                 <ul className="note-list">
@@ -378,19 +465,21 @@ export function HomePage({
 
               <div className="doctor-block">
                 <div className="doctor-block-head">
-                  <h3>Required tools</h3>
-                  <span className="mono">{requiredMissing.length} missing</span>
+                  <h3>{t("home.doctor.requiredTools")}</h3>
+                  <span className="mono">
+                    {t("home.doctor.missingCount", { count: requiredMissing.length })}
+                  </span>
                 </div>
                 <ToolTable
                   tools={tools.filter((tool) => tool.required)}
-                  emptyLabel="No required tools reported."
+                  emptyLabel={t("home.doctor.noRequiredTools")}
                 />
               </div>
 
               {optionalMissing.length > 0 ? (
                 <div className="doctor-block">
                   <div className="doctor-block-head">
-                    <h3>Optional tools missing</h3>
+                    <h3>{t("home.doctor.optionalMissing")}</h3>
                     <span className="mono">{optionalMissing.length}</span>
                   </div>
                   <div className="chip-row">
@@ -405,11 +494,11 @@ export function HomePage({
 
               <div className="doctor-block">
                 <div className="doctor-block-head">
-                  <h3>Adapter inventory</h3>
+                  <h3>{t("home.doctor.adapterInventory")}</h3>
                   <span className="mono">{adapters.length}</span>
                 </div>
                 {adapters.length === 0 ? (
-                  <p className="muted-note">No adapters reported. Connect an external adapter to probe monitor mode.</p>
+                  <p className="muted-note">{t("home.doctor.noAdapters")}</p>
                 ) : (
                   <ul className="adapter-list">
                     {adapters.map((adapter) => (
@@ -425,7 +514,7 @@ export function HomePage({
                         </div>
                         <div className="adapter-meta">
                           <Badge tone={adapter.internal ? "neutral" : "info"}>
-                            {adapter.internal ? "Internal" : "External"}
+                            {adapter.internal ? t("home.doctor.internal") : t("home.doctor.external")}
                           </Badge>
                           <span className="mono adapter-modes">{adapter.modes.join(" · ")}</span>
                         </div>
@@ -439,11 +528,11 @@ export function HomePage({
         </Section>
 
         <Section
-          title="Safety Mode"
-          description="Normal-app CVE content only"
+          title={t("home.safety.title")}
+          description={t("home.safety.description")}
           actions={
-            <Badge tone={SAFETY_TONES[mode]} icon={safetyIcon}>
-              {SAFETY_LABELS[mode]}
+            <Badge tone={mode === "safe" ? "safe" : mode === "intrusive" ? "warn" : "danger"} icon={safetyIcon}>
+              {t(SAFETY_LABEL_KEYS[mode])}
             </Badge>
           }
         >
@@ -451,31 +540,31 @@ export function HomePage({
             <div className="safety-summary-head">
               <Icon name={safetyIcon} size={20} />
               <div>
-                <strong>{SAFETY_LABELS[mode]}</strong>
-                <p>{SAFETY_DESCRIPTIONS[mode]}</p>
+                <strong>{t(SAFETY_LABEL_KEYS[mode])}</strong>
+                <p>{t(SAFETY_DESCRIPTION_KEYS[mode])}</p>
               </div>
             </div>
-            <p className="safety-summary-scope">{SAFETY_SCOPE}</p>
+            <p className="safety-summary-scope">{t("safety.scope")}</p>
             <div className="safety-split">
               <div>
-                <h3>Gates</h3>
-                <p>Crucible-authored CVE checks against real devices.</p>
+                <h3>{t("home.safety.gates")}</h3>
+                <p>{t("home.safety.gatesDetail")}</p>
               </div>
               <div>
-                <h3>Does not gate</h3>
+                <h3>{t("home.safety.doesNotGate")}</h3>
                 <ul>
-                  {SAFETY_NEVER_GATES.map((item) => (
-                    <li key={item}>{item}</li>
+                  {SAFETY_NEVER_GATE_KEYS.map((key) => (
+                    <li key={key}>{t(key)}</li>
                   ))}
                 </ul>
               </div>
             </div>
             <div className="button-row">
               <button type="button" className="btn btn-sm" onClick={() => onNavigate("settings")}>
-                Open Safety settings
+                {t("home.safety.openSettings")}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenPalette}>
-                Switch in palette
+                {t("home.safety.switchPalette")}
               </button>
             </div>
           </div>

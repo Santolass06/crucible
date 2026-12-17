@@ -245,6 +245,7 @@ pub fn run() {
             settings::set_safety_mode,
             settings::set_ble_privacy_level,
             settings::set_lab_package_policy,
+            settings::set_language,
             settings::accept_terms,
             doctor::doctor,
             nmap::nmap_profiles,

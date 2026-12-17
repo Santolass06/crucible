@@ -30,9 +30,18 @@ the Cargo registry and from each upstream project.
 | `futures-util` | MIT OR Apache-2.0 | BlueZ event/notification streams |
 | `rand_core` | MIT OR Apache-2.0 | OS randomness for salts and keys |
 | `ed25519-dalek`, `curve25519-dalek`, `ed25519` | BSD-3-Clause / Apache-2.0 | Ed25519 signing and verification of `.crucible` lab packages |
+| `zip` | MIT | User module and `.crucible` package archives |
+| `tauri-build` | MIT OR Apache-2.0 | Build-time Tauri code generation |
 
 `rusqlite` uses the bundled SQLite amalgamation, which is in the **public
 domain**.
+
+### Weak-copyleft crates (MPL-2.0)
+
+These transitive crates are licensed under MPL-2.0 and remain available from
+crates.io with their sources. They are linked unmodified and are listed here
+for attribution: `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext`
+and `selectors`.
 
 ## Frontend packages
 
@@ -53,7 +62,12 @@ come from the Linux distribution. The external tools Crucible invokes (`nmap`,
 `nuclei`, `searchsploit`, `msfconsole`, `hashcat`, etc.) are installed by the
 user and remain under their own upstream licenses.
 
-## Content and data
+## Attribution and content licenses
+
+The upstream GPL-3.0 attribution is recorded in [`ATTRIBUTION.md`](ATTRIBUTION.md).
+Content and data sources:
+
+
 
 | Source | License | Use |
 |---|---|---|

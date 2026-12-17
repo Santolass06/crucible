@@ -16,6 +16,7 @@ export type JobEventPayload = {
 
 type AppShellEffects = {
   theme: "dark" | "light";
+  language: "en" | "pt-PT";
   title: string;
   onKeydown: (event: KeyboardEvent) => void;
   boot: () => void;
@@ -50,7 +51,7 @@ export function consumeTerminalBuffer(sessionId: string): Uint8Array[] {
   return terminalBuffer.consume(sessionId);
 }
 
-export function useAppShell({ theme, title, onKeydown, boot }: AppShellEffects): void {
+export function useAppShell({ theme, language, title, onKeydown, boot }: AppShellEffects): void {
   const latest = useRef({ onKeydown, boot });
   latest.current = { onKeydown, boot };
 
@@ -66,6 +67,10 @@ export function useAppShell({ theme, title, onKeydown, boot }: AppShellEffects):
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   useEffect(() => {
     document.title = title;

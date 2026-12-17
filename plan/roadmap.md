@@ -264,6 +264,13 @@ proof bundle is archived.
 
 ## M6 — Packaging and release (3–4 days)
 
+Status: implemented in `plan/sprint-14.md` and
+`docs/proof/sprint-14-packaging.md`: Arch package with desktop entry, icons,
+AppStream metadata, polkit policy, optional helper-only sudoers and udev
+examples, Doctor privilege-setup status and remediation, persisted en/pt-PT
+catalogs for the core shell, install/first-run/isolation/CVE-authoring/safety
+docs, license audit, release notes and clean package/install proof.
+
 Deliverables:
 
 - Arch package, desktop file, icon, polkit/sudo setup, optional udev rule.

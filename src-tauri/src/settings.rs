@@ -67,6 +67,32 @@ pub enum Theme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Language {
+    #[default]
+    #[serde(rename = "en")]
+    En,
+    #[serde(rename = "pt-PT")]
+    PtPt,
+}
+
+impl Language {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Language::En => "en",
+            Language::PtPt => "pt-PT",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "en" => Some(Language::En),
+            "pt-PT" => Some(Language::PtPt),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum BlePrivacyLevel {
     #[default]
@@ -111,6 +137,7 @@ pub struct Settings {
     pub active_project_id: Option<String>,
     pub ble_privacy_level: BlePrivacyLevel,
     pub allow_unsigned_lab_packages: bool,
+    pub language: Language,
 }
 
 #[derive(Clone)]
@@ -222,6 +249,17 @@ pub fn set_lab_package_policy(
 ) -> Result<Settings, AppError> {
     state.update(|mut settings| {
         settings.allow_unsigned_lab_packages = allow_unsigned;
+        settings
+    })
+}
+
+#[tauri::command]
+pub fn set_language(
+    state: State<'_, SettingsStore>,
+    language: Language,
+) -> Result<Settings, AppError> {
+    state.update(|mut settings| {
+        settings.language = language;
         settings
     })
 }
@@ -431,6 +469,7 @@ mod tests {
             active_project_id: Some("scratch".to_string()),
             ble_privacy_level: BlePrivacyLevel::B,
             allow_unsigned_lab_packages: true,
+            language: Language::PtPt,
         };
 
         write_settings_atomic(&path, &settings).expect("atomic write");
@@ -444,6 +483,7 @@ mod tests {
             active_project_id: None,
             ble_privacy_level: BlePrivacyLevel::A,
             allow_unsigned_lab_packages: false,
+            language: Language::En,
         };
         write_settings_atomic(&path, &replacement).expect("atomic replace");
         assert_eq!(
@@ -537,6 +577,33 @@ mod tests {
         assert_eq!(settings.active_project_id, None);
         assert_eq!(settings.ble_privacy_level, BlePrivacyLevel::A);
         assert!(!settings.allow_unsigned_lab_packages);
+        assert_eq!(settings.language, Language::En);
+    }
+
+    #[test]
+    fn language_parses_contract_values_and_old_settings_default_to_english() {
+        for (raw, expected) in [("\"en\"", Language::En), ("\"pt-PT\"", Language::PtPt)] {
+            assert_eq!(
+                serde_json::from_str::<Language>(raw).expect("parse language"),
+                expected
+            );
+            assert_eq!(Language::parse(expected.as_str()), Some(expected));
+        }
+        assert!(serde_json::from_str::<Language>("\"pt\"").is_err());
+        assert_eq!(Language::parse("fr"), None);
+        assert_eq!(
+            serde_json::to_string(&Language::PtPt).expect("serialize language"),
+            "\"pt-PT\""
+        );
+        let old: Settings =
+            serde_json::from_str("{\"safety_mode\":\"safe\"}").expect("old settings");
+        assert_eq!(old.language, Language::En);
+        let stored = Settings {
+            language: Language::PtPt,
+            ..Settings::default()
+        };
+        let raw = serde_json::to_string(&stored).expect("serialize settings");
+        assert!(raw.contains("\"language\":\"pt-PT\""));
     }
 
     #[test]

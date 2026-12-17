@@ -5,6 +5,8 @@ import type { Destination } from "../components/navigation";
 import { PageHeader } from "../components/PageHeader";
 import { Section } from "../components/Section";
 import { ToolTable } from "../components/ToolTable";
+import { useI18n } from "../i18n";
+import type { MessageKey } from "../i18n/en";
 
 type ToolboxPageProps = {
   tools: ToolReport[];
@@ -48,109 +50,109 @@ type WorkbenchModule =
   | "geomac";
 
 type ModuleCard = {
-  name: string;
+  nameKey: MessageKey;
+  descriptionKey: MessageKey;
   milestone: string;
-  description: string;
   icon: IconName;
   open: WorkbenchModule | null;
 };
 
 const MODULES: ModuleCard[] = [
   {
-    name: "Terminal",
+    nameKey: "toolbox.modules.terminal.name",
+    descriptionKey: "toolbox.modules.terminal.description",
     milestone: "M1",
-    description: "Local PTY shell with tabs, resize, copy and paste. Closing a tab ends the session; no root shell in M1.",
     icon: "terminal",
     open: "terminal",
   },
   {
-    name: "Nmap",
+    nameKey: "toolbox.modules.nmap.name",
+    descriptionKey: "toolbox.modules.nmap.description",
     milestone: "M1",
-    description: "Profiles, target scope, live output, ports, metrics, and XML or text export.",
     icon: "network",
     open: "nmap",
   },
   {
-    name: "Local Network",
+    nameKey: "toolbox.modules.lan.name",
+    descriptionKey: "toolbox.modules.lan.description",
     milestone: "M2",
-    description: "Private subnet discovery, ARP merge and a host inventory with evidence.",
     icon: "network",
     open: "lan",
   },
   {
-    name: "Nuclei",
+    nameKey: "toolbox.modules.nuclei.name",
+    descriptionKey: "toolbox.modules.nuclei.description",
     milestone: "M2",
-    description: "One authorized target, severity filter, JSONL findings and evidence.",
     icon: "search",
     open: "nuclei",
   },
   {
-    name: "Arsenal",
+    nameKey: "toolbox.modules.arsenal.name",
+    descriptionKey: "toolbox.modules.arsenal.description",
     milestone: "M4A",
-    description: "SearchSploit import plus curated argv templates with typed variables, Safety Mode gating, preview, confirmation and run history.",
     icon: "folder",
     open: "arsenal",
   },
   {
-    name: "CVE pack",
+    nameKey: "toolbox.modules.cve.name",
+    descriptionKey: "toolbox.modules.cve.description",
     milestone: "M2",
-    description: "Curated behavioral checks with a product baseline, Safety Mode filter and redacted evidence.",
     icon: "shield",
     open: "cve",
   },
   {
-    name: "Home audit",
+    nameKey: "toolbox.modules.audit.name",
+    descriptionKey: "toolbox.modules.audit.description",
     milestone: "M2.5",
-    description: "Guided inventory of routers, cameras and IoT devices, with CVE matching and remediation. Safe first; intrusive per device.",
     icon: "home",
     open: "audit",
   },
   {
-    name: "WiFi",
+    nameKey: "toolbox.modules.wifi.name",
+    descriptionKey: "toolbox.modules.wifi.description",
     milestone: "M3",
-    description: "Isolated monitor mode, scan, bounded capture, injection-gated deauth/WPS, MAC restore, handshakes and wordlists on the external adapter.",
     icon: "wifi",
     open: "wifi",
   },
   {
-    name: "Hydra",
+    nameKey: "toolbox.modules.hydra.name",
+    descriptionKey: "toolbox.modules.hydra.description",
     milestone: "M4A",
-    description: "Validated service, target, credential fields and private wordlists; bounded argv plan, cancel and parsed findings.",
     icon: "key",
     open: "hydra",
   },
   {
-    name: "Cameradar",
+    nameKey: "toolbox.modules.cameradar.name",
+    descriptionKey: "toolbox.modules.cameradar.description",
     milestone: "M4A",
-    description: "One-host RTSP camera scan, plain-output parser and private redacted Markdown or JSON export.",
     icon: "search",
     open: "cameradar",
   },
   {
-    name: "Reports",
+    nameKey: "toolbox.modules.reports.name",
+    descriptionKey: "toolbox.modules.reports.description",
     milestone: "M4A",
-    description: "Project Markdown or JSON evidence bundle with SHA-256 manifest, findings and redaction on by default.",
     icon: "hard-drive",
     open: "reports",
   },
   {
-    name: "BLE",
+    nameKey: "toolbox.modules.ble.name",
+    descriptionKey: "toolbox.modules.ble.description",
     milestone: "M5",
-    description: "LE advertisement scan, GATT explorer, Fast Pair model database, WhisperPair verification, simulator and lab chain.",
     icon: "bluetooth",
     open: "ble",
   },
   {
-    name: "GeoMac",
+    nameKey: "toolbox.modules.geomac.name",
+    descriptionKey: "toolbox.modules.geomac.description",
     milestone: "M5",
-    description: "Offline pin map, pin filters, Apple WLoc lookup, JSON import and masked KML or CSV export.",
     icon: "map",
     open: "geomac",
   },
   {
-    name: "Metasploit",
+    nameKey: "toolbox.modules.msf.name",
+    descriptionKey: "toolbox.modules.msf.description",
     milestone: "M4",
-    description: "Raw msfconsole PTY, curated presets, live module browser, msfvenom payloads, sessions, user modules and the guided lab profile.",
     icon: "terminal",
     open: "msf",
   },
@@ -164,6 +166,7 @@ export function ToolboxPage({
   onNavigate,
   onOpenModule,
 }: ToolboxPageProps) {
+  const { t } = useI18n();
   const installed = tools.filter((tool) => tool.installed).length;
   const requiredMissing = tools.filter((tool) => tool.required && !tool.installed).length;
   const external = adapters.filter((adapter) => !adapter.internal).length;
@@ -173,62 +176,62 @@ export function ToolboxPage({
   return (
     <div className="page">
       <PageHeader
-        eyebrow="Local toolchain"
-        title="Toolbox"
-        description="Read-only detection of native Linux tools and adapters. Terminal and Nmap run locally; installation and the remaining runners arrive in later milestones."
+        eyebrow={t("toolbox.eyebrow")}
+        title={t("toolbox.title")}
+        description={t("toolbox.description")}
         actions={
           <>
             <button type="button" className="btn" onClick={() => onNavigate("home")}>
               <Icon name="activity" size={14} />
-              Doctor summary
+              {t("toolbox.doctorSummary")}
             </button>
             <button type="button" className="btn btn-primary" onClick={onRefresh} disabled={refreshing}>
               <Icon name="refresh" size={14} />
-              {refreshing ? "Detecting…" : "Refresh detection"}
+              {refreshing ? t("toolbox.detecting") : t("toolbox.refresh")}
             </button>
           </>
         }
       />
 
       <Section
-        title="Registered tools"
-        description="Binaries and versions reported by the local tool registry."
+        title={t("toolbox.registered.title")}
+        description={t("toolbox.registered.description")}
         actions={
           <Badge tone={toolsTone}>
-            {installed}/{tools.length} ready
+            {t("toolbox.registered.ready", { installed, total: tools.length })}
           </Badge>
         }
       >
-        <ToolTable tools={tools} emptyLabel="No tools reported. Run the doctor or refresh detection." />
-        <p className="muted-note section-note">
-          Detection is read-only. No binary is installed, updated, or executed from this page.
-        </p>
+        <ToolTable tools={tools} emptyLabel={t("toolbox.registered.empty")} />
+        <p className="muted-note section-note">{t("toolbox.registered.note")}</p>
       </Section>
 
       <Section
-        title="Adapter inventory"
-        description="Read-only iw and sysfs inventory. The external adapter is preferred; the internal adapter requires Shared adapter opt-in and a probe."
+        title={t("toolbox.adapters.title")}
+        description={t("toolbox.adapters.description")}
         actions={
           <Badge tone={external > 0 ? "info" : "warn"}>
-            {external > 0 ? `${external} external` : "No external adapter"}
+            {external > 0
+              ? t("toolbox.adapters.external", { count: external })
+              : t("toolbox.adapters.noExternal")}
           </Badge>
         }
       >
         {adapters.length === 0 ? (
           <div className="table-empty">
             <Icon name="wifi" size={20} />
-            <span>No adapters reported. Connect an external adapter to probe monitor mode.</span>
+            <span>{t("toolbox.adapters.empty")}</span>
           </div>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Interface</th>
-                  <th scope="col">Driver</th>
-                  <th scope="col">Bus</th>
-                  <th scope="col">Role</th>
-                  <th scope="col">Modes</th>
+                  <th scope="col">{t("toolbox.adapters.interface")}</th>
+                  <th scope="col">{t("toolbox.adapters.driver")}</th>
+                  <th scope="col">{t("toolbox.adapters.bus")}</th>
+                  <th scope="col">{t("toolbox.adapters.role")}</th>
+                  <th scope="col">{t("toolbox.adapters.modes")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -239,7 +242,9 @@ export function ToolboxPage({
                     <td className="mono">{adapter.bus}</td>
                     <td>
                       <Badge tone={adapter.internal ? "neutral" : "info"}>
-                        {adapter.internal ? "Internal" : "External"}
+                        {adapter.internal
+                          ? t("toolbox.adapters.internal")
+                          : t("toolbox.adapters.externalRole")}
                       </Badge>
                     </td>
                     <td className="mono cell-wrap">{adapter.modes.join(" · ")}</td>
@@ -249,41 +254,39 @@ export function ToolboxPage({
             </table>
           </div>
         )}
-        <p className="muted-note section-note">
-          External adapter actions stay hidden until a capability probe proves them. Shared adapter
-          mode is an explicit opt-in and restores the primary link.
-        </p>
+        <p className="muted-note section-note">{t("toolbox.adapters.note")}</p>
       </Section>
 
       <Section
-        title="Workbench modules"
-        description="Terminal, Nmap, WiFi, BLE, GeoMac, Metasploit and the other workbench modules run locally."
-        actions={<Badge tone="accent">{availableModules} available</Badge>}
+        title={t("toolbox.modules.title")}
+        description={t("toolbox.modules.description")}
+        actions={<Badge tone="accent">{t("toolbox.modules.available", { count: availableModules })}</Badge>}
       >
         <div className="module-grid">
           {MODULES.map((module) => {
             const open = module.open;
+            const name = t(module.nameKey);
             return (
-              <article className="module-card" key={module.name}>
+              <article className="module-card" key={module.nameKey}>
                 <header>
                   <Icon name={module.icon} size={18} />
-                  <h3>{module.name}</h3>
+                  <h3>{name}</h3>
                   <Badge tone={open ? "accent" : "neutral"}>{module.milestone}</Badge>
                 </header>
-                <p>{module.description}</p>
+                <p>{t(module.descriptionKey)}</p>
                 <footer>
                   {open ? (
                     <button
                       type="button"
                       className="btn btn-sm"
-                      aria-label={`Open ${module.name}`}
+                      aria-label={t("toolbox.modules.openAria", { name })}
                       onClick={() => onOpenModule(open)}
                     >
-                      Open
+                      {t("toolbox.modules.open")}
                       <Icon name="arrow-right" size={13} />
                     </button>
                   ) : (
-                    <span>Roadmap · not in this build</span>
+                    <span>{t("toolbox.modules.notInBuild")}</span>
                   )}
                 </footer>
               </article>

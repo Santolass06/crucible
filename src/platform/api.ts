@@ -12,6 +12,7 @@ export type AppInfo = {
 };
 
 export type BlePrivacyLevel = "a" | "b" | "c";
+export type Language = "en" | "pt-PT";
 
 export type Settings = {
   safety_mode: SafetyMode;
@@ -20,6 +21,7 @@ export type Settings = {
   active_project_id: string | null;
   ble_privacy_level: BlePrivacyLevel;
   allow_unsigned_lab_packages: boolean;
+  language: Language;
 };
 
 export type ToolReport = {
@@ -39,12 +41,19 @@ export type Adapter = {
   internal: boolean;
 };
 
+export type SetupStatus = {
+  polkit_policy: boolean;
+  polkit_agent: boolean;
+  sudo_rule: boolean | null;
+};
+
 export type DoctorReport = {
   tools: ToolReport[];
   adapters: Adapter[];
   helper: boolean;
   disk_free_gb: number;
   stale_netns: boolean;
+  setup: SetupStatus;
   notes: string[];
 };
 
@@ -184,6 +193,7 @@ const demoState: { settings: Settings; projects: Project[]; jobs: JobRecord[] } 
     active_project_id: null,
     ble_privacy_level: "a",
     allow_unsigned_lab_packages: false,
+    language: "en",
   },
   projects: DEMO_PROJECTS.map((project) => ({ ...project })),
   jobs: [],
@@ -248,6 +258,14 @@ export async function setLabPackagePolicy(allowUnsigned: boolean): Promise<void>
   await invoke("set_lab_package_policy", { allowUnsigned });
 }
 
+export async function setLanguage(language: Language): Promise<Settings> {
+  if (!isTauri()) {
+    demoState.settings.language = language;
+    return { ...demoState.settings };
+  }
+  return invoke<Settings>("set_language", { language });
+}
+
 export async function doctor(): Promise<DoctorReport> {
   if (!isTauri()) {
     return {
@@ -256,6 +274,11 @@ export async function doctor(): Promise<DoctorReport> {
       helper: true,
       disk_free_gb: 42.6,
       stale_netns: false,
+      setup: {
+        polkit_policy: true,
+        polkit_agent: true,
+        sudo_rule: null,
+      },
       notes: [
         "Demo backend: no Tauri runtime detected.",
         "Required binaries are checked before any run.",

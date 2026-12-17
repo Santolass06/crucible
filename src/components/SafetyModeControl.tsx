@@ -1,9 +1,10 @@
 import type { SafetyMode } from "../features/safety/model";
+import { useI18n } from "../i18n";
 import { Icon } from "./Icon";
 import {
-  SAFETY_DESCRIPTIONS,
+  SAFETY_DESCRIPTION_KEYS,
   SAFETY_ICONS,
-  SAFETY_LABELS,
+  SAFETY_LABEL_KEYS,
   SAFETY_MODES,
 } from "./safety";
 
@@ -22,9 +23,10 @@ export function SafetyModeControl({
   layout = "cards",
   focusValue = null,
 }: SafetyModeControlProps) {
+  const { t } = useI18n();
   if (layout === "segments") {
     return (
-      <div className="segmented" role="group" aria-label="Safety Mode">
+      <div className="segmented" role="group" aria-label={t("safety.controlAria")}>
         {SAFETY_MODES.map((mode) => (
           <button
             key={mode}
@@ -35,7 +37,7 @@ export function SafetyModeControl({
             onClick={() => onChange(mode)}
           >
             <Icon name={SAFETY_ICONS[mode]} size={14} />
-            <span>{SAFETY_LABELS[mode]}</span>
+            <span>{t(SAFETY_LABEL_KEYS[mode])}</span>
           </button>
         ))}
       </div>
@@ -43,7 +45,7 @@ export function SafetyModeControl({
   }
 
   return (
-    <div className="safety-control" role="group" aria-label="Safety Mode">
+    <div className="safety-control" role="group" aria-label={t("safety.controlAria")}>
       {SAFETY_MODES.map((mode) => (
         <button
           key={mode}
@@ -58,8 +60,8 @@ export function SafetyModeControl({
             <Icon name={SAFETY_ICONS[mode]} size={16} />
           </span>
           <span className="safety-option-copy">
-            <strong>{SAFETY_LABELS[mode]}</strong>
-            <span>{SAFETY_DESCRIPTIONS[mode]}</span>
+            <strong>{t(SAFETY_LABEL_KEYS[mode])}</strong>
+            <span>{t(SAFETY_DESCRIPTION_KEYS[mode])}</span>
           </span>
           {value === mode ? <Icon name="check" size={14} className="safety-option-check" /> : null}
         </button>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.santolass.crucible</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Crucible</name>
+  <summary>Native Linux security workbench for authorized testing and education</summary>
+  <description>
+    <p>Crucible is an independent native Linux security workbench for authorized personal testing, learning, and education. It combines a safe-by-default CVE toolkit, a disposable local lab with rootless Podman, signed lab packages, Metasploit presets, WiFi isolation, BLE and WhisperPair workflows, and a local Home Network Audit.</p>
+  </description>
+  <launchable type="desktop-id">com.santolass.crucible.desktop</launchable>
+  <url type="homepage">https://github.com/Santolass06/crucible</url>
+  <url type="bugtracker">https://github.com/Santolass06/crucible/issues</url>
+  <developer id="com.santolass">
+    <name>Crucible contributors</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-17">
+      <description>
+        <p>First packaged release: Arch package, pristine desktop integration, polkit policy, documented privilege setup, English and European Portuguese shell catalogs, and release documentation.</p>
+      </description>
+    </release>
+  </releases>
+</component>

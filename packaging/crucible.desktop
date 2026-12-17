@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Crucible
+Name[pt_PT]=Crucible
+GenericName=Security Workbench
+GenericName[pt_PT]=Bancada de Segurança
+Comment=Native Linux security workbench for authorized testing and education
+Comment[pt_PT]=Bancada nativa Linux de segurança para testes autorizados e educação
+Exec=crucible
+Icon=crucible
+Terminal=false
+Categories=System;Security;
+Keywords=security;pentest;network;lab;wifi;ble;
+StartupNotify=true
+StartupWMClass=com.santolass.crucible

@@ -1,0 +1,63 @@
+pkgname=crucible
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native Linux security workbench for authorized testing and education"
+arch=('x86_64')
+url="https://github.com/Santolass06/crucible"
+license=('GPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'polkit')
+makedepends=('rust' 'nodejs' 'npm' 'gcc' 'pkgconf')
+optdepends=(
+  'nmap: port scanning, discovery and SMB fingerprinting'
+  'aircrack-ng: WiFi capture, injection and handshake verification'
+  'iw: wireless interface control'
+  'bluez: Bluetooth and BLE stack'
+  'bluez-utils: bluetoothctl diagnostics'
+  'pipewire: HFP capture via pw-record'
+  'libpulse: HFP diagnostics via pactl'
+  'curl: explicit WLoc lookup and explicit HFP upload'
+  'podman: rootless disposable lab runner'
+  'openssl: TLS evidence parsing'
+  'hashcat: WiFi handshake cracking'
+  'hydra: credential testing'
+  'exploitdb: SearchSploit import'
+  'nuclei: template scanner'
+)
+source=("crucible-$pkgver.tar.gz")
+sha256sums=('REPLACE_WITH_SOURCE_SHA256')
+options=(!lto !debug)
+
+build() {
+  cd "$srcdir/crucible-$pkgver"
+  npm ci --no-audit --no-fund
+  npx tauri build --no-bundle
+}
+
+package() {
+  cd "$srcdir/crucible-$pkgver"
+  install -Dm755 src-tauri/target/release/crucible "$pkgdir/usr/bin/crucible"
+  install -Dm755 src-tauri/target/release/crucible-helper "$pkgdir/usr/lib/crucible/crucible-helper"
+  install -Dm644 packaging/crucible.desktop "$pkgdir/usr/share/applications/com.santolass.crucible.desktop"
+  install -Dm644 packaging/polkit/com.santolass.crucible.helper.policy "$pkgdir/usr/share/polkit-1/actions/com.santolass.crucible.helper.policy"
+  install -Dm644 packaging/sudoers/crucible-helper.example "$pkgdir/usr/share/crucible/sudoers/crucible-helper.example"
+  install -Dm644 packaging/udev/70-crucible-rfkill-uaccess.rules "$pkgdir/usr/share/crucible/udev/70-crucible-rfkill-uaccess.rules"
+  install -Dm644 packaging/com.santolass.crucible.metainfo.xml "$pkgdir/usr/share/metainfo/com.santolass.crucible.metainfo.xml"
+  install -Dm644 packaging/icons/crucible.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/crucible.svg"
+  install -Dm644 packaging/icons/crucible-32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/crucible.png"
+  install -Dm644 packaging/icons/crucible-48.png "$pkgdir/usr/share/icons/hicolor/48x48/apps/crucible.png"
+  install -Dm644 packaging/icons/crucible-64.png "$pkgdir/usr/share/icons/hicolor/64x64/apps/crucible.png"
+  install -Dm644 packaging/icons/crucible-128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/crucible.png"
+  install -Dm644 packaging/icons/crucible-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/crucible.png"
+  install -Dm644 packaging/icons/crucible-512.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/crucible.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/crucible/LICENSE"
+  install -Dm644 THIRD-PARTY-NOTICES.md "$pkgdir/usr/share/doc/crucible/THIRD-PARTY-NOTICES.md"
+  install -Dm644 ATTRIBUTION.md "$pkgdir/usr/share/doc/crucible/ATTRIBUTION.md"
+  install -Dm644 TERMS.md "$pkgdir/usr/share/doc/crucible/TERMS.md"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/crucible/README.md"
+  install -Dm644 docs/install.md "$pkgdir/usr/share/doc/crucible/install.md"
+  install -Dm644 docs/first-run.md "$pkgdir/usr/share/doc/crucible/first-run.md"
+  install -Dm644 docs/adapter-isolation.md "$pkgdir/usr/share/doc/crucible/adapter-isolation.md"
+  install -Dm644 docs/cve-pack-authoring.md "$pkgdir/usr/share/doc/crucible/cve-pack-authoring.md"
+  install -Dm644 docs/safety.md "$pkgdir/usr/share/doc/crucible/safety.md"
+  install -Dm644 docs/release-notes.md "$pkgdir/usr/share/doc/crucible/release-notes.md"
+}

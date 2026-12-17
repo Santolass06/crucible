@@ -10,6 +10,11 @@ if [ ! -d node_modules ]; then
   exit 1
 fi
 
+python3 scripts/license_audit.py --self-test
+python3 scripts/license_audit.py
+python3 scripts/package_audit.py --self-test
+python3 scripts/package_audit.py
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 

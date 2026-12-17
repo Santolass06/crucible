@@ -1,8 +1,10 @@
 [package]
 name = "crucible"
 version = "0.1.0"
-description = "Crucible - native pentest suite"
+description = "Crucible - native Linux security workbench for authorized testing and education"
 authors = ["Crucible contributors"]
+license = "GPL-3.0-only"
+repository = "https://github.com/Santolass06/crucible"
 edition = "2024"
 default-run = "crucible"
 

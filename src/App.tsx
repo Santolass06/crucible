@@ -8,12 +8,13 @@ import { DESTINATIONS, type Destination } from "./components/navigation";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { SafetyBadge } from "./components/SafetyBadge";
 import {
-  SAFETY_DESCRIPTIONS,
+  SAFETY_DESCRIPTION_KEYS,
   SAFETY_ICONS,
-  SAFETY_LABELS,
+  SAFETY_LABEL_KEYS,
   SAFETY_MODES,
   SAFETY_TONES,
 } from "./components/safety";
+import { I18nProvider, makeTranslator, type Language } from "./i18n";
 import { TermsGate } from "./components/TermsGate";
 import { searchHitActions } from "./features/search/actions";
 import { useHomeAudit } from "./features/audit/useHomeAudit";
@@ -68,6 +69,7 @@ import {
   setActiveProject,
   setBlePrivacyLevel,
   setLabPackagePolicy,
+  setLanguage,
   setSafetyMode,
   type Adapter,
   type BlePrivacyLevel,
@@ -196,6 +198,7 @@ function App() {
   const [safetySaving, setSafetySaving] = useState(false);
   const [blePrivacySaving, setBlePrivacySaving] = useState(false);
   const [labPackagePolicySaving, setLabPackagePolicySaving] = useState(false);
+  const [languageSaving, setLanguageSaving] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [termsError, setTermsError] = useState("");
   const [projects, setProjects] = useState<Project[]>([SCRATCH_PROJECT]);
@@ -270,6 +273,8 @@ function App() {
   const refreshingRef = useRef(false);
   const jobLineBufferRef = useRef<string[]>([]);
   const jobFlushFrameRef = useRef<number | null>(null);
+  const language: Language = settings?.language ?? "en";
+  const t = makeTranslator(language);
 
   async function hydrate() {
     setBooting(true);
@@ -393,11 +398,11 @@ function App() {
       setTools(report.tools);
       setAdapters(report.adapters);
       setReport(report);
-      setNotice("Doctor refreshed. Toolchain, helper, adapters, and disk are current.");
+      setNotice(t("app.notice.doctorRefreshed"));
       void refreshJobs();
       void searchReindex().catch(() => undefined);
     } catch (error) {
-      setActionError(`Doctor refresh failed: ${describeError(error)}`);
+      setActionError(t("app.error.doctorRefresh", { error: describeError(error) }));
     } finally {
       refreshingRef.current = false;
       setRefreshing(false);
@@ -446,9 +451,13 @@ function App() {
       if (destination === "lab") void lab.open(projectId);
       if (toolboxView === "ble") void ble.open(projectId);
       if (toolboxView === "geomac") void geomac.open(projectId);
-      setNotice(`Project switched to ${projects.find((project) => project.id === projectId)?.name ?? projectId}.`);
+      setNotice(
+        t("app.notice.projectSwitched", {
+          name: projects.find((project) => project.id === projectId)?.name ?? projectId,
+        }),
+      );
     } catch (error) {
-      setActionError(`Project was not saved. ${describeError(error)}`);
+      setActionError(t("app.error.projectNotSaved", { error: describeError(error) }));
     }
   }
 
@@ -458,9 +467,9 @@ function App() {
       const project = await createProject(name, scope);
       setProjects((current) => [...current, project]);
       await handleSelectProject(project.id);
-      setNotice(`Project “${project.name}” created.`);
+      setNotice(t("app.notice.projectCreated", { name: project.name }));
     } catch (error) {
-      setActionError(`Project was not created. ${describeError(error)}`);
+      setActionError(t("app.error.projectNotCreated", { error: describeError(error) }));
     }
   }
 
@@ -747,10 +756,11 @@ function App() {
       const lowered = rank[mode] < rank[settings.safety_mode];
       await setSafetyMode(mode);
       setSettings((current) => (current ? { ...current, safety_mode: mode } : current));
+      const modeLabel = t(SAFETY_LABEL_KEYS[mode]);
       setNotice(
         lowered
-          ? `Safety Mode changed to ${SAFETY_LABELS[mode]}. Active WiFi capture/deauth/WPS stopped and the adapter restored when needed.`
-          : `Safety Mode changed to ${SAFETY_LABELS[mode]}.`,
+          ? t("app.notice.safetyLowered", { mode: modeLabel })
+          : t("app.notice.safetyChanged", { mode: modeLabel }),
       );
       if (lowered) {
         void wifi.refresh(activeProjectId);
@@ -759,7 +769,7 @@ function App() {
       setCvePack(null);
       void refreshCve();
     } catch (error) {
-      setActionError(`Safety Mode was not changed. ${describeError(error)}`);
+      setActionError(t("app.error.safetyNotChanged", { error: describeError(error) }));
     } finally {
       setSafetySaving(false);
     }
@@ -768,7 +778,11 @@ function App() {
   function handleThemeChange(next: "dark" | "light") {
     setTheme(next);
     storeTheme(next);
-    setNotice(`Theme set to ${next === "dark" ? "Dark" : "Light"}.`);
+    setNotice(
+      t("app.notice.themeChanged", {
+        theme: next === "dark" ? t("settings.theme.dark") : t("settings.theme.light"),
+      }),
+    );
   }
 
   async function handleBlePrivacyChange(level: BlePrivacyLevel) {
@@ -778,12 +792,10 @@ function App() {
     try {
       await setBlePrivacyLevel(level);
       setSettings((current) => (current ? { ...current, ble_privacy_level: level } : current));
-      setNotice(
-        `BLE privacy level set to ${level.toUpperCase()}. Account and session keys remain never persisted.`,
-      );
+      setNotice(t("app.notice.blePrivacy", { level: level.toUpperCase() }));
       void ble.refresh(activeProjectId);
     } catch (error) {
-      setActionError(`BLE privacy was not changed. ${describeError(error)}`);
+      setActionError(t("app.error.blePrivacyNotChanged", { error: describeError(error) }));
     } finally {
       setBlePrivacySaving(false);
     }
@@ -799,9 +811,27 @@ function App() {
         current ? { ...current, allow_unsigned_lab_packages: allowUnsigned } : current,
       );
     } catch (error) {
-      setActionError(`Lab package policy failed: ${describeError(error)}`);
+      setActionError(t("app.error.labPolicyFailed", { error: describeError(error) }));
     } finally {
       setLabPackagePolicySaving(false);
+    }
+  }
+
+  async function handleLanguageChange(next: Language) {
+    if (!settings || settings.language === next || languageSaving) return;
+    setLanguageSaving(true);
+    setActionError("");
+    try {
+      const updated = await setLanguage(next);
+      setSettings(updated);
+      const nextLabel = next === "pt-PT" ? "Português (Portugal)" : "English";
+      setNotice(makeTranslator(next)("app.notice.language", { language: nextLabel }));
+    } catch (error) {
+      setActionError(
+        makeTranslator(language)("app.error.languageNotChanged", { error: describeError(error) }),
+      );
+    } finally {
+      setLanguageSaving(false);
     }
   }
 
@@ -815,7 +845,7 @@ function App() {
         current ? { ...current, terms_accepted_version: info.terms_version } : current,
       );
     } catch (error) {
-      setTermsError(`Terms were not accepted. ${describeError(error)}`);
+      setTermsError(t("app.error.termsNotAccepted", { error: describeError(error) }));
     } finally {
       setAccepting(false);
     }
@@ -869,6 +899,7 @@ function App() {
   }
 
   const destinationSpec = DESTINATIONS.find((item) => item.id === destination) ?? DESTINATIONS[0];
+  const destinationLabel = t(destinationSpec.labelKey);
   const termsReady = info !== null && settings !== null && settings.terms_accepted_version === info.terms_version;
 
   useJobEvents((event) => {
@@ -902,7 +933,12 @@ function App() {
 
   useAppShell({
     theme,
-    title: booting ? "Crucible" : !termsReady ? "Crucible · Terms" : `Crucible · ${destinationSpec.label}`,
+    language,
+    title: booting
+      ? "Crucible"
+      : !termsReady
+        ? t("app.termsTitle")
+        : t("app.destinationTitle", { destination: destinationLabel }),
     onKeydown: handleGlobalKeydown,
     boot: () => {
       if (bootedRef.current) return;
@@ -913,47 +949,50 @@ function App() {
 
   if (booting) {
     return (
-      <div className="boot-screen" role="status">
-        <BrandMark size={30} />
-        <h1>Crucible</h1>
-        <p>Reading local settings and toolchain state…</p>
-      </div>
+      <I18nProvider language={language}>
+        <div className="boot-screen" role="status">
+          <BrandMark size={30} />
+          <h1>Crucible</h1>
+          <p>{t("app.boot.reading")}</p>
+        </div>
+      </I18nProvider>
     );
   }
 
   if (bootError || !info || !settings) {
     return (
-      <div className="boot-screen boot-failure" role="alert">
-        <BrandMark size={30} />
-        <h1>Crucible could not start</h1>
-        <p>{bootError || "app_info or get_settings returned no data."}</p>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            void hydrate();
-          }}
-        >
-          Try again
-        </button>
-        <p className="boot-hint">
-          Run the desktop build with <code>npm run tauri dev</code>. The browser build uses demo data
-          when no Tauri runtime is present.
-        </p>
-      </div>
+      <I18nProvider language={language}>
+        <div className="boot-screen boot-failure" role="alert">
+          <BrandMark size={30} />
+          <h1>{t("app.boot.failedTitle")}</h1>
+          <p>{bootError || t("app.boot.failedBody")}</p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void hydrate();
+            }}
+          >
+            {t("app.boot.retry")}
+          </button>
+          <p className="boot-hint">{t("app.boot.hint")}</p>
+        </div>
+      </I18nProvider>
     );
   }
 
   if (!termsReady) {
     return (
-      <TermsGate
-        termsVersion={info.terms_version}
-        accepting={accepting}
-        error={termsError}
-        onAccept={() => {
-          void handleAcceptTerms();
-        }}
-      />
+      <I18nProvider language={language}>
+        <TermsGate
+          termsVersion={info.terms_version}
+          accepting={accepting}
+          error={termsError}
+          onAccept={() => {
+            void handleAcceptTerms();
+          }}
+        />
+      </I18nProvider>
     );
   }
 
@@ -983,130 +1022,133 @@ function App() {
   const paletteActions: CommandAction[] = [
     ...DESTINATIONS.map((item) => ({
       id: `go-${item.id}`,
-      group: "Go to",
-      label: item.label,
-      detail: item.description,
+      group: t("palette.group.goTo"),
+      label: t(item.labelKey),
+      detail: t(item.descriptionKey),
       icon: item.icon,
       shortcut: item.shortcut,
       run: () => navigate(item.id),
     })),
     {
       id: "run-terminal",
-      group: "Run",
-      label: "Open Terminal",
-      detail: "Local PTY shell in the Toolbox",
+      group: t("palette.group.run"),
+      label: t("palette.openTerminal"),
+      detail: t("palette.openTerminalDetail"),
       icon: "terminal",
       run: () => handleOpenModule("terminal"),
     },
     {
       id: "run-nmap",
-      group: "Run",
-      label: "Open Nmap",
-      detail: "Profiles, live output, history and export",
+      group: t("palette.group.run"),
+      label: t("palette.openNmap"),
+      detail: t("palette.openNmapDetail"),
       icon: "network",
       run: () => handleOpenModule("nmap"),
     },
     {
       id: "run-lan",
-      group: "Run",
-      label: "Open Local Network",
-      detail: "Private subnet discovery and host inventory",
+      group: t("palette.group.run"),
+      label: t("palette.openLan"),
+      detail: t("palette.openLanDetail"),
       icon: "wifi",
       run: () => handleOpenModule("lan"),
     },
     {
       id: "run-nuclei",
-      group: "Run",
-      label: "Open Nuclei",
-      detail: "One target, severity filter and JSONL findings",
+      group: t("palette.group.run"),
+      label: t("palette.openNuclei"),
+      detail: t("palette.openNucleiDetail"),
       icon: "search",
       run: () => handleOpenModule("nuclei"),
     },
     {
       id: "run-arsenal",
-      group: "Run",
-      label: "Open Arsenal",
-      detail: "SearchSploit import and curated command templates",
+      group: t("palette.group.run"),
+      label: t("palette.openArsenal"),
+      detail: t("palette.openArsenalDetail"),
       icon: "folder",
       run: () => handleOpenModule("arsenal"),
     },
     {
       id: "run-hydra",
-      group: "Run",
-      label: "Open Hydra",
-      detail: "Validated credential-testing dialog with parsed findings",
+      group: t("palette.group.run"),
+      label: t("palette.openHydra"),
+      detail: t("palette.openHydraDetail"),
       icon: "key",
       run: () => handleOpenModule("hydra"),
     },
     {
       id: "run-cameradar",
-      group: "Run",
-      label: "Open Cameradar",
-      detail: "RTSP camera scan parser and redacted export",
+      group: t("palette.group.run"),
+      label: t("palette.openCameradar"),
+      detail: t("palette.openCameradarDetail"),
       icon: "search",
       run: () => handleOpenModule("cameradar"),
     },
     {
       id: "run-reports",
-      group: "Run",
-      label: "Open Reports",
-      detail: "Project evidence bundle with redaction",
+      group: t("palette.group.run"),
+      label: t("palette.openReports"),
+      detail: t("palette.openReportsDetail"),
       icon: "hard-drive",
       run: () => handleOpenModule("reports"),
     },
     {
       id: "run-msf",
-      group: "Run",
-      label: "Open Metasploit",
-      detail: "Raw msfconsole, presets, module browser, msfvenom, sessions and lab profile",
+      group: t("palette.group.run"),
+      label: t("palette.openMsf"),
+      detail: t("palette.openMsfDetail"),
       icon: "terminal",
       run: () => handleOpenModule("msf"),
     },
     {
       id: "run-cve",
-      group: "Run",
-      label: "Open CVE pack",
-      detail: "Curated checks, mode filter and redacted evidence",
+      group: t("palette.group.run"),
+      label: t("palette.openCve"),
+      detail: t("palette.openCveDetail"),
       icon: "shield",
       run: () => handleOpenModule("cve"),
     },
     {
       id: "run-audit",
-      group: "Run",
-      label: "Open Home audit",
-      detail: "Scope, discovery, review, findings and report",
+      group: t("palette.group.run"),
+      label: t("palette.openAudit"),
+      detail: t("palette.openAuditDetail"),
       icon: "home",
       run: () => handleOpenModule("audit"),
     },
     {
       id: "run-wifi",
-      group: "Run",
-      label: "Open WiFi isolation",
-      detail: "Adapter selection, monitor capture, deauth, WPS, handshakes and wordlists",
+      group: t("palette.group.run"),
+      label: t("palette.openWifi"),
+      detail: t("palette.openWifiDetail"),
       icon: "wifi",
       run: () => handleOpenModule("wifi"),
     },
     {
       id: "run-ble",
-      group: "Run",
-      label: "Open BLE / WhisperPair",
-      detail: "LE scan, GATT explorer, Fast Pair model lookup, verification and simulator",
+      group: t("palette.group.run"),
+      label: t("palette.openBle"),
+      detail: t("palette.openBleDetail"),
       icon: "bluetooth",
       run: () => handleOpenModule("ble"),
     },
     {
       id: "run-geomac",
-      group: "Run",
-      label: "Open GeoMac",
-      detail: "Offline map pins, Apple WLoc lookup, JSON import and KML/CSV export",
+      group: t("palette.group.run"),
+      label: t("palette.openGeomac"),
+      detail: t("palette.openGeomacDetail"),
       icon: "map",
       run: () => handleOpenModule("geomac"),
     },
     {
       id: "project-scratch",
-      group: "Project",
-      label: "Switch to Scratch",
-      detail: activeProjectId === "scratch" ? "Scratch is active" : "Implicit project with no saved scope",
+      group: t("palette.group.project"),
+      label: t("palette.switchScratch"),
+      detail:
+        activeProjectId === "scratch"
+          ? t("palette.scratchActive")
+          : t("palette.scratchDetail"),
       icon: "folder",
       run: () => {
         void handleSelectProject("scratch");
@@ -1114,12 +1156,12 @@ function App() {
     },
     ...SAFETY_MODES.map((nextMode) => ({
       id: `safety-${nextMode}`,
-      group: "Safety Mode",
-      label: `Set Safety Mode to ${SAFETY_LABELS[nextMode]}`,
-      detail: SAFETY_DESCRIPTIONS[nextMode],
+      group: t("palette.group.safety"),
+      label: t("safety.setTo", { mode: t(SAFETY_LABEL_KEYS[nextMode]) }),
+      detail: t(SAFETY_DESCRIPTION_KEYS[nextMode]),
       icon: SAFETY_ICONS[nextMode],
       badge: {
-        text: mode === nextMode ? "Current" : SAFETY_LABELS[nextMode],
+        text: mode === nextMode ? t("safety.current") : t(SAFETY_LABEL_KEYS[nextMode]),
         tone: SAFETY_TONES[nextMode],
       },
       run: () => handleSafetyModeChange(nextMode),
@@ -1127,15 +1169,16 @@ function App() {
   ];
 
   return (
+    <I18nProvider language={language}>
     <div className="app-shell">
       <a className="skip-link" href="#main">
-        Skip to content
+        {t("app.skipToContent")}
       </a>
       <aside className="app-rail">
         <div className="rail-brand">
           <BrandLockup />
         </div>
-        <nav className="rail-nav" aria-label="Primary">
+        <nav className="rail-nav" aria-label={t("app.primaryNav")}>
           {DESTINATIONS.map((item, index) => (
             <button
               key={item.id}
@@ -1143,20 +1186,20 @@ function App() {
               className={`nav-item${destination === item.id ? " is-active" : ""}`}
               aria-current={destination === item.id ? "page" : undefined}
               aria-keyshortcuts={`Control+${index + 1}`}
-              aria-label={item.label}
-              title={`${item.label} (${item.shortcut})`}
+              aria-label={t(item.labelKey)}
+              title={`${t(item.labelKey)} (${item.shortcut})`}
               onClick={() => {
                 if (item.id === "toolbox") setToolboxView("overview");
                 navigate(item.id);
               }}
             >
               <Icon name={item.icon} size={18} />
-              <span className="nav-label">{item.label}</span>
+              <span className="nav-label">{t(item.labelKey)}</span>
             </button>
           ))}
         </nav>
         <div className="rail-footer">
-          <p>Authorized testing only</p>
+          <p>{t("app.authorizedOnly")}</p>
           <span className="rail-version">
             {info.name} v{info.version}
           </span>
@@ -1175,18 +1218,18 @@ function App() {
               onManage={() => navigate("projects")}
             />
             <span className="crumb-separator">/</span>
-            <span className="crumb">{destinationSpec.label}</span>
+            <span className="crumb">{destinationLabel}</span>
           </div>
           <div className="topbar-actions">
             <button
               ref={paletteTriggerRef}
               type="button"
               className="palette-trigger"
-              aria-label="Open command palette"
+              aria-label={t("app.openPalette")}
               onClick={openPalette}
             >
               <Icon name="search" size={14} />
-              <span className="palette-trigger-label">Search or run a command</span>
+              <span className="palette-trigger-label">{t("app.paletteTrigger")}</span>
               <kbd>Ctrl Shift P</kbd>
             </button>
             <SafetyBadge
@@ -1205,10 +1248,7 @@ function App() {
             <div className="destructive-rule" aria-hidden="true" />
             <div className="destructive-banner" role="status">
               <Icon name="octagon-alert" size={14} />
-              <span>
-                Destructive Mode: normal-app CVE checks can affect availability. The lab and msfconsole
-                are separate.
-              </span>
+              <span>{t("app.destructiveBanner")}</span>
             </div>
           </>
         ) : null}
@@ -1217,7 +1257,12 @@ function App() {
           <div className="notice" role="status">
             <Icon name="info" size={14} />
             <span>{notice}</span>
-            <button type="button" className="icon-button" aria-label="Dismiss notice" onClick={() => setNotice("")}>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("app.error.dismiss")}
+              onClick={() => setNotice("")}
+            >
               <Icon name="x" size={12} />
             </button>
           </div>
@@ -1225,7 +1270,7 @@ function App() {
 
         {actionError ? (
           <ErrorBanner
-            title="Action failed"
+            title={t("app.error.actionFailed")}
             message={actionError}
             onDismiss={() => setActionError("")}
           />
@@ -1233,7 +1278,7 @@ function App() {
 
         {loadError ? (
           <ErrorBanner
-            title="Some backend calls failed"
+            title={t("app.error.backendFailed")}
             message={loadError}
             onRetry={() => {
               void refreshReadings();
@@ -1282,7 +1327,7 @@ function App() {
               <Suspense
                 fallback={
                   <div className="page">
-                    <p className="muted-note">Loading Lab…</p>
+                    <p className="muted-note">{t("app.loading.lab")}</p>
                   </div>
                 }
               >
@@ -1374,7 +1419,7 @@ function App() {
                 <Suspense
                   fallback={
                     <div className="page">
-                      <p className="muted-note">Loading Metasploit…</p>
+                      <p className="muted-note">{t("app.loading.msf")}</p>
                     </div>
                   }
                 >
@@ -1392,7 +1437,7 @@ function App() {
               <Suspense
                 fallback={
                   <div className="page">
-                    <p className="muted-note">Loading Home Audit…</p>
+                    <p className="muted-note">{t("app.loading.audit")}</p>
                   </div>
                 }
               >
@@ -1408,7 +1453,7 @@ function App() {
               <Suspense
                 fallback={
                   <div className="page">
-                    <p className="muted-note">Loading CVE pack…</p>
+                    <p className="muted-note">{t("app.loading.cve")}</p>
                   </div>
                 }
               >
@@ -1433,7 +1478,7 @@ function App() {
                 <Suspense
                   fallback={
                     <div className="page">
-                      <p className="muted-note">Loading BLE…</p>
+                      <p className="muted-note">{t("app.loading.ble")}</p>
                     </div>
                   }
                 >
@@ -1452,7 +1497,7 @@ function App() {
                 <Suspense
                   fallback={
                     <div className="page">
-                      <p className="muted-note">Loading GeoMac…</p>
+                      <p className="muted-note">{t("app.loading.geomac")}</p>
                     </div>
                   }
                 >
@@ -1469,7 +1514,7 @@ function App() {
                 <Suspense
                   fallback={
                     <div className="page">
-                      <p className="muted-note">Loading terminal…</p>
+                      <p className="muted-note">{t("app.loading.terminal")}</p>
                     </div>
                   }
                 >
@@ -1500,7 +1545,7 @@ function App() {
               <Suspense
                 fallback={
                   <div className="page">
-                    <p className="muted-note">Loading Toolbox…</p>
+                    <p className="muted-note">{t("app.loading.toolbox")}</p>
                   </div>
                 }
               >
@@ -1521,7 +1566,7 @@ function App() {
             <Suspense
               fallback={
                 <div className="page">
-                  <p className="muted-note">Loading Settings…</p>
+                  <p className="muted-note">{t("app.loading.settings")}</p>
                 </div>
               }
             >
@@ -1532,6 +1577,7 @@ function App() {
                 safetySaving={safetySaving}
                 blePrivacySaving={blePrivacySaving}
                 labPackagePolicySaving={labPackagePolicySaving}
+                languageSaving={languageSaving}
                 onThemeChange={handleThemeChange}
                 onSafetyModeChange={(next) => {
                   void handleSafetyModeChange(next);
@@ -1542,6 +1588,9 @@ function App() {
                 onLabPackagePolicyChange={(next) => {
                   void handleLabPackagePolicyChange(next);
                 }}
+                onLanguageChange={(next) => {
+                  void handleLanguageChange(next);
+                }}
               />
             </Suspense>
           ) : null}
@@ -1549,14 +1598,12 @@ function App() {
         </main>
 
         <footer className="statusbar">
-          <span>Project: {activeProject.name}</span>
-          <span>Safety: {SAFETY_LABELS[mode]}</span>
-          <span>
-            {installed}/{tools.length} tools
-          </span>
-          <span>{adapters.length} adapters</span>
+          <span>{t("app.status.project", { name: activeProject.name })}</span>
+          <span>{t("app.status.safety", { mode: t(SAFETY_LABEL_KEYS[mode]) })}</span>
+          <span>{t("app.status.tools", { installed, total: tools.length })}</span>
+          <span>{t("app.status.adapters", { count: adapters.length })}</span>
           <span className="statusbar-spacer" />
-          <span>Normal app only</span>
+          <span>{t("app.status.normalAppOnly")}</span>
           <span>
             {info.name} v{info.version}
           </span>
@@ -1577,6 +1624,7 @@ function App() {
         </Suspense>
       ) : null}
     </div>
+    </I18nProvider>
   );
 }
 

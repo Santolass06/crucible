@@ -1,5 +1,6 @@
 import { useState } from "react";
 import termsSource from "../../TERMS.md?raw";
+import { useI18n } from "../i18n";
 import { BrandMark } from "./Brand";
 import { TermsDocument } from "./TermsDocument";
 
@@ -11,6 +12,7 @@ type TermsGateProps = {
 };
 
 export function TermsGate({ termsVersion, accepting, error, onAccept }: TermsGateProps) {
+  const { t } = useI18n();
   const [accepted, setAccepted] = useState(false);
 
   return (
@@ -19,16 +21,13 @@ export function TermsGate({ termsVersion, accepting, error, onAccept }: TermsGat
         <BrandMark size={22} />
         <strong>Crucible</strong>
         <span className="terms-header-separator">/</span>
-        <span>Terms and acceptable use</span>
-        <span className="terms-version">Version {termsVersion}</span>
+        <span>{t("terms.title")}</span>
+        <span className="terms-version">{t("terms.version", { version: termsVersion })}</span>
       </header>
       <main className="terms-scroll">
         <div className="terms-column">
-          <p className="terms-lead">
-            Authorized testing only. This notice is accepted once per version. The global Safety Mode
-            is the only gate beyond this acceptance; there is no per-action or per-device consent
-            prompt.
-          </p>
+          <p className="terms-lead">{t("terms.lead")}</p>
+          <p className="terms-language-note">{t("terms.documentEnglishNote")}</p>
           <TermsDocument markdown={termsSource} />
         </div>
       </main>
@@ -41,7 +40,7 @@ export function TermsGate({ termsVersion, accepting, error, onAccept }: TermsGat
               disabled={accepting}
               onChange={(event) => setAccepted(event.target.checked)}
             />
-            <span>I have read and accept the terms, safety notice, and acceptable-use policy.</span>
+            <span>{t("terms.acceptCheckbox")}</span>
           </label>
           <div className="terms-actions">
             {error ? (
@@ -55,7 +54,7 @@ export function TermsGate({ termsVersion, accepting, error, onAccept }: TermsGat
               disabled={!accepted || accepting}
               onClick={onAccept}
             >
-              {accepting ? "Saving…" : "Accept and continue"}
+              {accepting ? t("terms.saving") : t("terms.accept")}
             </button>
           </div>
         </div>

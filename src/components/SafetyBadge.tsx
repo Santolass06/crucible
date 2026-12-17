@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import type { SafetyMode } from "../features/safety/model";
+import { useI18n } from "../i18n";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
 import { SafetyModeControl } from "./SafetyModeControl";
-import { SAFETY_ICONS, SAFETY_LABELS, SAFETY_SCOPE } from "./safety";
+import { SAFETY_ICONS, SAFETY_LABEL_KEYS } from "./safety";
 
 type SafetyBadgeProps = {
   mode: SafetyMode;
@@ -13,6 +14,7 @@ type SafetyBadgeProps = {
 };
 
 export function SafetyBadge({ mode, saving, onChange, onOpenSettings }: SafetyBadgeProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -35,30 +37,30 @@ export function SafetyBadge({ mode, saving, onChange, onOpenSettings }: SafetyBa
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls="safety-popover"
-        aria-label={`Safety Mode: ${SAFETY_LABELS[mode]}. Normal-app CVE checks. Open Safety Mode.`}
+        aria-label={t("safety.badgeAria", { mode: t(SAFETY_LABEL_KEYS[mode]) })}
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={SAFETY_ICONS[mode]} size={14} />
-        <span className="safety-badge-prefix">Normal app</span>
+        <span className="safety-badge-prefix">{t("safety.badgePrefix")}</span>
         <span className="safety-badge-separator" aria-hidden="true">
           ·
         </span>
-        <span>{SAFETY_LABELS[mode]}</span>
+        <span>{t(SAFETY_LABEL_KEYS[mode])}</span>
       </button>
       {open ? (
         <Popover
           id="safety-popover"
-          label="Safety Mode"
+          label={t("safety.label")}
           triggerRef={triggerRef}
           onClose={() => setOpen(false)}
           className="safety-popover"
         >
           <header className="popover-head">
             <div>
-              <h2>Safety Mode</h2>
-              <p>{SAFETY_SCOPE}</p>
+              <h2>{t("safety.label")}</h2>
+              <p>{t("safety.scope")}</p>
             </div>
-            <button type="button" className="icon-button" aria-label="Close Safety Mode" onClick={close}>
+            <button type="button" className="icon-button" aria-label={t("safety.close")} onClick={close}>
               <Icon name="x" size={14} />
             </button>
           </header>
@@ -69,7 +71,7 @@ export function SafetyBadge({ mode, saving, onChange, onOpenSettings }: SafetyBa
             focusValue={mode}
           />
           <footer className="popover-foot">
-            <span>No per-action consent. Switching to Safe cancels normal-app jobs above the new mode.</span>
+            <span>{t("safety.noPerAction")}</span>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -78,7 +80,7 @@ export function SafetyBadge({ mode, saving, onChange, onOpenSettings }: SafetyBa
                 onOpenSettings();
               }}
             >
-              Settings
+              {t("safety.settings")}
             </button>
           </footer>
         </Popover>

@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
+import { useI18n } from "../i18n";
 import { Badge, type Tone } from "./Badge";
 import { Icon, type IconName } from "./Icon";
 
@@ -37,6 +38,7 @@ export function CommandPalette({
   onClose,
   onGlobalSearch,
 }: CommandPaletteProps) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
@@ -49,14 +51,16 @@ export function CommandPalette({
 
   const searchAction: CommandAction = {
     id: "global-search",
-    group: "Search",
-    label: needle ? `Search everything for “${trimmedQuery}”` : "Search everything",
-    detail: "Projects, tools, and jobs in the local index · M1",
+    group: t("palette.searchGroup"),
+    label: needle
+      ? t("palette.searchEverythingFor", { query: trimmedQuery })
+      : t("palette.searchEverything"),
+    detail: t("palette.searchDetail"),
     icon: "search",
     run: () => onGlobalSearch(trimmedQuery),
   };
 
-  const hits = searchHits.map((hit) => ({ ...hit, group: "Search results" }));
+  const hits = searchHits.map((hit) => ({ ...hit, group: t("palette.searchResults") }));
   const results = [...filtered, ...hits, searchAction];
   const safeIndex = Math.min(activeIndex, results.length - 1);
   const active = results[safeIndex];
@@ -121,7 +125,7 @@ export function CommandPalette({
         className="palette"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t("palette.title")}
         onKeyDown={handleDialogKeyDown}
       >
         <div className="palette-search">
@@ -134,29 +138,31 @@ export function CommandPalette({
             aria-controls="palette-results"
             aria-autocomplete="list"
             aria-activedescendant={active ? `palette-result-${active.id}` : undefined}
-            aria-label="Search commands"
-            placeholder="Search commands, projects, or actions"
+            aria-label={t("palette.searchAria")}
+            placeholder={t("palette.placeholder")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
           />
           <kbd>Esc</kbd>
-          <button ref={closeRef} type="button" className="icon-button" aria-label="Close command palette" onClick={onClose}>
+          <button ref={closeRef} type="button" className="icon-button" aria-label={t("palette.close")} onClick={onClose}>
             <Icon name="x" size={14} />
           </button>
         </div>
         {searching ? (
           <p className="palette-empty" role="status">
-            Searching…
+            {t("palette.searching")}
           </p>
         ) : noResults ? (
           <p className="palette-empty" role="status">
-            No results for “{searchedQuery}” in projects, tools, or jobs.
+            {t("palette.noResults", { query: searchedQuery ?? "" })}
           </p>
         ) : null}
-        <div id="palette-results" className="palette-results" role="listbox" aria-label="Commands">
+        <div id="palette-results" className="palette-results" role="listbox" aria-label={t("palette.commandsAria")}>
           {needle && filtered.length === 0 ? (
-            <p className="palette-empty">No commands match “{trimmedQuery}”. Search the local index instead.</p>
+            <p className="palette-empty">
+              {t("palette.noCommands", { query: trimmedQuery })}
+            </p>
           ) : null}
           {results.map((result, index) => {
             const showGroup = result.group !== previousGroup;
@@ -193,15 +199,15 @@ export function CommandPalette({
         <footer className="palette-footer">
           <span>
             <kbd>↑</kbd>
-            <kbd>↓</kbd> navigate
+            <kbd>↓</kbd> {t("palette.navigate")}
           </span>
           <span>
-            <kbd>Enter</kbd> run
+            <kbd>Enter</kbd> {t("palette.run")}
           </span>
           <span>
-            <kbd>Esc</kbd> close
+            <kbd>Esc</kbd> {t("palette.closeHint")}
           </span>
-          <span className="palette-footer-note">Safety Mode actions apply immediately</span>
+          <span className="palette-footer-note">{t("palette.footerNote")}</span>
         </footer>
       </div>
     </div>

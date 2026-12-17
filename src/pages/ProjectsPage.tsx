@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import type { Destination } from "../components/navigation";
 import { PageHeader } from "../components/PageHeader";
 import { Section } from "../components/Section";
+import { useI18n, type Language, type Translate } from "../i18n";
 import type { Project } from "../platform/api";
 
 type ProjectsPageProps = {
@@ -17,24 +18,23 @@ type ProjectsPageProps = {
   onNavigate: (destination: Destination) => void;
 };
 
-const CREATED_FORMAT = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-});
-
-function formatCreated(project: Project): string {
-  return project.createdAt > 0 ? CREATED_FORMAT.format(new Date(project.createdAt)) : "Implicit";
+function formatCreated(project: Project, language: Language, t: Translate): string {
+  if (project.createdAt <= 0) return t("projects.format.implicit");
+  return new Intl.DateTimeFormat(language === "pt-PT" ? "pt-PT" : "en", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(project.createdAt));
 }
 
-function validateName(name: string): string {
-  if (!name) return "Enter a project name.";
-  if (name.length > 80) return "Keep the name to 80 characters or fewer.";
+function validateName(name: string, t: Translate): string {
+  if (!name) return t("projects.validation.nameRequired");
+  if (name.length > 80) return t("projects.validation.nameLong");
   return "";
 }
 
-function validateScope(scope: string): string {
-  if (scope.length > 500) return "Keep the scope to 500 characters or fewer.";
+function validateScope(scope: string, t: Translate): string {
+  if (scope.length > 500) return t("projects.validation.scopeLong");
   return "";
 }
 
@@ -46,6 +46,7 @@ export function ProjectsPage({
   onSelect,
   onNavigate,
 }: ProjectsPageProps) {
+  const { t, language } = useI18n();
   const [name, setName] = useState("");
   const [scope, setScope] = useState("");
   const [nameError, setNameError] = useState("");
@@ -55,8 +56,8 @@ export function ProjectsPage({
     event.preventDefault();
     const trimmedName = name.trim();
     const trimmedScope = scope.trim();
-    const nextNameError = validateName(trimmedName);
-    const nextScopeError = validateScope(trimmedScope);
+    const nextNameError = validateName(trimmedName, t);
+    const nextScopeError = validateScope(trimmedScope, t);
     setNameError(nextNameError);
     setScopeError(nextScopeError);
     if (nextNameError || nextScopeError) return;
@@ -68,33 +69,33 @@ export function ProjectsPage({
   return (
     <div className="page">
       <PageHeader
-        eyebrow="Project context"
-        title="Projects"
-        description="Scratch is implicit and cannot be deleted. Saved projects group scope, jobs, and history for an engagement."
+        eyebrow={t("projects.eyebrow")}
+        title={t("projects.title")}
+        description={t("projects.description")}
         actions={
           <button type="button" className="btn" onClick={() => onNavigate("home")}>
             <Icon name="home" size={14} />
-            Open Home
+            {t("projects.openHome")}
           </button>
         }
       />
 
-      {error ? <ErrorBanner title="Project action failed" message={error} /> : null}
+      {error ? <ErrorBanner title={t("projects.errorTitle")} message={error} /> : null}
 
       <div className="projects-grid">
         <Section
-          title="Projects"
-          description="Select the project that new jobs and history belong to."
-          actions={<Badge tone="neutral">{projects.length} total</Badge>}
+          title={t("projects.list.title")}
+          description={t("projects.list.description")}
+          actions={<Badge tone="neutral">{t("projects.list.total", { count: projects.length })}</Badge>}
         >
           {projects.length === 0 ? (
             <EmptyState
               icon="folder"
-              title="No projects yet"
-              description="Scratch stays available for quick runs. Create a project to keep scope and job history together."
+              title={t("projects.list.emptyTitle")}
+              description={t("projects.list.emptyDescription")}
               action={
                 <button type="button" className="btn btn-sm" onClick={() => onNavigate("home")}>
-                  Use Scratch
+                  {t("projects.list.useScratch")}
                 </button>
               }
             />
@@ -103,10 +104,10 @@ export function ProjectsPage({
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th scope="col">Project</th>
-                    <th scope="col">Scope</th>
-                    <th scope="col">Created</th>
-                    <th scope="col">State</th>
+                    <th scope="col">{t("projects.table.project")}</th>
+                    <th scope="col">{t("projects.table.scope")}</th>
+                    <th scope="col">{t("projects.table.created")}</th>
+                    <th scope="col">{t("projects.table.state")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -117,19 +118,19 @@ export function ProjectsPage({
                       <tr key={project.id}>
                         <td>
                           <span className="cell-primary">{project.name}</span>
-                          {isScratch ? <Badge tone="neutral">Implicit</Badge> : null}
+                          {isScratch ? <Badge tone="neutral">{t("projects.table.implicit")}</Badge> : null}
                         </td>
-                        <td className="cell-wrap">{project.scope || "No saved scope"}</td>
-                        <td className="mono">{formatCreated(project)}</td>
+                        <td className="cell-wrap">{project.scope || t("projects.table.noScope")}</td>
+                        <td className="mono">{formatCreated(project, language, t)}</td>
                         <td>
                           {isActive ? (
                             <Badge tone="accent" icon="check">
-                              Active
+                              {t("projects.table.active")}
                             </Badge>
                           ) : (
                             <button type="button" className="btn btn-sm" onClick={() => onSelect(project.id)}>
                               <Icon name="arrow-right" size={14} />
-                              Select
+                              {t("projects.table.select")}
                             </button>
                           )}
                         </td>
@@ -143,13 +144,13 @@ export function ProjectsPage({
         </Section>
 
         <Section
-          title="Create project"
-          description="Name the engagement and record its authorized scope."
-          actions={<Badge tone="info">Local</Badge>}
+          title={t("projects.create.title")}
+          description={t("projects.create.description")}
+          actions={<Badge tone="info">{t("projects.create.local")}</Badge>}
         >
           <form className="project-form" onSubmit={createProject} noValidate>
             <div className="field">
-              <label htmlFor="project-name">Project name</label>
+              <label htmlFor="project-name">{t("projects.create.name")}</label>
               <input
                 id="project-name"
                 className="input"
@@ -158,7 +159,7 @@ export function ProjectsPage({
                   setName(event.target.value);
                   if (nameError) setNameError("");
                 }}
-                placeholder="e.g. Home lab retest"
+                placeholder={t("projects.create.namePlaceholder")}
                 autoComplete="off"
                 aria-invalid={nameError ? true : undefined}
                 aria-describedby={nameError ? "project-name-error" : undefined}
@@ -171,7 +172,7 @@ export function ProjectsPage({
             </div>
 
             <div className="field">
-              <label htmlFor="project-scope">Scope (optional)</label>
+              <label htmlFor="project-scope">{t("projects.create.scope")}</label>
               <input
                 id="project-scope"
                 className="input"
@@ -180,7 +181,7 @@ export function ProjectsPage({
                   setScope(event.target.value);
                   if (scopeError) setScopeError("");
                 }}
-                placeholder="e.g. 10.10.10.0/24, owned lab range"
+                placeholder={t("projects.create.scopePlaceholder")}
                 autoComplete="off"
                 aria-invalid={scopeError ? true : undefined}
                 aria-describedby={scopeError ? "project-scope-error" : undefined}
@@ -195,14 +196,12 @@ export function ProjectsPage({
             <div className="field-row">
               <button type="submit" className="btn btn-primary">
                 <Icon name="folder-plus" size={14} />
-                Create project
+                {t("projects.create.submit")}
               </button>
-              <span className="muted-note">Scratch stays available for quick runs.</span>
+              <span className="muted-note">{t("projects.create.scratchNote")}</span>
             </div>
           </form>
-          <p className="muted-note project-form-note">
-            Projects keep scope and job history together. Scratch keeps quick runs outside a project.
-          </p>
+          <p className="muted-note project-form-note">{t("projects.create.note")}</p>
         </Section>
       </div>
     </div>

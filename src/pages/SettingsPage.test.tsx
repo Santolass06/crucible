@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../i18n";
 import type { AppInfo, Settings } from "../platform/api";
 import { SettingsPage } from "./SettingsPage";
 
@@ -20,6 +21,7 @@ function settings(overrides: Partial<Settings> = {}): Settings {
     active_project_id: "scratch",
     ble_privacy_level: "a",
     allow_unsigned_lab_packages: false,
+    language: "en",
     ...overrides,
   };
 }
@@ -35,10 +37,12 @@ describe("SettingsPage BLE privacy", () => {
         safetySaving={false}
         blePrivacySaving={false}
         labPackagePolicySaving={false}
+        languageSaving={false}
         onThemeChange={vi.fn()}
         onSafetyModeChange={vi.fn()}
         onBlePrivacyChange={onBlePrivacyChange}
         onLabPackagePolicyChange={vi.fn()}
+        onLanguageChange={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: /A · Local only/i })).toBeInTheDocument();
@@ -63,10 +67,12 @@ describe("SettingsPage BLE privacy", () => {
         safetySaving={false}
         blePrivacySaving
         labPackagePolicySaving={false}
+        languageSaving={false}
         onThemeChange={vi.fn()}
         onSafetyModeChange={vi.fn()}
         onBlePrivacyChange={onBlePrivacyChange}
         onLabPackagePolicyChange={vi.fn()}
+        onLanguageChange={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: /A · Local only/i })).toBeDisabled();
@@ -86,10 +92,12 @@ describe("SettingsPage lab packages", () => {
         safetySaving={false}
         blePrivacySaving={false}
         labPackagePolicySaving={false}
+        languageSaving={false}
         onThemeChange={vi.fn()}
         onSafetyModeChange={vi.fn()}
         onBlePrivacyChange={vi.fn()}
         onLabPackagePolicyChange={onLabPackagePolicyChange}
+        onLanguageChange={vi.fn()}
       />,
     );
     expect(screen.getByText(/Signed or trust once/i)).toBeInTheDocument();
@@ -108,12 +116,70 @@ describe("SettingsPage lab packages", () => {
         safetySaving={false}
         blePrivacySaving={false}
         labPackagePolicySaving
+        languageSaving={false}
         onThemeChange={vi.fn()}
         onSafetyModeChange={vi.fn()}
         onBlePrivacyChange={vi.fn()}
         onLabPackagePolicyChange={vi.fn()}
+        onLanguageChange={vi.fn()}
       />,
     );
     expect(screen.getByRole("checkbox", { name: /Allow unsigned packages globally/i })).toBeDisabled();
+  });
+});
+
+describe("SettingsPage language", () => {
+  it("switches language and renders pt-PT catalog strings", () => {
+    const onLanguageChange = vi.fn();
+    const { rerender } = render(
+      <I18nProvider language="en">
+        <SettingsPage
+          info={info}
+          settings={settings()}
+          theme="dark"
+          safetySaving={false}
+          blePrivacySaving={false}
+          labPackagePolicySaving={false}
+          languageSaving={false}
+          onThemeChange={vi.fn()}
+          onSafetyModeChange={vi.fn()}
+          onBlePrivacyChange={vi.fn()}
+          onLabPackagePolicyChange={vi.fn()}
+          onLanguageChange={onLanguageChange}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Português (Portugal)" }));
+    expect(onLanguageChange).toHaveBeenCalledWith("pt-PT");
+    expect(screen.getByRole("button", { name: "Português (Portugal)" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    rerender(
+      <I18nProvider language="pt-PT">
+        <SettingsPage
+          info={info}
+          settings={settings({ language: "pt-PT" })}
+          theme="dark"
+          safetySaving={false}
+          blePrivacySaving={false}
+          labPackagePolicySaving={false}
+          languageSaving={false}
+          onThemeChange={vi.fn()}
+          onSafetyModeChange={vi.fn()}
+          onBlePrivacyChange={vi.fn()}
+          onLabPackagePolicyChange={vi.fn()}
+          onLanguageChange={onLanguageChange}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("heading", { name: "Definições" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Português (Portugal)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText(/Pacotes de laboratório/)).toBeInTheDocument();
+    expect(screen.getByText(/nunca são guardadas, registadas, exportadas ou enviadas/i)).toBeInTheDocument();
   });
 });
