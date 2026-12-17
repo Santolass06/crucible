@@ -711,7 +711,11 @@ mod tests {
         assert!(build_passkey_block(&key, PASSKEY_SEEKER, 1_000_000, salt).is_err());
         assert!(decrypt_passkey_block(&key, &[0_u8; 8]).is_err());
 
-        let account_key = AccountKey::generate();
+        let account_key = AccountKey::from_bytes([
+            0x04, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c,
+            0x1d, 0x1e,
+        ])
+        .expect("fixed account key");
         let encrypted = build_account_key_block(&key, &account_key);
         assert_eq!(
             open_account_key_block(&key, &encrypted).expect("open account"),
