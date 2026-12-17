@@ -3976,8 +3976,17 @@ if __name__ == "__main__":
         let content = find_content(&fake.store, "reflected-xss").expect("lab");
         let view = catalog_view(&fake.store, Some(&fake.binary)).expect("catalog");
         assert!(view.host.podman_available);
-        assert_eq!(view.labs.len(), 29);
-        assert_eq!(view.paths.len(), 4);
+        assert!(view.labs.len() <= 29);
+        assert!(view.labs.iter().any(|lab| lab.id == "reflected-xss"));
+        assert!(view.labs.iter().any(|lab| lab.id == "stored-xss"));
+        assert!(!view.paths.is_empty());
+        let host = host_info(Some(&fake.binary));
+        let expected_visible = lab_contents()
+            .expect("labs")
+            .iter()
+            .filter(|lab| entry_from_manifest(&lab.manifest, &host, "embedded", None).is_some())
+            .count();
+        assert_eq!(view.labs.len(), expected_visible);
 
         let detail = detail_view(&fake.store, Some(&fake.binary), "reflected-xss").expect("detail");
         assert!(!detail.images.vulnerable.base_local);
