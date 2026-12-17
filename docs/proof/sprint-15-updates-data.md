@@ -25,7 +25,8 @@ AP, headset, Fast Pair accessory or personal identifier was used.
   helper `2,977,768` bytes SHA-256
   `d7c47197d7a4c4525dd0b8ac804a0f6e378a1dde1a38b9e3eb74afaca0613c00`.
 - GitHub Actions CI: run **50161272268** green in 4m18s on feature commit
-  `bea9b7a`; run **50165461192** green in 6m17s on cleanup fix commit `fe92e4f`.
+  `bea9b7a`; run **50165461192** green in 6m17s on cleanup fix commit `fe92e4f`;
+  run **50170634018** green in **4m38s** on proof commit `db463fc`.
 
 ## Signed update channel
 

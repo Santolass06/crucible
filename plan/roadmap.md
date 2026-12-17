@@ -296,7 +296,7 @@ and a read-only fixed-URL signed app release manifest check with manual
 cleanup returning to first run; embedded About/licenses documents with upstream
 commit. No silent download/install and no system tool/package removal. CI
 50161272268 green in 4m18s on `bea9b7a`; CI 50165461192 green in 6m17s on
-`fe92e4f`.
+`fe92e4f`; proof CI 50170634018 green in 4m38s on `db463fc`.
 
 ## v1.0 scope
 

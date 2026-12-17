@@ -137,4 +137,5 @@ embedded legal notices.
   replace not deleting prior update file found during implementation and covered
   by `installing_a_newer_pack_replaces_the_previous_update_file`).
 - Proof record `docs/proof/sprint-15-updates-data.md`; CI runs 50161272268
-  (4m18s on `bea9b7a`) and 50165461192 (6m17s on `fe92e4f`) green.
+  (4m18s on `bea9b7a`), 50165461192 (6m17s on `fe92e4f`) and 50170634018
+  (4m38s on proof commit `db463fc`) green.

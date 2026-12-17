@@ -229,8 +229,9 @@ upstream commit `7590566`. Gate is **422 Rust + 13 ignored + 248 frontend =
 2,977,768 bytes SHA-256
 `d7c47197d7a4c4525dd0b8ac804a0f6e378a1dde1a38b9e3eb74afaca0613c00`; proof in
 `plan/sprint-15.md` and `docs/proof/sprint-15-updates-data.md` with screenshots
-`docs/screenshots/m7-*.png`. CI run 50161272268 is green in 4m18s on `bea9b7a`
-and CI run 50165461192 is green in 6m17s on cleanup fix `fe92e4f`. The listed
+`docs/screenshots/m7-*.png`. CI run 50161272268 is green in 4m18s on `bea9b7a`,
+CI run 50165461192 is green in 6m17s on cleanup fix `fe92e4f` and CI run
+50170634018 is green in 4m38s on proof commit `db463fc`. The listed
 hardware/tool residuals remain;
 v0.1.0 is the first packaged release. Next: owner host-wide install/polkit
 agent, Logs/evidence-level UI, then the remaining planned backlog.
