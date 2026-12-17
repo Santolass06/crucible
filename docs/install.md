@@ -127,8 +127,11 @@ rule.
 Build and install a newer package with `scripts/package-arch.sh` and
 `sudo pacman -U ...`. Database migrations preserve projects, jobs, audits, lab
 sessions, BLE data, GeoMac pins and HFP metadata; back up
-`~/.local/share/crucible/` if you need an extra copy. Downloaded CVE pack
-updates are not implemented in this release.
+`~/.local/share/crucible/` if you need an extra copy. Settings → App updates
+checks the signed release manifest read-only and shows the manual `pacman -U`
+command; Settings → CVE pack updates previews and installs a newer local signed
+pack after verification. Neither downloads or installs silently; see
+[`updates.md`](updates.md).
 
 Remove the application and helper without touching user data:
 
@@ -137,7 +140,11 @@ sudo pacman -Rns crucible
 ```
 
 The package does not remove projects, evidence, labs, captures, settings or
-logs. To delete them explicitly after uninstalling:
+logs. To delete them explicitly from the app, use **Settings → Delete local
+data** (type `DELETE`, tick the acknowledgement); it clears the database rows,
+files and settings and returns to the first-run terms gate without touching
+system tools or packages. Or remove the directories directly after
+uninstalling:
 
 ```sh
 rm -rf ~/.config/crucible ~/.local/share/crucible ~/.local/state/crucible

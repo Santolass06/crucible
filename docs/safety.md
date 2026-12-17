@@ -88,6 +88,17 @@ kill and no broadcast deauth by default. See
   explicit HTTPS upload to a user-provided endpoint after per-run confirmation.
 - Changing privacy level or dropping Safety Mode cancels an active capture.
 
+## Signed updates and data deletion
+
+- Update envelopes (CVE pack updates and the app release manifest) are verified
+  with the pinned Ed25519 key before use. CVE pack install requires a preview
+  and explicit confirmation of a newer pack; the app release check is read-only
+  and never downloads or installs packages. See [`updates.md`](updates.md).
+- **Settings → Delete local data** is the explicit “delete everything” action.
+  It requires typing `DELETE`, clears all local rows/files/settings, never
+  follows symlinks outside app directories and never removes system tools or
+  packages. After it completes, the first-run terms gate returns.
+
 ## Lab packages and media
 
 - `.crucible` packages are data-only, validated before install, installed

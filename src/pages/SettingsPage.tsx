@@ -1,4 +1,10 @@
-import type { AppInfo, BlePrivacyLevel, Language, Settings } from "../platform/api";
+import type {
+  AppInfo,
+  BlePrivacyLevel,
+  CvePackView,
+  Language,
+  Settings,
+} from "../platform/api";
 import type { SafetyMode } from "../features/safety/model";
 import { Badge } from "../components/Badge";
 import { Icon } from "../components/Icon";
@@ -11,6 +17,11 @@ import {
   SAFETY_TONES,
 } from "../components/safety";
 import { Section } from "../components/Section";
+import { formatBytes, shortDigest } from "../features/cve/model";
+import { AppUpdatePanel } from "../features/settings/AppUpdatePanel";
+import { CvePackUpdatePanel } from "../features/settings/CvePackUpdatePanel";
+import { DataCleanupPanel } from "../features/settings/DataCleanupPanel";
+import type { SettingsLifecycle } from "../features/settings/useSettingsLifecycle";
 import { LANGUAGES, useI18n } from "../i18n";
 import type { MessageKey } from "../i18n/en";
 
@@ -18,6 +29,8 @@ type SettingsPageProps = {
   info: AppInfo;
   settings: Settings;
   theme: "dark" | "light";
+  cvePack: CvePackView | null;
+  lifecycle: SettingsLifecycle;
   safetySaving: boolean;
   blePrivacySaving: boolean;
   labPackagePolicySaving: boolean;
@@ -41,6 +54,8 @@ export function SettingsPage({
   info,
   settings,
   theme,
+  cvePack,
+  lifecycle,
   safetySaving,
   blePrivacySaving,
   labPackagePolicySaving,
@@ -259,7 +274,10 @@ export function SettingsPage({
           </div>
         </Section>
 
-        <Section title={t("settings.evidence.title")} description={t("settings.evidence.description")}>
+        <CvePackUpdatePanel lifecycle={lifecycle} pack={cvePack} />
+
+        <Section
+          title={t("settings.evidence.title")} description={t("settings.evidence.description")}>
           <div className="settings-rows">
             <div className="setting-row">
               <div className="setting-copy">
@@ -370,6 +388,10 @@ export function SettingsPage({
           </div>
         </Section>
 
+        <DataCleanupPanel lifecycle={lifecycle} />
+
+        <AppUpdatePanel lifecycle={lifecycle} />
+
         <Section title={t("settings.setup.title")} description={t("settings.setup.description")}>
           <div className="settings-rows">
             <div className="setting-row">
@@ -445,7 +467,50 @@ export function SettingsPage({
               <dt>{t("settings.about.termsVersion")}</dt>
               <dd className="mono">{info.terms_version}</dd>
             </div>
+            <div>
+              <dt>{t("settings.about.upstream")}</dt>
+              <dd>
+                {t("settings.about.upstreamValue", {
+                  project: lifecycle.about?.upstreamProject ?? "StrykerOSS",
+                  commit: lifecycle.about?.upstreamCommit ?? "7590566",
+                  url: lifecycle.about?.upstreamUrl ?? "https://github.com/zalexdev/strykerapp",
+                })}
+              </dd>
+            </div>
+            <div>
+              <dt>{t("settings.about.documentsTitle")}</dt>
+              <dd>{t("settings.about.documentsDescription")}</dd>
+            </div>
           </dl>
+          {lifecycle.aboutLoading && !lifecycle.about ? (
+            <p className="muted-note" role="status">
+              {t("settings.about.loading")}
+            </p>
+          ) : null}
+          {lifecycle.aboutError ? (
+            <div className="inline-warning" role="alert">
+              <Icon name="triangle-alert" size={16} />
+              <span>{t("settings.about.error", { error: lifecycle.aboutError })}</span>
+            </div>
+          ) : null}
+          {lifecycle.about ? (
+            <div className="about-documents">
+              {lifecycle.about.documents.map((document) => (
+                <details key={document.id} className="about-document">
+                  <summary>
+                    <span>{document.title}</span>
+                    <Badge tone="neutral">
+                      {t("settings.about.documentMeta", {
+                        bytes: formatBytes(document.bytes),
+                        sha: shortDigest(document.sha256, 16),
+                      })}
+                    </Badge>
+                  </summary>
+                  <pre className="settings-pre">{document.content}</pre>
+                </details>
+              ))}
+            </div>
+          ) : null}
         </Section>
       </div>
     </div>

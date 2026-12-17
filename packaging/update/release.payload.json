@@ -1,0 +1,14 @@
+{
+  "schema": "crucible.release/v1",
+  "version": "0.1.0",
+  "publishedAt": "2026-12-17",
+  "notes": "Crucible v0.1.0 first packaged release.\n\nHighlights: toolkit and CVE pack, Home Network Audit, Metasploit profiles, local lab with 29 embedded labs and signed .crucible packages, isolated WiFi sessions, BLE/WhisperPair/HFP privacy levels A/B/C, GeoMac, Arch packaging and Doctor privilege setup.\n\nSee docs/release-notes.md for install, verification, residuals and the signed CVE pack update authoring guide.",
+  "assets": [
+    {
+      "name": "crucible-0.1.0-1-x86_64.pkg.tar.zst",
+      "url": "https://github.com/Santolass06/crucible/releases/download/v0.1.0/crucible-0.1.0-1-x86_64.pkg.tar.zst",
+      "sha256": "211f23f9b5ad5aee267e2850324aada850adab42edc7155142d356a8fc532e46",
+      "sizeBytes": 6889748
+    }
+  ]
+}

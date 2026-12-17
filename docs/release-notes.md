@@ -101,8 +101,12 @@ stays until you delete it explicitly. See [`install.md`](install.md).
   licensed media and were not started in proof.
 - Destructive home-audit content and default-credential attempts remain
   unshipped pending review.
-- Downloaded CVE pack signed updates and in-app signed release checks are not
-  implemented in this release.
+- The v0.1.0 package predates the post-release update and cleanup work now on
+  `main`: signed CVE pack update files (preview, explicit install, restore
+  bundled, schema v12), a read-only signed app release check, the explicit
+  “Delete local data” flow and the embedded About/licenses documents. See
+  [`updates.md`](updates.md). The v0.1.0 package itself does not contain those
+  surfaces.
 - The UI catalogs cover the shell, navigation, command palette, first-run terms
   gate, Home, Projects, Toolbox and Settings; other module pages remain in
   English in v0.1.0. English is the source language.
@@ -122,6 +126,9 @@ stays until you delete it explicitly. See [`install.md`](install.md).
   content licenses, `LICENSE`, `ATTRIBUTION.md` and `THIRD-PARTY-NOTICES.md`.
 - `python3 scripts/package_audit.py` validates the desktop entry, polkit XML,
   AppStream XML, icons, PKGBUILD contents and package metadata.
+- Update/data check: `python3 scripts/sign_update.py --self-test`,
+  `python3 scripts/update_audit.py --self-test` and
+  `python3 scripts/update_audit.py`.
 - Proof records: [`proof/sprint-07-wifi.md`](proof/sprint-07-wifi.md),
   [`proof/sprint-08-m4a.md`](proof/sprint-08-m4a.md),
   [`proof/sprint-09-msf.md`](proof/sprint-09-msf.md),

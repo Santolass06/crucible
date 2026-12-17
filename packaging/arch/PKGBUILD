@@ -60,4 +60,5 @@ package() {
   install -Dm644 docs/cve-pack-authoring.md "$pkgdir/usr/share/doc/crucible/cve-pack-authoring.md"
   install -Dm644 docs/safety.md "$pkgdir/usr/share/doc/crucible/safety.md"
   install -Dm644 docs/release-notes.md "$pkgdir/usr/share/doc/crucible/release-notes.md"
+  install -Dm644 docs/updates.md "$pkgdir/usr/share/doc/crucible/updates.md"
 }

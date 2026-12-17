@@ -21,6 +21,7 @@ REQUIRED_DOCS = (
     "docs/cve-pack-authoring.md",
     "docs/safety.md",
     "docs/release-notes.md",
+    "docs/updates.md",
 )
 ICON_SIZES = {
     "packaging/icons/crucible-32.png": 32,

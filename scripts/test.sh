@@ -14,6 +14,9 @@ python3 scripts/license_audit.py --self-test
 python3 scripts/license_audit.py
 python3 scripts/package_audit.py --self-test
 python3 scripts/package_audit.py
+python3 scripts/sign_update.py --self-test
+python3 scripts/update_audit.py --self-test
+python3 scripts/update_audit.py
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

@@ -175,6 +175,25 @@ impl SettingsStore {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_test_path(path: PathBuf, settings: Settings) -> Self {
+        Self::new(Some(path), settings)
+    }
+
+    pub fn reset_to_defaults(&self) -> Result<bool, AppError> {
+        let mut guard = self.lock()?;
+        let mut removed = false;
+        if let Some(path) = self.path.as_deref() {
+            match fs::remove_file(path) {
+                Ok(()) => removed = true,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        *guard = Settings::default();
+        Ok(removed)
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Settings>, AppError> {
         self.settings
             .lock()
@@ -331,7 +350,7 @@ pub fn settings_path() -> Result<PathBuf, AppError> {
     Ok(config_dir()?.join("settings.json"))
 }
 
-fn config_dir() -> Result<PathBuf, AppError> {
+pub(crate) fn config_dir() -> Result<PathBuf, AppError> {
     let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME");
     let home = std::env::var_os("HOME");
     resolve_config_dir(xdg_config_home.as_deref(), home.as_deref())

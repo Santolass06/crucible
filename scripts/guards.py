@@ -1745,6 +1745,122 @@ def check_test_patience(root):
     return errors
 
 
+def check_update_wiring(root):
+    errors = []
+    updates = read(root / "src-tauri/src/updates.rs")
+    cve = read(root / "src-tauri/src/cve/mod.rs")
+    sign_script = read(root / "scripts/sign_update.py")
+    audit_script = read(root / "scripts/update_audit.py")
+    panel = read(root / "src/features/settings/CvePackUpdatePanel.tsx")
+    hook = read(root / "src/features/settings/useSettingsLifecycle.ts")
+    test_script = read(root / "scripts/test.sh")
+    for name, text in (("src-tauri/src/updates.rs", updates), ("src-tauri/src/cve/mod.rs", cve)):
+        if not text:
+            errors.append(f"{name}: missing")
+    if not re.search(r'UPDATE_PUBLIC_KEY_HEX:\s*&str\s*=\s*"\s*[0-9a-f]{64}\s*"', updates):
+        errors.append("src-tauri/src/updates.rs: pinned UPDATE_PUBLIC_KEY_HEX is missing")
+    for token in (
+        "crucible.signed-update/v1",
+        "crucible.release/v1",
+        "payload_sha256",
+        "VerifyingKey",
+        "Signature::from_bytes",
+        "RELEASE_MANIFEST_URL",
+        "release_curl_args",
+        '"--proto"',
+        '"=https"',
+        '"--fail"',
+        '"--max-filesize"',
+        "compare_versions",
+        "app_update_check",
+    ):
+        if token not in updates:
+            errors.append(f"src-tauri/src/updates.rs: missing {token}")
+    updates_code = updates.split("#[cfg(test)]")[0]
+    for banned in ("--insecure", '"-k"', "Command::new(\"sh\")", "Command::new(\"bash\")"):
+        if banned in updates_code:
+            errors.append(f"src-tauri/src/updates.rs: forbidden {banned}")
+    if re.search(r"/releases/latest", updates_code):
+        errors.append("src-tauri/src/updates.rs: release check must use the fixed signed manifest URL")
+    for token in (
+        "CVE pack update install requires explicit confirmation",
+        "confirmed: bool",
+        "verify_signed_payload",
+        "MAX_CVE_UPDATE_ENVELOPE_BYTES",
+        "create_new(true)",
+        "mode(0o600)",
+        "cve_pack_update_preview",
+        "cve_pack_update_install",
+        "cve_pack_update_reset",
+        "active_pack",
+    ):
+        if token not in cve:
+            errors.append(f"src-tauri/src/cve/mod.rs: missing {token}")
+    if any(token in cve.split("#[cfg(test)]")[0] for token in ("Command::new", "capture_argv", 'locate_binary("curl")', "TcpStream")):
+        errors.append("src-tauri/src/cve/mod.rs: CVE pack updates must not fetch over the network")
+    if "pkeyutl" not in sign_script or "-rawin" not in sign_script or "ED25519" not in sign_script:
+        errors.append("scripts/sign_update.py: must sign payloads with openssl Ed25519 rawin")
+    if "verify_payload" not in audit_script or "pinned_key_hex" not in audit_script:
+        errors.append("scripts/update_audit.py: must verify the signed release manifest against the pinned key")
+    if "update_audit.py" not in test_script:
+        errors.append("scripts/test.sh: must run the signed update audit")
+    for path in ("packaging/update/release.json", "packaging/update/release.payload.json", "packaging/update/release.pub.pem"):
+        if not (root / path).is_file():
+            errors.append(f"{path}: signed release manifest file is missing")
+    for token in ("settings.cveUpdates.confirm", "cvePackUpdateInstall", "confirmed"):
+        if token not in panel and token not in hook:
+            errors.append(f"settings update UI: missing {token}")
+    if "cvePackUpdateInstall(trimmed, true)" not in hook:
+        errors.append("useSettingsLifecycle.ts: CVE pack install must send confirmed: true only after explicit UI confirmation")
+    if "disabled={!canInstall}" not in panel or "settings.cveUpdates.reset" not in panel:
+        errors.append("CvePackUpdatePanel.tsx: install/reset controls are not confirmation-gated")
+    return errors
+
+
+def check_data_cleanup_wiring(root):
+    errors = []
+    data = read(root / "src-tauri/src/data.rs")
+    storage = read(root / "src-tauri/src/storage.rs")
+    settings = read(root / "src-tauri/src/settings.rs")
+    runner = read(root / "src-tauri/src/runner.rs")
+    panel = read(root / "src/features/settings/DataCleanupPanel.tsx")
+    hook = read(root / "src/features/settings/useSettingsLifecycle.ts")
+    if not data:
+        errors.append("src-tauri/src/data.rs: missing")
+    for token in (
+        'DELETE_CONFIRMATION: &str = "DELETE"',
+        "confirm.trim() != DELETE_CONFIRMATION",
+        "store.wipe_all()",
+        "remove_entries",
+        "is_symlink()",
+        "reset_to_defaults",
+        "create_private_dir",
+        "ensure_idle",
+        "runner.active_count()",
+        "audit_gate.is_running()",
+        "cve_gate.is_running()",
+    ):
+        if token not in data:
+            errors.append(f"src-tauri/src/data.rs: missing {token}")
+    for banned in ("remove_dir_all", "Command::new", "pacman", "sudo"):
+        if banned in data:
+            errors.append(f"src-tauri/src/data.rs: forbidden {banned}")
+    if "DELETE FROM search_fts" not in storage or "DELETE FROM cve_pack_updates" not in storage:
+        errors.append("src-tauri/src/storage.rs: wipe_all must clear search and CVE update rows")
+    if "VACUUM" not in storage or "seed_scratch(connection)" not in storage:
+        errors.append("src-tauri/src/storage.rs: wipe_all must vacuum and reseed scratch")
+    if "pub fn reset_to_defaults" not in settings or "*guard = Settings::default()" not in settings:
+        errors.append("src-tauri/src/settings.rs: reset_to_defaults must reset in-memory settings")
+    if "pub(crate) fn active_count" not in runner:
+        errors.append("src-tauri/src/runner.rs: active job count guard is missing")
+    for token in ('confirm.trim() === "DELETE"', "acknowledged", "disabled={!canDelete}", "deleteAllData(confirm)", "settings.cleanup.ack"):
+        if token not in panel:
+            errors.append(f"DataCleanupPanel.tsx: missing {token}")
+    if "dataDeleteAll(confirm)" not in hook or "await options.onDataDeleted()" not in hook:
+        errors.append("useSettingsLifecycle.ts: cleanup must call dataDeleteAll and await the reset callback")
+    return errors
+
+
 def check_features_proof(root):
     path = root / "plan/features.md"
     if not path.is_file():
@@ -1794,6 +1910,8 @@ CHECKS = (
     check_packaging,
     check_i18n_wiring,
     check_test_patience,
+    check_update_wiring,
+    check_data_cleanup_wiring,
     check_features_proof,
     check_pii,
 )
@@ -1900,6 +2018,29 @@ def self_test():
         source_pack = ROOT / "content/cve-pack"
         if source_pack.is_dir():
             shutil.copytree(source_pack, clean / "content/cve-pack")
+        for relative in (
+            "src-tauri/src/updates.rs",
+            "src-tauri/src/data.rs",
+            "src-tauri/src/storage.rs",
+            "src-tauri/src/settings.rs",
+            "src-tauri/src/runner.rs",
+            "src/features/settings/CvePackUpdatePanel.tsx",
+            "src/features/settings/DataCleanupPanel.tsx",
+            "src/features/settings/useSettingsLifecycle.ts",
+            "scripts/sign_update.py",
+            "scripts/update_audit.py",
+            "scripts/test.sh",
+            "packaging/update/release.json",
+            "packaging/update/release.payload.json",
+            "packaging/update/release.pub.pem",
+        ):
+            source = ROOT / relative
+            target = clean / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, target)
+        if not (clean / "src-tauri/src/cve").exists():
+            (clean / "src-tauri/src/cve").mkdir(parents=True)
+        shutil.copy(ROOT / "src-tauri/src/cve/mod.rs", clean / "src-tauri/src/cve/mod.rs")
         if run(clean):
             raise AssertionError(f"clean fixture failed: {run(clean)}")
         bad_wifi = clean / "src-tauri/src/wifi_bad.rs"
@@ -2171,6 +2312,23 @@ def self_test():
                 raise AssertionError(f"packaging guard self-test did not catch {needle}: {packaging_errors}")
         pkgbuild.unlink()
         pkgbuild.parent.rmdir()
+        bad_updates = clean / "src-tauri/src/updates.rs"
+        bad_updates.write_text('fn f() { let _ = Command::new("sh"); let url = "/releases/latest"; }\n')
+        bad_cve = clean / "src-tauri/src/cve/mod.rs"
+        bad_cve.write_text('fn cve_pack() { let _ = Command::new("curl"); }\n')
+        update_errors = check_update_wiring(clean)
+        for needle in ("UPDATE_PUBLIC_KEY_HEX", "verify_signed_payload", "--proto", "forbidden", "network"):
+            if not any(needle in error for error in update_errors):
+                raise AssertionError(f"update guard self-test did not catch {needle}: {update_errors}")
+        bad_updates.unlink()
+        bad_cve.unlink()
+        bad_data = clean / "src-tauri/src/data.rs"
+        bad_data.write_text('fn delete_all() { let _ = Command::new("pacman"); std::fs::remove_dir_all("x"); }\n')
+        cleanup_errors = check_data_cleanup_wiring(clean)
+        for needle in ("DELETE_CONFIRMATION", "wipe_all", "forbidden"):
+            if not any(needle in error for error in cleanup_errors):
+                raise AssertionError(f"cleanup guard self-test did not catch {needle}: {cleanup_errors}")
+        bad_data.unlink()
         i18n_dir = clean / "src/i18n"
         i18n_dir.mkdir(parents=True, exist_ok=True)
         (i18n_dir / "en.ts").write_text('export const en = {\n  "a": "A",\n};\n')

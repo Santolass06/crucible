@@ -17,7 +17,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -415,6 +415,20 @@ CREATE TABLE IF NOT EXISTS lab_media_acks (
     acknowledged_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lab_packages_installed_idx ON lab_packages(installed_at DESC, lab_id ASC);
+CREATE TABLE IF NOT EXISTS cve_pack_updates (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    pack_version TEXT NOT NULL,
+    min_app_version TEXT NOT NULL,
+    published_at TEXT NOT NULL,
+    sources_fetched_at TEXT NOT NULL,
+    entries_sha256 TEXT NOT NULL,
+    entry_count INTEGER NOT NULL,
+    pack_sha256 TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    signer_public_key TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    installed_at INTEGER NOT NULL
+);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -1131,6 +1145,22 @@ pub struct LabMediaAckRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CvePackUpdateRecord {
+    pub pack_version: String,
+    pub min_app_version: String,
+    pub published_at: String,
+    pub sources_fetched_at: String,
+    pub entries_sha256: String,
+    pub entry_count: i64,
+    pub pack_sha256: String,
+    pub signature: String,
+    pub signer_public_key: String,
+    pub file_name: String,
+    pub installed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BleDeviceRecord {
     pub address: String,
     pub address_type: String,
@@ -1251,11 +1281,34 @@ impl ToolIndexRecord {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataCounts {
+    pub projects: i64,
+    pub jobs: i64,
+    pub audits: i64,
+    pub cve_runs: i64,
+    pub arsenal_runs: i64,
+    pub wifi_handshakes: i64,
+    pub wordlists: i64,
+    pub crack_runs: i64,
+    pub msf_modules: i64,
+    pub msf_payloads: i64,
+    pub msf_lab_sessions: i64,
+    pub lab_sessions: i64,
+    pub lab_packages: i64,
+    pub ble_devices: i64,
+    pub ble_hfp_recordings: i64,
+    pub geomac_pins: i64,
+    pub cve_pack_updates: i64,
+}
+
 #[derive(Clone)]
 pub struct Store {
     connection: Arc<Mutex<Connection>>,
     data_dir: PathBuf,
     jobs_dir: PathBuf,
+    state_dir: PathBuf,
     reports_dir: PathBuf,
 }
 
@@ -1273,27 +1326,30 @@ impl Store {
             .filter(|parent| !parent.as_os_str().is_empty())
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         let jobs_dir = data_dir.join("jobs");
+        let state_dir = data_dir.clone();
         let connection = open_database_file(path)?;
-        Self::from_connection(connection, data_dir, jobs_dir, true)
+        Self::from_connection(connection, data_dir, jobs_dir, state_dir, true)
     }
 
     pub fn open_in_memory() -> Result<Self, AppError> {
         let base = std::env::temp_dir().join(format!("crucible-memory-{}", new_project_id()));
         let connection = Connection::open_in_memory()?;
-        Self::from_connection(connection, base.clone(), base.join("jobs"), false)
+        Self::from_connection(connection, base.clone(), base.join("jobs"), base, false)
     }
 
     pub fn open_default() -> Result<Self, AppError> {
         let data_dir = data_home()?.join("crucible");
-        let jobs_dir = state_home()?.join("crucible").join("jobs");
+        let state_dir = state_home()?.join("crucible");
+        let jobs_dir = state_dir.join("jobs");
         let connection = open_database_file(&data_dir.join("crucible.sqlite3"))?;
-        Self::from_connection(connection, data_dir, jobs_dir, true)
+        Self::from_connection(connection, data_dir, jobs_dir, state_dir, true)
     }
 
     fn from_connection(
         connection: Connection,
         data_dir: PathBuf,
         jobs_dir: PathBuf,
+        state_dir: PathBuf,
         create_directories: bool,
     ) -> Result<Self, AppError> {
         configure_database(&connection)?;
@@ -1311,6 +1367,7 @@ impl Store {
             connection: Arc::new(Mutex::new(connection)),
             data_dir,
             jobs_dir,
+            state_dir,
             reports_dir,
         })
     }
@@ -1321,6 +1378,10 @@ impl Store {
 
     pub fn jobs_dir(&self) -> &Path {
         &self.jobs_dir
+    }
+
+    pub fn state_dir(&self) -> &Path {
+        &self.state_dir
     }
 
     pub fn reports_dir(&self) -> &Path {
@@ -1353,6 +1414,10 @@ impl Store {
 
     pub fn payloads_dir(&self) -> PathBuf {
         self.data_dir.join("payloads")
+    }
+
+    pub fn cve_pack_dir(&self) -> PathBuf {
+        self.data_dir.join("cve-pack")
     }
 
     pub fn job_output_path(&self, job_id: &str) -> PathBuf {
@@ -3765,6 +3830,170 @@ impl Store {
         })
     }
 
+    pub fn get_cve_pack_update(&self) -> Result<Option<CvePackUpdateRecord>, AppError> {
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT pack_version, min_app_version, published_at, sources_fetched_at, \
+                     entries_sha256, entry_count, pack_sha256, signature, signer_public_key, \
+                     file_name, installed_at FROM cve_pack_updates WHERE id = 1",
+                    [],
+                    |row| {
+                        Ok(CvePackUpdateRecord {
+                            pack_version: row.get(0)?,
+                            min_app_version: row.get(1)?,
+                            published_at: row.get(2)?,
+                            sources_fetched_at: row.get(3)?,
+                            entries_sha256: row.get(4)?,
+                            entry_count: row.get(5)?,
+                            pack_sha256: row.get(6)?,
+                            signature: row.get(7)?,
+                            signer_public_key: row.get(8)?,
+                            file_name: row.get(9)?,
+                            installed_at: row.get(10)?,
+                        })
+                    },
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn replace_cve_pack_update(&self, record: &CvePackUpdateRecord) -> Result<(), AppError> {
+        validate_cve_pack_update(record)?;
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO cve_pack_updates (id, pack_version, min_app_version, published_at, \
+                 sources_fetched_at, entries_sha256, entry_count, pack_sha256, signature, \
+                 signer_public_key, file_name, installed_at) \
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+                 ON CONFLICT(id) DO UPDATE SET pack_version = excluded.pack_version, \
+                 min_app_version = excluded.min_app_version, published_at = excluded.published_at, \
+                 sources_fetched_at = excluded.sources_fetched_at, \
+                 entries_sha256 = excluded.entries_sha256, entry_count = excluded.entry_count, \
+                 pack_sha256 = excluded.pack_sha256, signature = excluded.signature, \
+                 signer_public_key = excluded.signer_public_key, file_name = excluded.file_name, \
+                 installed_at = excluded.installed_at",
+                params![
+                    record.pack_version,
+                    record.min_app_version,
+                    record.published_at,
+                    record.sources_fetched_at,
+                    record.entries_sha256,
+                    record.entry_count,
+                    record.pack_sha256,
+                    record.signature,
+                    record.signer_public_key,
+                    record.file_name,
+                    record.installed_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn clear_cve_pack_update(&self) -> Result<Option<CvePackUpdateRecord>, AppError> {
+        self.with_connection(|connection| {
+            let previous = connection
+                .query_row(
+                    "SELECT pack_version, min_app_version, published_at, sources_fetched_at, \
+                     entries_sha256, entry_count, pack_sha256, signature, signer_public_key, \
+                     file_name, installed_at FROM cve_pack_updates WHERE id = 1",
+                    [],
+                    |row| {
+                        Ok(CvePackUpdateRecord {
+                            pack_version: row.get(0)?,
+                            min_app_version: row.get(1)?,
+                            published_at: row.get(2)?,
+                            sources_fetched_at: row.get(3)?,
+                            entries_sha256: row.get(4)?,
+                            entry_count: row.get(5)?,
+                            pack_sha256: row.get(6)?,
+                            signature: row.get(7)?,
+                            signer_public_key: row.get(8)?,
+                            file_name: row.get(9)?,
+                            installed_at: row.get(10)?,
+                        })
+                    },
+                )
+                .optional()?;
+            connection.execute("DELETE FROM cve_pack_updates WHERE id = 1", [])?;
+            Ok(previous)
+        })
+    }
+
+    pub fn wipe_all(&self) -> Result<(), AppError> {
+        self.with_connection(|connection| {
+            connection.execute_batch(
+                "PRAGMA foreign_keys = OFF;
+                 BEGIN IMMEDIATE;
+                 DELETE FROM search_fts;
+                 DELETE FROM audit_events;
+                 DELETE FROM audit_findings;
+                 DELETE FROM audit_checks;
+                 DELETE FROM audit_observations;
+                 DELETE FROM audit_devices;
+                 DELETE FROM audits;
+                 DELETE FROM cve_runs;
+                 DELETE FROM jobs;
+                 DELETE FROM projects;
+                 DELETE FROM wifi_handshakes;
+                 DELETE FROM wordlists;
+                 DELETE FROM crack_runs;
+                 DELETE FROM arsenal_runs;
+                 DELETE FROM msf_modules;
+                 DELETE FROM msf_payloads;
+                 DELETE FROM msf_lab_sessions;
+                 DELETE FROM lab_sessions;
+                 DELETE FROM lab_images;
+                 DELETE FROM lab_packages;
+                 DELETE FROM lab_trusted_keys;
+                 DELETE FROM lab_media_acks;
+                 DELETE FROM ble_devices;
+                 DELETE FROM ble_advertisements;
+                 DELETE FROM ble_runs;
+                 DELETE FROM geomac_pins;
+                 DELETE FROM ble_hfp_recordings;
+                 DELETE FROM cve_pack_updates;
+                 COMMIT;
+                 PRAGMA foreign_keys = ON;",
+            )?;
+            seed_scratch(connection)?;
+            connection.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+            Ok(())
+        })
+    }
+
+    pub fn data_counts(&self) -> Result<DataCounts, AppError> {
+        self.with_connection(|connection| {
+            let count = |table: &str| -> Result<i64, AppError> {
+                Ok(
+                    connection.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                        row.get(0)
+                    })?,
+                )
+            };
+            Ok(DataCounts {
+                projects: count("projects")?,
+                jobs: count("jobs")?,
+                audits: count("audits")?,
+                cve_runs: count("cve_runs")?,
+                arsenal_runs: count("arsenal_runs")?,
+                wifi_handshakes: count("wifi_handshakes")?,
+                wordlists: count("wordlists")?,
+                crack_runs: count("crack_runs")?,
+                msf_modules: count("msf_modules")?,
+                msf_payloads: count("msf_payloads")?,
+                msf_lab_sessions: count("msf_lab_sessions")?,
+                lab_sessions: count("lab_sessions")?,
+                lab_packages: count("lab_packages")?,
+                ble_devices: count("ble_devices")?,
+                ble_hfp_recordings: count("ble_hfp_recordings")?,
+                geomac_pins: count("geomac_pins")?,
+                cve_pack_updates: count("cve_pack_updates")?,
+            })
+        })
+    }
+
     fn with_connection<T>(
         &self,
         action: impl FnOnce(&Connection) -> Result<T, AppError>,
@@ -4442,6 +4671,53 @@ fn validate_lab_image(record: &LabImageRecord) -> Result<(), AppError> {
 fn validate_sha256_text(label: &str, value: &str) -> Result<(), AppError> {
     if value.len() != 64 || !value.chars().all(|character| character.is_ascii_hexdigit()) {
         return Err(AppError::invalid(format!("{label} is invalid")));
+    }
+    Ok(())
+}
+
+fn validate_cve_pack_update(record: &CvePackUpdateRecord) -> Result<(), AppError> {
+    validate_audit_version("CVE pack version", &record.pack_version)?;
+    validate_audit_version("CVE pack minimum app version", &record.min_app_version)?;
+    for (label, value) in [
+        ("CVE pack published date", &record.published_at),
+        ("CVE pack sources date", &record.sources_fetched_at),
+    ] {
+        if value.len() != 10
+            || value.as_bytes()[4] != b'-'
+            || value.as_bytes()[7] != b'-'
+            || !value
+                .bytes()
+                .enumerate()
+                .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit())
+        {
+            return Err(AppError::invalid(format!("{label} is invalid")));
+        }
+    }
+    validate_sha256_text("CVE pack entries digest", &record.entries_sha256)?;
+    if !(1..=500).contains(&record.entry_count) {
+        return Err(AppError::invalid("CVE pack entry count is invalid"));
+    }
+    validate_sha256_text("CVE pack digest", &record.pack_sha256)?;
+    if record.signature.len() != 128
+        || !record
+            .signature
+            .chars()
+            .all(|character| character.is_ascii_hexdigit())
+    {
+        return Err(AppError::invalid("CVE pack signature is invalid"));
+    }
+    validate_lab_public_key(&record.signer_public_key)?;
+    if record.file_name.is_empty()
+        || record.file_name.len() > 128
+        || record.file_name.contains("..")
+        || !record.file_name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
+    {
+        return Err(AppError::invalid("CVE pack file name is invalid"));
+    }
+    if record.installed_at <= 0 {
+        return Err(AppError::invalid("CVE pack install timestamp is invalid"));
     }
     Ok(())
 }
@@ -6835,7 +7111,6 @@ mod tests {
             })
             .expect("version");
         assert_eq!(version, SCHEMA_VERSION);
-        assert_eq!(version, 11);
         assert!(store.get_project(&project.id).expect("project").is_some());
         assert!(store.list_lab_packages().expect("packages").is_empty());
         let package = LabPackageRecord {
@@ -6894,5 +7169,67 @@ mod tests {
             .delete_lab_package("migrated-lab", "1.0.0")
             .expect("delete");
         assert!(store.list_lab_packages().expect("packages").is_empty());
+    }
+
+    #[test]
+    fn schema_v11_database_migrates_to_v12_and_round_trips_cve_pack_updates() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        let store = Store::open(&path).expect("create schema");
+        let project = store
+            .create_project("Pack update", "update proof")
+            .expect("project");
+        drop(store);
+        {
+            let connection = Connection::open(&path).expect("open v11");
+            connection
+                .execute_batch(
+                    "DROP TABLE cve_pack_updates;
+                     PRAGMA user_version = 11;",
+                )
+                .expect("seed v11");
+        }
+        let store = Store::open(&path).expect("migrate v11 to v12");
+        let version: i64 = store
+            .with_connection(|connection| {
+                Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+            })
+            .expect("version");
+        assert_eq!(version, 12);
+        assert!(store.get_project(&project.id).expect("project").is_some());
+        assert!(store.get_cve_pack_update().expect("row").is_none());
+        let record = CvePackUpdateRecord {
+            pack_version: "2026.12.2".to_string(),
+            min_app_version: "0.1.0".to_string(),
+            published_at: "2026-12-17".to_string(),
+            sources_fetched_at: "2026-12-17".to_string(),
+            entries_sha256: "ab".repeat(32),
+            entry_count: 12,
+            pack_sha256: "cd".repeat(32),
+            signature: "ef".repeat(64),
+            signer_public_key: "12".repeat(32),
+            file_name: "pack-2026.12.2-abcdef.json".to_string(),
+            installed_at: 100,
+        };
+        store
+            .replace_cve_pack_update(&record)
+            .expect("insert update");
+        assert_eq!(
+            store.get_cve_pack_update().expect("row"),
+            Some(record.clone())
+        );
+        let mut replacement = record.clone();
+        replacement.pack_version = "2026.12.3".to_string();
+        replacement.file_name = "pack-2026.12.3-abcdef.json".to_string();
+        store
+            .replace_cve_pack_update(&replacement)
+            .expect("replace");
+        assert_eq!(
+            store.get_cve_pack_update().expect("row"),
+            Some(replacement.clone())
+        );
+        let cleared = store.clear_cve_pack_update().expect("clear").expect("row");
+        assert_eq!(cleared, replacement);
+        assert!(store.get_cve_pack_update().expect("row").is_none());
     }
 }

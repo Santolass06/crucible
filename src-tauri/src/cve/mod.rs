@@ -1,4 +1,8 @@
 use std::collections::HashSet;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -8,7 +12,12 @@ use tauri::State;
 use crate::error::AppError;
 use crate::settings::{SafetyMode, SettingsStore};
 use crate::storage::{
-    CveConfidence, CveEvidence, CveRunRecord, CveStatus, SCRATCH_PROJECT_ID, Store, now_millis,
+    CveConfidence, CveEvidence, CvePackUpdateRecord, CveRunRecord, CveStatus, SCRATCH_PROJECT_ID,
+    Store, create_private_dir, now_millis,
+};
+use crate::updates::{
+    self, CVE_PACK_UPDATE_SCHEMA, MAX_CVE_UPDATE_ENVELOPE_BYTES, MAX_CVE_UPDATE_PAYLOAD_BYTES,
+    UPDATE_PUBLIC_KEY_HEX,
 };
 
 pub mod probe;
@@ -341,7 +350,63 @@ pub struct CvePackView {
     pub license: String,
     pub entries_sha256: String,
     pub mode: SafetyMode,
+    pub source: String,
+    pub pack_sha256: String,
+    pub signer_fingerprint: Option<String>,
+    pub installed_at: Option<i64>,
     pub entries: Vec<CveEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CvePackUpdatePreview {
+    pub path: String,
+    pub envelope_sha256: String,
+    pub pack_sha256: String,
+    pub pack_version: String,
+    pub current_pack_version: String,
+    pub min_app_version: String,
+    pub published_at: String,
+    pub sources_fetched_at: String,
+    pub entries_sha256: String,
+    pub entry_count: usize,
+    pub variant_count: usize,
+    pub newer: bool,
+    pub signer_fingerprint: String,
+    pub payload_bytes: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActiveCvePack {
+    pub pack: CvePack,
+    pub source: String,
+    pub pack_sha256: String,
+    pub signer_fingerprint: Option<String>,
+    pub installed_at: Option<i64>,
+}
+
+impl ActiveCvePack {
+    pub fn view(&self, mode: SafetyMode) -> CvePackView {
+        build_view(
+            &self.pack,
+            mode,
+            &self.source,
+            &self.pack_sha256,
+            self.signer_fingerprint.clone(),
+            self.installed_at,
+        )
+    }
+}
+
+struct ParsedPackUpdate {
+    pack: CvePack,
+    payload: Vec<u8>,
+    payload_sha256: String,
+    signature: String,
+    signer_fingerprint: String,
+    envelope_sha256: String,
+    newer: bool,
+    current_pack_version: String,
 }
 
 #[derive(Debug, Clone)]
@@ -369,6 +434,10 @@ impl Drop for CveGuard {
 }
 
 impl CveGate {
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+
     pub fn try_start(&self) -> Option<CveGuard> {
         self.running
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -393,6 +462,21 @@ pub fn embedded_pack() -> Result<&'static CvePack, AppError> {
     PACK.get_or_init(|| CvePack::parse(EMBEDDED_PACK).map_err(|error| error.message))
         .as_ref()
         .map_err(|error| AppError::new(format!("bundled CVE pack is invalid: {error}")))
+}
+
+pub fn embedded_pack_sha256() -> &'static str {
+    static DIGEST: OnceLock<String> = OnceLock::new();
+    DIGEST.get_or_init(|| updates::sha256_hex(EMBEDDED_PACK.as_bytes()))
+}
+
+pub fn bundled_active_pack() -> Result<ActiveCvePack, AppError> {
+    Ok(ActiveCvePack {
+        pack: embedded_pack()?.clone(),
+        source: "bundled".to_string(),
+        pack_sha256: embedded_pack_sha256().to_string(),
+        signer_fingerprint: None,
+        installed_at: None,
+    })
 }
 
 impl CvePack {
@@ -470,43 +554,372 @@ impl CvePack {
     }
 
     pub fn filtered(&self, mode: SafetyMode) -> CvePackView {
-        let mut entries: Vec<CveEntry> = self
+        build_view(self, mode, "bundled", embedded_pack_sha256(), None, None)
+    }
+}
+
+fn build_view(
+    pack: &CvePack,
+    mode: SafetyMode,
+    source: &str,
+    pack_sha256: &str,
+    signer_fingerprint: Option<String>,
+    installed_at: Option<i64>,
+) -> CvePackView {
+    let mut entries: Vec<CveEntry> = pack
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            let variants: Vec<CveVariant> = entry
+                .variants
+                .iter()
+                .filter(|variant| mode.allows(variant.mode))
+                .cloned()
+                .collect();
+            if variants.is_empty() {
+                return None;
+            }
+            let mut entry = entry.clone();
+            entry.variants = variants;
+            Some(entry)
+        })
+        .collect();
+    entries.sort_by(|left, right| {
+        right
+            .market
+            .rank_score
+            .cmp(&left.market.rank_score)
+            .then_with(|| right.severity.rank().cmp(&left.severity.rank()))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    CvePackView {
+        schema: pack.schema.clone(),
+        pack_version: pack.pack_version.clone(),
+        published_at: pack.published_at.clone(),
+        sources_fetched_at: pack.sources_fetched_at.clone(),
+        license: pack.license.clone(),
+        entries_sha256: pack.entries_sha256.clone(),
+        mode,
+        source: source.to_string(),
+        pack_sha256: pack_sha256.to_string(),
+        signer_fingerprint,
+        installed_at,
+        entries,
+    }
+}
+
+fn parse_pack_update_bytes(
+    envelope_bytes: &[u8],
+    current_pack_version: &str,
+    verifying_key_hex: &str,
+) -> Result<ParsedPackUpdate, AppError> {
+    let verified = updates::verify_signed_payload(
+        envelope_bytes,
+        CVE_PACK_UPDATE_SCHEMA,
+        verifying_key_hex,
+        MAX_CVE_UPDATE_ENVELOPE_BYTES,
+        MAX_CVE_UPDATE_PAYLOAD_BYTES,
+    )?;
+    let text = std::str::from_utf8(&verified.payload)
+        .map_err(|_| pack_error("update payload is not UTF-8"))?;
+    let pack = CvePack::parse(text)?;
+    let newer = compare_versions(&pack.pack_version, current_pack_version).is_gt();
+    Ok(ParsedPackUpdate {
+        payload_sha256: verified.payload_sha256,
+        signature: verified.signature,
+        signer_fingerprint: verified.signer_fingerprint,
+        envelope_sha256: updates::sha256_hex(envelope_bytes),
+        payload: verified.payload,
+        newer,
+        current_pack_version: current_pack_version.to_string(),
+        pack,
+    })
+}
+
+fn read_update_file(path: &str) -> Result<(String, Vec<u8>), AppError> {
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.contains('\0')
+        || trimmed.chars().any(char::is_control)
+    {
+        return Err(AppError::invalid("update file path is invalid"));
+    }
+    let path_buf = PathBuf::from(trimmed);
+    if !path_buf.is_absolute() {
+        return Err(AppError::invalid("update file path must be absolute"));
+    }
+    let metadata = std::fs::symlink_metadata(&path_buf)
+        .map_err(|error| AppError::invalid(format!("update file cannot be read: {error}")))?;
+    if !metadata.is_file() {
+        return Err(AppError::invalid(
+            "update file must be a regular file, not a symlink or directory",
+        ));
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_CVE_UPDATE_ENVELOPE_BYTES as u64 {
+        return Err(AppError::invalid(format!(
+            "update file must be 1 to {MAX_CVE_UPDATE_ENVELOPE_BYTES} bytes"
+        )));
+    }
+    let bytes = std::fs::read(&path_buf)?;
+    if bytes.len() > MAX_CVE_UPDATE_ENVELOPE_BYTES {
+        return Err(AppError::invalid("update file is too large"));
+    }
+    Ok((trimmed.to_string(), bytes))
+}
+
+fn preview_from_parsed(path: &str, parsed: &ParsedPackUpdate) -> CvePackUpdatePreview {
+    CvePackUpdatePreview {
+        path: path.to_string(),
+        envelope_sha256: parsed.envelope_sha256.clone(),
+        pack_sha256: parsed.payload_sha256.clone(),
+        pack_version: parsed.pack.pack_version.clone(),
+        current_pack_version: parsed.current_pack_version.clone(),
+        min_app_version: parsed.pack.min_app_version.clone(),
+        published_at: parsed.pack.published_at.clone(),
+        sources_fetched_at: parsed.pack.sources_fetched_at.clone(),
+        entries_sha256: parsed.pack.entries_sha256.clone(),
+        entry_count: parsed.pack.entries.len(),
+        variant_count: parsed
+            .pack
             .entries
             .iter()
-            .filter_map(|entry| {
-                let variants: Vec<CveVariant> = entry
-                    .variants
-                    .iter()
-                    .filter(|variant| mode.allows(variant.mode))
-                    .cloned()
-                    .collect();
-                if variants.is_empty() {
-                    return None;
-                }
-                let mut entry = entry.clone();
-                entry.variants = variants;
-                Some(entry)
-            })
-            .collect();
-        entries.sort_by(|left, right| {
-            right
-                .market
-                .rank_score
-                .cmp(&left.market.rank_score)
-                .then_with(|| right.severity.rank().cmp(&left.severity.rank()))
-                .then_with(|| left.id.cmp(&right.id))
-        });
-        CvePackView {
-            schema: self.schema.clone(),
-            pack_version: self.pack_version.clone(),
-            published_at: self.published_at.clone(),
-            sources_fetched_at: self.sources_fetched_at.clone(),
-            license: self.license.clone(),
-            entries_sha256: self.entries_sha256.clone(),
-            mode,
-            entries,
+            .map(|entry| entry.variants.len())
+            .sum(),
+        newer: parsed.newer,
+        signer_fingerprint: parsed.signer_fingerprint.clone(),
+        payload_bytes: parsed.payload.len(),
+    }
+}
+
+fn load_installed_pack(
+    store: &Store,
+    record: &CvePackUpdateRecord,
+    verifying_key_hex: &str,
+) -> Result<ActiveCvePack, AppError> {
+    let digest = store
+        .get_cve_pack_update()?
+        .ok_or_else(|| AppError::invalid("no installed CVE pack update"))?;
+    if &digest != record {
+        return Err(AppError::invalid("CVE pack update metadata changed"));
+    }
+    if !record
+        .signer_public_key
+        .eq_ignore_ascii_case(verifying_key_hex)
+    {
+        return Err(AppError::invalid(
+            "CVE pack update signer is not the pinned key",
+        ));
+    }
+    let directory = store.cve_pack_dir();
+    let path = directory.join(&record.file_name);
+    let metadata = std::fs::symlink_metadata(&path)
+        .map_err(|_| AppError::invalid("installed CVE pack update file is missing"))?;
+    if !metadata.is_file()
+        || metadata.uid() != nix::unistd::geteuid().as_raw()
+        || metadata.permissions().mode() & 0o077 != 0
+    {
+        return Err(AppError::invalid(
+            "installed CVE pack update file is not a private regular file",
+        ));
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_CVE_UPDATE_PAYLOAD_BYTES as u64 {
+        return Err(AppError::invalid(
+            "installed CVE pack update file size is invalid",
+        ));
+    }
+    let payload = std::fs::read(&path)?;
+    if payload.len() > MAX_CVE_UPDATE_PAYLOAD_BYTES {
+        return Err(AppError::invalid("installed CVE pack update is too large"));
+    }
+    let payload_sha256 = updates::sha256_hex(&payload);
+    if payload_sha256 != record.pack_sha256 {
+        return Err(AppError::invalid(
+            "installed CVE pack update digest does not match",
+        ));
+    }
+    let fingerprint =
+        updates::verify_payload_signature(&payload, &record.signature, verifying_key_hex)?;
+    let text = std::str::from_utf8(&payload)
+        .map_err(|_| pack_error("installed update payload is not UTF-8"))?;
+    let pack = CvePack::parse(text)?;
+    if pack.pack_version != record.pack_version
+        || pack.min_app_version != record.min_app_version
+        || pack.published_at != record.published_at
+        || pack.sources_fetched_at != record.sources_fetched_at
+        || pack.entries_sha256 != record.entries_sha256
+        || i64::try_from(pack.entries.len()).ok() != Some(record.entry_count)
+    {
+        return Err(AppError::invalid(
+            "installed CVE pack update metadata does not match the pack",
+        ));
+    }
+    Ok(ActiveCvePack {
+        pack,
+        source: "installed".to_string(),
+        pack_sha256: payload_sha256,
+        signer_fingerprint: Some(fingerprint),
+        installed_at: Some(record.installed_at),
+    })
+}
+
+fn active_pack_with_key(store: &Store, verifying_key_hex: &str) -> Result<ActiveCvePack, AppError> {
+    if let Some(record) = store.get_cve_pack_update()?
+        && let Ok(active) = load_installed_pack(store, &record, verifying_key_hex)
+    {
+        return Ok(active);
+    }
+    bundled_active_pack()
+}
+
+pub fn active_pack(store: &Store) -> Result<ActiveCvePack, AppError> {
+    active_pack_with_key(store, UPDATE_PUBLIC_KEY_HEX)
+}
+
+fn preview_pack_update(
+    store: &Store,
+    path: &str,
+    verifying_key_hex: &str,
+) -> Result<CvePackUpdatePreview, AppError> {
+    let current = active_pack_with_key(store, verifying_key_hex)?;
+    let (path, bytes) = read_update_file(path)?;
+    let parsed = parse_pack_update_bytes(&bytes, &current.pack.pack_version, verifying_key_hex)?;
+    Ok(preview_from_parsed(&path, &parsed))
+}
+
+#[tauri::command]
+pub fn cve_pack_update_preview(
+    store: State<'_, Store>,
+    path: String,
+) -> Result<CvePackUpdatePreview, AppError> {
+    preview_pack_update(store.inner(), &path, UPDATE_PUBLIC_KEY_HEX)
+}
+
+fn install_pack_update(
+    store: &Store,
+    settings: &SettingsStore,
+    path: &str,
+    confirmed: bool,
+    verifying_key_hex: &str,
+) -> Result<CvePackView, AppError> {
+    if !confirmed {
+        return Err(AppError::invalid(
+            "CVE pack update install requires explicit confirmation",
+        ));
+    }
+    let current = active_pack_with_key(store, verifying_key_hex)?;
+    let (_, bytes) = read_update_file(path)?;
+    let parsed = parse_pack_update_bytes(&bytes, &current.pack.pack_version, verifying_key_hex)?;
+    if !parsed.newer {
+        return Err(AppError::invalid(format!(
+            "pack version {} is not newer than active pack {}",
+            parsed.pack.pack_version, current.pack.pack_version
+        )));
+    }
+    let directory = store.cve_pack_dir();
+    create_private_dir(&directory)?;
+    let mut created: Option<PathBuf> = None;
+    let mut file_name = String::new();
+    for attempt in 0..8u32 {
+        let candidate = directory.join(format!(
+            "pack-{}-{}-{attempt}.json",
+            parsed.pack.pack_version,
+            &parsed.payload_sha256[..12]
+        ));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&candidate)
+        {
+            Ok(mut file) => {
+                file.write_all(&parsed.payload)?;
+                file.sync_all()?;
+                std::fs::set_permissions(&candidate, std::fs::Permissions::from_mode(0o600))?;
+                file_name = candidate
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or_else(|| AppError::new("invalid update file name"))?
+                    .to_string();
+                created = Some(candidate);
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
         }
     }
+    let created = created.ok_or_else(|| AppError::new("could not create a private update file"))?;
+    let record = CvePackUpdateRecord {
+        pack_version: parsed.pack.pack_version.clone(),
+        min_app_version: parsed.pack.min_app_version.clone(),
+        published_at: parsed.pack.published_at.clone(),
+        sources_fetched_at: parsed.pack.sources_fetched_at.clone(),
+        entries_sha256: parsed.pack.entries_sha256.clone(),
+        entry_count: i64::try_from(parsed.pack.entries.len())
+            .map_err(|_| AppError::new("CVE pack entry count is out of range"))?,
+        pack_sha256: parsed.payload_sha256.clone(),
+        signature: parsed.signature.clone(),
+        signer_public_key: verifying_key_hex.to_string(),
+        file_name: file_name.clone(),
+        installed_at: now_millis(),
+    };
+    let previous = store.get_cve_pack_update()?;
+    if let Err(error) = store.replace_cve_pack_update(&record) {
+        let _ = std::fs::remove_file(&created);
+        return Err(error);
+    }
+    if let Some(old) = previous
+        && old.file_name != file_name
+    {
+        let _ = std::fs::remove_file(directory.join(&old.file_name));
+    }
+    let mode = settings.get()?.safety_mode;
+    Ok(ActiveCvePack {
+        pack: parsed.pack,
+        source: "installed".to_string(),
+        pack_sha256: parsed.payload_sha256,
+        signer_fingerprint: Some(parsed.signer_fingerprint),
+        installed_at: Some(record.installed_at),
+    }
+    .view(mode))
+}
+
+#[tauri::command]
+pub fn cve_pack_update_install(
+    store: State<'_, Store>,
+    settings: State<'_, SettingsStore>,
+    path: String,
+    confirmed: bool,
+) -> Result<CvePackView, AppError> {
+    install_pack_update(
+        store.inner(),
+        settings.inner(),
+        &path,
+        confirmed,
+        UPDATE_PUBLIC_KEY_HEX,
+    )
+}
+
+fn reset_pack_update(store: &Store, settings: &SettingsStore) -> Result<CvePackView, AppError> {
+    if let Some(previous) = store.clear_cve_pack_update()? {
+        let directory = store.cve_pack_dir();
+        let safe = !previous.file_name.contains('/')
+            && !previous.file_name.contains('\\')
+            && !previous.file_name.contains("..");
+        if safe {
+            let _ = std::fs::remove_file(directory.join(&previous.file_name));
+        }
+    }
+    let mode = settings.get()?.safety_mode;
+    Ok(bundled_active_pack()?.view(mode))
+}
+
+#[tauri::command]
+pub fn cve_pack_update_reset(
+    store: State<'_, Store>,
+    settings: State<'_, SettingsStore>,
+) -> Result<CvePackView, AppError> {
+    reset_pack_update(store.inner(), settings.inner())
 }
 
 pub fn run_variant(
@@ -565,9 +978,12 @@ pub fn run_variant_guarded_cancel(
 }
 
 #[tauri::command]
-pub fn cve_pack(settings: State<'_, SettingsStore>) -> Result<CvePackView, AppError> {
+pub fn cve_pack(
+    store: State<'_, Store>,
+    settings: State<'_, SettingsStore>,
+) -> Result<CvePackView, AppError> {
     let mode = settings.get()?.safety_mode;
-    Ok(embedded_pack()?.filtered(mode))
+    Ok(active_pack(store.inner())?.view(mode))
 }
 
 #[tauri::command]
@@ -584,7 +1000,7 @@ pub async fn cve_run(
         .ok_or_else(|| AppError::invalid("a CVE check is already running"))?;
     let current_settings = settings.get()?;
     let mode = current_settings.safety_mode;
-    let pack = embedded_pack()?;
+    let pack = active_pack(store.inner())?.pack;
     let (_, variant) = pack.find_variant(&entry_id, &variant_id)?;
     if !mode.allows(variant.mode) {
         return Err(AppError::invalid(format!(
@@ -1159,4 +1575,254 @@ fn pack_error(message: impl Into<String>) -> AppError {
 
 fn entry_error(id: &str, message: impl Into<String>) -> AppError {
     AppError::invalid(format!("CVE entry {id}: {}", message.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use ed25519_dalek::{Signer, SigningKey};
+    use std::os::unix::fs::PermissionsExt;
+    use tempfile::tempdir;
+
+    const TEST_KEY_BYTES: [u8; 32] = [11u8; 32];
+
+    fn test_key() -> (SigningKey, String) {
+        let key = SigningKey::from_bytes(&TEST_KEY_BYTES);
+        let public = updates::hex_encode(&key.verifying_key().to_bytes());
+        (key, public)
+    }
+
+    fn payload_for(version: &str, min_app: &str) -> Vec<u8> {
+        let mut value: serde_json::Value =
+            serde_json::from_str(EMBEDDED_PACK).expect("embedded pack json");
+        value["packVersion"] = serde_json::Value::String(version.to_string());
+        value["minAppVersion"] = serde_json::Value::String(min_app.to_string());
+        serde_json::to_vec(&value).expect("pack payload")
+    }
+
+    fn envelope(schema: &str, payload: &[u8], key: &SigningKey) -> Vec<u8> {
+        let signature = key.sign(payload);
+        serde_json::to_vec(&serde_json::json!({
+            "schema": schema,
+            "payload": STANDARD.encode(payload),
+            "payloadSha256": updates::sha256_hex(payload),
+            "signature": updates::hex_encode(&signature.to_bytes()),
+        }))
+        .expect("envelope")
+    }
+
+    #[test]
+    fn signed_pack_update_previews_installs_and_resets_without_silent_changes() {
+        let directory = tempdir().expect("tempdir");
+        let store = Store::open(directory.path().join("data/crucible.sqlite3")).expect("store");
+        let settings = SettingsStore::for_test(SafetyMode::Safe);
+        let (key, public) = test_key();
+        let path = directory.path().join("update.cvepack.json");
+        let bytes = envelope(
+            CVE_PACK_UPDATE_SCHEMA,
+            &payload_for("2026.12.2", "0.1.0"),
+            &key,
+        );
+        std::fs::write(&path, &bytes).expect("write update");
+        let path_text = path.display().to_string();
+
+        let preview = preview_pack_update(&store, &path_text, &public).expect("preview");
+        assert!(preview.newer);
+        assert_eq!(preview.pack_version, "2026.12.2");
+        assert_eq!(preview.current_pack_version, "2026.12.1");
+        assert_eq!(preview.entry_count, 12);
+        assert_eq!(preview.variant_count, 13);
+        assert_eq!(
+            preview.signer_fingerprint,
+            updates::signer_fingerprint(&public).expect("fp")
+        );
+        assert!(!store.cve_pack_dir().exists());
+        assert!(store.get_cve_pack_update().expect("row").is_none());
+        assert_eq!(
+            active_pack_with_key(&store, &public)
+                .expect("bundled")
+                .pack
+                .pack_version,
+            "2026.12.1"
+        );
+
+        let error = install_pack_update(&store, &settings, &path_text, false, &public)
+            .expect_err("unconfirmed");
+        assert!(error.message.contains("confirmation"));
+        assert!(!store.cve_pack_dir().exists());
+
+        let view =
+            install_pack_update(&store, &settings, &path_text, true, &public).expect("install");
+        assert_eq!(view.pack_version, "2026.12.2");
+        assert_eq!(view.source, "installed");
+        assert_eq!(
+            view.pack_sha256,
+            updates::sha256_hex(&payload_for("2026.12.2", "0.1.0"))
+        );
+        assert_eq!(
+            view.signer_fingerprint.as_deref(),
+            Some(preview.signer_fingerprint.as_str())
+        );
+        assert!(view.installed_at.is_some());
+        assert_eq!(view.entries.len(), 12);
+
+        let record = store
+            .get_cve_pack_update()
+            .expect("row")
+            .expect("installed row");
+        let stored_path = store.cve_pack_dir().join(&record.file_name);
+        let metadata = std::fs::symlink_metadata(&stored_path).expect("stored");
+        assert!(metadata.is_file());
+        assert_eq!(metadata.permissions().mode() & 0o077, 0);
+        let active = active_pack_with_key(&store, &public).expect("active");
+        assert_eq!(active.source, "installed");
+        assert_eq!(active.pack.pack_version, "2026.12.2");
+
+        let error = install_pack_update(&store, &settings, &path_text, true, &public)
+            .expect_err("not newer");
+        assert!(error.message.contains("not newer"));
+
+        let reset = reset_pack_update(&store, &settings).expect("reset");
+        assert_eq!(reset.pack_version, "2026.12.1");
+        assert_eq!(reset.source, "bundled");
+        assert!(store.get_cve_pack_update().expect("row").is_none());
+        assert!(!stored_path.exists());
+        assert_eq!(
+            active_pack_with_key(&store, &public)
+                .expect("bundled")
+                .pack
+                .pack_version,
+            "2026.12.1"
+        );
+    }
+
+    #[test]
+    fn pack_update_rejects_bad_signature_old_app_wrong_schema_non_newer_and_tamper() {
+        let directory = tempdir().expect("tempdir");
+        let store = Store::open(directory.path().join("data/crucible.sqlite3")).expect("store");
+        let settings = SettingsStore::for_test(SafetyMode::Safe);
+        let (key, public) = test_key();
+        let (other_key, _) = {
+            let key = SigningKey::from_bytes(&[12u8; 32]);
+            let public = updates::hex_encode(&key.verifying_key().to_bytes());
+            (key, public)
+        };
+
+        let unsigned_path = directory.path().join("unsigned.json");
+        std::fs::write(&unsigned_path, b"{\"schema\":\"bad\"}").expect("unsigned");
+        assert!(
+            preview_pack_update(&store, &unsigned_path.display().to_string(), &public).is_err()
+        );
+
+        let bad_signature_path = directory.path().join("bad-signature.json");
+        std::fs::write(
+            &bad_signature_path,
+            envelope(
+                CVE_PACK_UPDATE_SCHEMA,
+                &payload_for("2026.12.2", "0.1.0"),
+                &other_key,
+            ),
+        )
+        .expect("bad signature");
+        assert!(
+            preview_pack_update(&store, &bad_signature_path.display().to_string(), &public)
+                .is_err()
+        );
+
+        let wrong_schema_path = directory.path().join("wrong-schema.json");
+        std::fs::write(
+            &wrong_schema_path,
+            envelope(
+                "crucible.cve-pack-update/v0",
+                &payload_for("2026.12.2", "0.1.0"),
+                &key,
+            ),
+        )
+        .expect("wrong schema");
+        assert!(
+            preview_pack_update(&store, &wrong_schema_path.display().to_string(), &public).is_err()
+        );
+
+        let old_app_path = directory.path().join("old-app.json");
+        std::fs::write(
+            &old_app_path,
+            envelope(
+                CVE_PACK_UPDATE_SCHEMA,
+                &payload_for("2026.12.2", "9.9.9"),
+                &key,
+            ),
+        )
+        .expect("old app");
+        let error = preview_pack_update(&store, &old_app_path.display().to_string(), &public)
+            .expect_err("old app");
+        assert!(error.message.contains("requires app 9.9.9"));
+
+        let same_path = directory.path().join("same.json");
+        std::fs::write(
+            &same_path,
+            envelope(
+                CVE_PACK_UPDATE_SCHEMA,
+                &payload_for("2026.12.1", "0.1.0"),
+                &key,
+            ),
+        )
+        .expect("same version");
+        let preview = preview_pack_update(&store, &same_path.display().to_string(), &public)
+            .expect("preview");
+        assert!(!preview.newer);
+        let error = install_pack_update(
+            &store,
+            &settings,
+            &same_path.display().to_string(),
+            true,
+            &public,
+        )
+        .expect_err("not newer");
+        assert!(error.message.contains("not newer"));
+
+        let good_path = directory.path().join("good.json");
+        std::fs::write(
+            &good_path,
+            envelope(
+                CVE_PACK_UPDATE_SCHEMA,
+                &payload_for("2026.12.2", "0.1.0"),
+                &key,
+            ),
+        )
+        .expect("good");
+        let good_text = good_path.display().to_string();
+        install_pack_update(&store, &settings, &good_text, true, &public).expect("install");
+        let record = store.get_cve_pack_update().expect("row").expect("record");
+        let stored = store.cve_pack_dir().join(&record.file_name);
+        let mut payload = std::fs::read(&stored).expect("payload");
+        payload[0] = b' ';
+        std::fs::write(&stored, payload).expect("tamper");
+        let fallback = active_pack_with_key(&store, &public).expect("fallback");
+        assert_eq!(fallback.source, "bundled");
+        assert_eq!(fallback.pack.pack_version, "2026.12.1");
+    }
+
+    #[test]
+    fn pack_update_preview_rejects_relative_symlink_and_oversized_paths() {
+        let directory = tempdir().expect("tempdir");
+        let store = Store::open(directory.path().join("data/crucible.sqlite3")).expect("store");
+        let (key, public) = test_key();
+        assert!(preview_pack_update(&store, "relative.json", &public).is_err());
+        assert!(preview_pack_update(&store, "", &public).is_err());
+        let target = directory.path().join("target.json");
+        std::fs::write(
+            &target,
+            envelope(
+                CVE_PACK_UPDATE_SCHEMA,
+                &payload_for("2026.12.2", "0.1.0"),
+                &key,
+            ),
+        )
+        .expect("target");
+        let link = directory.path().join("link.json");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        assert!(preview_pack_update(&store, &link.display().to_string(), &public).is_err());
+    }
 }

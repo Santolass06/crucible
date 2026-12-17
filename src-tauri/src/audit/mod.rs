@@ -65,6 +65,10 @@ impl Drop for AuditGuard {
 }
 
 impl AuditGate {
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+
     pub fn try_start(&self) -> Option<AuditGuard> {
         self.running
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -165,7 +169,7 @@ pub async fn audit_start(
     let (devices, notes) = discover_devices(&audit_scope, &audit_id, started_at).await?;
     let link_after = scope::read_link_state(&audit_scope.interface, audit_scope.gateway);
     let link_lost = scope::link_changed(&link_before, &link_after);
-    let pack = cve::embedded_pack()?;
+    let pack = cve::active_pack(store.inner())?.pack;
     let status = if link_lost {
         AuditStatus::AbortedLinkLost
     } else {
@@ -391,7 +395,7 @@ pub async fn audit_scan(
         spawn_mdns(&audit_scope),
         spawn_onvif(&audit_scope)
     );
-    let pack = cve::embedded_pack()?.clone();
+    let pack = cve::active_pack(store.inner())?.pack;
     let settings_store = settings.inner().clone();
     let mut link_lost = link_aborted(&cancelled, &link_before);
     let mut notes: Vec<String> = Vec::new();
@@ -598,7 +602,7 @@ pub async fn audit_retest(
             device.intrusive = false;
         }
     }
-    let pack = cve::embedded_pack()?;
+    let pack = cve::active_pack(store.inner())?.pack;
     let status = if link_lost {
         AuditStatus::AbortedLinkLost
     } else {

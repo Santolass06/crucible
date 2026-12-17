@@ -1002,7 +1002,116 @@ export type CvePackView = {
   license: string;
   entriesSha256: string;
   mode: SafetyMode;
+  source: string;
+  packSha256: string;
+  signerFingerprint: string | null;
+  installedAt: number | null;
   entries: CveEntry[];
+};
+
+export type CvePackUpdatePreview = {
+  path: string;
+  envelopeSha256: string;
+  packSha256: string;
+  packVersion: string;
+  currentPackVersion: string;
+  minAppVersion: string;
+  publishedAt: string;
+  sourcesFetchedAt: string;
+  entriesSha256: string;
+  entryCount: number;
+  variantCount: number;
+  newer: boolean;
+  signerFingerprint: string;
+  payloadBytes: number;
+};
+
+export type UpdateSigner = {
+  publicKey: string;
+  fingerprint: string;
+};
+
+export type AppUpdateAsset = {
+  name: string;
+  url: string;
+  sha256: string;
+  sizeBytes: number;
+};
+
+export type AppUpdateView = {
+  currentVersion: string;
+  latestVersion: string;
+  newer: boolean;
+  publishedAt: string;
+  notes: string;
+  assets: AppUpdateAsset[];
+  signerFingerprint: string;
+  manifestSha256: string;
+  checkedAt: number;
+};
+
+export type AboutDocument = {
+  id: string;
+  title: string;
+  bytes: number;
+  sha256: string;
+  content: string;
+};
+
+export type AboutInfo = {
+  name: string;
+  version: string;
+  license: string;
+  upstreamProject: string;
+  upstreamUrl: string;
+  upstreamCommit: string;
+  upstreamLicense: string;
+  documents: AboutDocument[];
+};
+
+export type DataCounts = {
+  projects: number;
+  jobs: number;
+  audits: number;
+  cveRuns: number;
+  arsenalRuns: number;
+  wifiHandshakes: number;
+  wordlists: number;
+  crackRuns: number;
+  msfModules: number;
+  msfPayloads: number;
+  msfLabSessions: number;
+  labSessions: number;
+  labPackages: number;
+  bleDevices: number;
+  bleHfpRecordings: number;
+  geomacPins: number;
+  cvePackUpdates: number;
+};
+
+export type DataCategory = {
+  id: string;
+  bytes: number;
+  files: number;
+  path: string;
+};
+
+export type DataInventory = {
+  configDir: string;
+  dataDir: string;
+  stateDir: string;
+  totalBytes: number;
+  totalFiles: number;
+  categories: DataCategory[];
+  counts: DataCounts;
+};
+
+export type DataCleanupReport = {
+  removedFiles: number;
+  removedBytes: number;
+  rowsCleared: number;
+  settingsReset: boolean;
+  completedAt: number;
 };
 
 export type CveRunStatus = "vulnerable" | "safe" | "unknown" | "error" | "skipped";
@@ -1126,6 +1235,72 @@ const DEMO_CVE_ENTRY: CveEntry = {
   },
 };
 
+const EMPTY_DATA_COUNTS: DataCounts = {
+  projects: 1,
+  jobs: 0,
+  audits: 0,
+  cveRuns: 0,
+  arsenalRuns: 0,
+  wifiHandshakes: 0,
+  wordlists: 0,
+  crackRuns: 0,
+  msfModules: 0,
+  msfPayloads: 0,
+  msfLabSessions: 0,
+  labSessions: 0,
+  labPackages: 0,
+  bleDevices: 0,
+  bleHfpRecordings: 0,
+  geomacPins: 0,
+  cvePackUpdates: 0,
+};
+
+const DEMO_UPDATE_NOTES =
+  "Demo release notes. Run the desktop build to verify the signed release manifest from the fixed HTTPS URL.";
+
+const DEMO_APP_UPDATE: AppUpdateView = {
+  currentVersion: "0.1.0",
+  latestVersion: "0.1.0",
+  newer: false,
+  publishedAt: "2026-12-17",
+  notes: DEMO_UPDATE_NOTES,
+  assets: [],
+  signerFingerprint: "bd26765bad87c30b",
+  manifestSha256: "demo",
+  checkedAt: 0,
+};
+
+const DEMO_ABOUT: AboutInfo = {
+  name: "Crucible",
+  version: "0.1.0",
+  license: "GPL-3.0-only",
+  upstreamProject: "StrykerOSS",
+  upstreamUrl: "https://github.com/zalexdev/strykerapp",
+  upstreamCommit: "7590566",
+  upstreamLicense: "GNU General Public License v3.0",
+  documents: [
+    {
+      id: "license",
+      title: "GNU General Public License v3.0",
+      bytes: 0,
+      sha256: "demo",
+      content: "The desktop build embeds the repository LICENSE, ATTRIBUTION.md, THIRD-PARTY-NOTICES.md and TERMS.md.",
+    },
+  ],
+};
+
+function demoInventory(): DataInventory {
+  return {
+    configDir: "~/.config/crucible",
+    dataDir: "~/.local/share/crucible",
+    stateDir: "~/.local/state/crucible",
+    totalBytes: 0,
+    totalFiles: 0,
+    categories: [],
+    counts: { ...EMPTY_DATA_COUNTS },
+  };
+}
+
 const DEMO_CVE_PACK: CvePackView = {
   schema: "crucible.cve-pack/v1",
   packVersion: "2026.12.1",
@@ -1134,6 +1309,10 @@ const DEMO_CVE_PACK: CvePackView = {
   license: "GPL-3.0-or-later",
   entriesSha256: "demo",
   mode: "safe",
+  source: "bundled",
+  packSha256: "demo",
+  signerFingerprint: null,
+  installedAt: null,
   entries: [DEMO_CVE_ENTRY],
 };
 
@@ -1209,6 +1388,88 @@ export async function cveRuns(limit = 50): Promise<CveRunRecord[]> {
       .map((run) => ({ ...run, evidence: { ...run.evidence } }));
   }
   return invoke<CveRunRecord[]>("cve_runs", { limit });
+}
+
+export async function cvePackUpdatePreview(path: string): Promise<CvePackUpdatePreview> {
+  if (!isTauri()) {
+    throw new Error("CVE pack update preview requires the desktop build with a signed update file.");
+  }
+  return invoke<CvePackUpdatePreview>("cve_pack_update_preview", { path });
+}
+
+export async function cvePackUpdateInstall(
+  path: string,
+  confirmed: boolean,
+): Promise<CvePackView> {
+  if (!isTauri()) {
+    throw new Error("CVE pack update install requires the desktop build with a signed update file.");
+  }
+  return invoke<CvePackView>("cve_pack_update_install", { path, confirmed });
+}
+
+export async function cvePackUpdateReset(): Promise<CvePackView> {
+  if (!isTauri()) {
+    return cvePack();
+  }
+  return invoke<CvePackView>("cve_pack_update_reset");
+}
+
+export async function updateSigningKey(): Promise<UpdateSigner> {
+  if (!isTauri()) {
+    return { publicKey: "demo", fingerprint: "bd26765bad87c30b" };
+  }
+  return invoke<UpdateSigner>("update_signing_key");
+}
+
+export async function appUpdateCheck(): Promise<AppUpdateView> {
+  if (!isTauri()) {
+    return { ...DEMO_APP_UPDATE, checkedAt: Date.now() };
+  }
+  return invoke<AppUpdateView>("app_update_check");
+}
+
+export async function aboutDocuments(): Promise<AboutInfo> {
+  if (!isTauri()) {
+    return {
+      ...DEMO_ABOUT,
+      documents: DEMO_ABOUT.documents.map((document) => ({ ...document })),
+    };
+  }
+  return invoke<AboutInfo>("about_documents");
+}
+
+export async function dataInventory(): Promise<DataInventory> {
+  if (!isTauri()) {
+    return demoInventory();
+  }
+  return invoke<DataInventory>("data_inventory");
+}
+
+export async function dataDeleteAll(confirm: string): Promise<DataCleanupReport> {
+  if (!isTauri()) {
+    if (confirm.trim() !== "DELETE") {
+      throw new Error("type DELETE exactly to confirm deleting all local Crucible data");
+    }
+    demoState.settings = {
+      safety_mode: "safe",
+      terms_accepted_version: null,
+      theme: "dark",
+      active_project_id: null,
+      ble_privacy_level: "a",
+      allow_unsigned_lab_packages: false,
+      language: "en",
+    };
+    demoState.projects = DEMO_PROJECTS.map((project) => ({ ...project }));
+    demoState.jobs = [];
+    return {
+      removedFiles: 0,
+      removedBytes: 0,
+      rowsCleared: 0,
+      settingsReset: true,
+      completedAt: Date.now(),
+    };
+  }
+  return invoke<DataCleanupReport>("data_delete_all", { confirm });
 }
 
 export type AuditLevel = "safe" | "intrusive" | "destructive";

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod about;
 mod adapters;
 pub mod arsenal;
 pub mod arsenal_templates;
@@ -9,6 +10,7 @@ pub mod ble;
 pub mod cameradar;
 mod command;
 pub mod cve;
+pub mod data;
 mod doctor;
 mod error;
 pub mod geomac;
@@ -29,6 +31,7 @@ mod settings;
 pub mod storage;
 pub mod terminal;
 mod tools;
+pub mod updates;
 pub mod wifi;
 
 use std::sync::Arc;
@@ -241,6 +244,9 @@ pub fn run() {
         .manage(ble::BleState::new())
         .invoke_handler(tauri::generate_handler![
             app_info,
+            about::about_documents,
+            updates::app_update_check,
+            updates::update_signing_key,
             settings::get_settings,
             settings::set_safety_mode,
             settings::set_ble_privacy_level,
@@ -270,6 +276,11 @@ pub fn run() {
             cve::cve_pack,
             cve::cve_run,
             cve::cve_runs,
+            cve::cve_pack_update_preview,
+            cve::cve_pack_update_install,
+            cve::cve_pack_update_reset,
+            data::data_inventory,
+            data::data_delete_all,
             audit::audit_scope,
             audit::audit_start,
             audit::audit_scan,

@@ -26,6 +26,7 @@ import { useHydra } from "./features/hydra/useHydra";
 import { useLab } from "./features/lab/useLab";
 import { useMetasploit, type MsfProfile } from "./features/msf/useMetasploit";
 import { useReports } from "./features/reports/useReports";
+import { useSettingsLifecycle } from "./features/settings/useSettingsLifecycle";
 import { useWifi } from "./features/wifi/useWifi";
 import { HomePage } from "./pages/HomePage";
 import { LocalNetworkPage } from "./pages/LocalNetworkPage";
@@ -259,6 +260,14 @@ function App() {
   const lab = useLab();
   const ble = useBle();
   const geomac = useGeomac();
+  const settingsLifecycle = useSettingsLifecycle({
+    onCvePackChanged: () => {
+      void refreshCve();
+    },
+    onDataDeleted: async () => {
+      await hydrate();
+    },
+  });
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobLines, setJobLines] = useState<string[]>([]);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
@@ -850,6 +859,7 @@ function App() {
       setSettings((current) =>
         current ? { ...current, terms_accepted_version: info.terms_version } : current,
       );
+      if (destination === "settings") void settingsLifecycle.open();
     } catch (error) {
       setTermsError(t("app.error.termsNotAccepted", { error: describeError(error) }));
     } finally {
@@ -860,6 +870,7 @@ function App() {
   function navigate(next: Destination) {
     setDestination(next);
     if (next === "lab") void lab.open(activeProjectId);
+    if (next === "settings") void settingsLifecycle.open();
     resetScroll();
     setPaletteOpen(false);
   }
@@ -899,6 +910,7 @@ function App() {
         event.preventDefault();
         setDestination(target.id);
         if (target.id === "lab") void lab.open(activeProjectId);
+        if (target.id === "settings") void settingsLifecycle.open();
         if (paletteOpen) closePalette();
       }
     }
@@ -1580,6 +1592,8 @@ function App() {
                 info={info}
                 settings={settings}
                 theme={theme}
+                cvePack={cvePack}
+                lifecycle={settingsLifecycle}
                 safetySaving={safetySaving}
                 blePrivacySaving={blePrivacySaving}
                 labPackagePolicySaving={labPackagePolicySaving}

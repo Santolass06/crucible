@@ -98,6 +98,10 @@ const pack: CvePackView = {
   license: "GPL-3.0-or-later",
   entriesSha256: "a".repeat(64),
   mode: "safe",
+  source: "bundled",
+  packSha256: "c".repeat(64),
+  signerFingerprint: null,
+  installedAt: null,
   entries: [entry],
 };
 

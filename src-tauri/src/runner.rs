@@ -225,6 +225,10 @@ impl JobRunner {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    pub(crate) fn active_count(&self) -> usize {
+        self.jobs().len()
+    }
+
     pub(crate) fn control(&self, job_id: &str) -> Option<JobControl> {
         self.jobs().get(job_id).cloned()
     }
