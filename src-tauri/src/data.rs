@@ -55,6 +55,12 @@ pub struct DataCleanupReport {
     pub completed_at: i64,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ScanTotals {
+    files: u64,
+    bytes: u64,
+}
+
 fn display_path(path: &Path) -> String {
     let text = path.display().to_string();
     if let Some(home) = std::env::var_os("HOME") {
@@ -71,30 +77,34 @@ fn display_path(path: &Path) -> String {
     text
 }
 
-fn measure_path(path: &Path) -> Result<(u64, u64), AppError> {
+fn measure_path(path: &Path) -> Result<ScanTotals, AppError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((0, 0)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ScanTotals::default());
+        }
         Err(error) => return Err(error.into()),
     };
     if metadata.file_type().is_symlink() {
-        return Ok((0, 1));
+        return Ok(ScanTotals { files: 1, bytes: 0 });
     }
     if metadata.is_file() {
-        return Ok((metadata.len(), 1));
+        return Ok(ScanTotals {
+            files: 1,
+            bytes: metadata.len(),
+        });
     }
     if !metadata.is_dir() {
-        return Ok((0, 1));
+        return Ok(ScanTotals { files: 1, bytes: 0 });
     }
-    let mut bytes = 0u64;
-    let mut files = 0u64;
+    let mut totals = ScanTotals::default();
     for entry in fs::read_dir(path)? {
         let entry = entry?;
-        let (child_bytes, child_files) = measure_path(&entry.path())?;
-        bytes = bytes.saturating_add(child_bytes);
-        files = files.saturating_add(child_files);
+        let child = measure_path(&entry.path())?;
+        totals.bytes = totals.bytes.saturating_add(child.bytes);
+        totals.files = totals.files.saturating_add(child.files);
     }
-    Ok((bytes, files))
+    Ok(totals)
 }
 
 fn data_category(name: &str) -> &'static str {
@@ -116,14 +126,14 @@ fn data_category(name: &str) -> &'static str {
 }
 
 fn add_scan(
-    totals: &mut BTreeMap<&'static str, (u64, u64)>,
+    totals: &mut BTreeMap<&'static str, ScanTotals>,
     category: &'static str,
     path: &Path,
 ) -> Result<(), AppError> {
-    let (bytes, files) = measure_path(path)?;
-    let entry = totals.entry(category).or_insert((0, 0));
-    entry.0 = entry.0.saturating_add(bytes);
-    entry.1 = entry.1.saturating_add(files);
+    let scan = measure_path(path)?;
+    let entry = totals.entry(category).or_default();
+    entry.bytes = entry.bytes.saturating_add(scan.bytes);
+    entry.files = entry.files.saturating_add(scan.files);
     Ok(())
 }
 
@@ -132,7 +142,7 @@ pub fn inventory_for(
     config_dir: &Path,
     state_dir: &Path,
 ) -> Result<DataInventory, AppError> {
-    let mut totals: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
+    let mut totals: BTreeMap<&'static str, ScanTotals> = BTreeMap::new();
     add_scan(&mut totals, "settings", config_dir)?;
     for entry in fs::read_dir(store.data_dir())? {
         let entry = entry?;
@@ -146,7 +156,7 @@ pub fn inventory_for(
     }
     let mut categories = Vec::new();
     for id in CATEGORY_ORDER {
-        let (bytes, files) = totals.get(id).copied().unwrap_or((0, 0));
+        let scan = totals.get(id).copied().unwrap_or_default();
         let path = match id {
             "settings" => display_path(config_dir),
             "jobs" => display_path(state_dir),
@@ -154,8 +164,8 @@ pub fn inventory_for(
         };
         categories.push(DataCategory {
             id: id.to_string(),
-            bytes,
-            files,
+            bytes: scan.bytes,
+            files: scan.files,
             path,
         });
     }
@@ -172,14 +182,15 @@ pub fn inventory_for(
     })
 }
 
-fn remove_entries(root: &Path, keep_database: bool) -> Result<(u64, u64), AppError> {
+fn remove_entries(root: &Path, keep_database: bool) -> Result<ScanTotals, AppError> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((0, 0)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ScanTotals::default());
+        }
         Err(error) => return Err(error.into()),
     };
-    let mut bytes = 0u64;
-    let mut files = 0u64;
+    let mut totals = ScanTotals::default();
     for entry in entries {
         let entry = entry?;
         let path = entry.path();
@@ -191,12 +202,12 @@ fn remove_entries(root: &Path, keep_database: bool) -> Result<(u64, u64), AppErr
         {
             continue;
         }
-        let (entry_bytes, entry_files) = measure_path(&path)?;
+        let scan = measure_path(&path)?;
         remove_path(&path)?;
-        bytes = bytes.saturating_add(entry_bytes);
-        files = files.saturating_add(entry_files);
+        totals.bytes = totals.bytes.saturating_add(scan.bytes);
+        totals.files = totals.files.saturating_add(scan.files);
     }
-    Ok((bytes, files))
+    Ok(totals)
 }
 
 fn remove_path(path: &Path) -> Result<(), AppError> {
@@ -268,15 +279,15 @@ pub fn delete_all_for(
     let before = store.data_counts()?;
     let rows_cleared = total_rows(&before).saturating_sub(1);
     store.wipe_all()?;
-    let (mut removed_files, mut removed_bytes) = remove_entries(store.data_dir(), true)?;
+    let mut removed = remove_entries(store.data_dir(), true)?;
     if state_dir != store.data_dir() {
-        let (files, bytes) = remove_entries(state_dir, false)?;
-        removed_files = removed_files.saturating_add(files);
-        removed_bytes = removed_bytes.saturating_add(bytes);
+        let state_removed = remove_entries(state_dir, false)?;
+        removed.files = removed.files.saturating_add(state_removed.files);
+        removed.bytes = removed.bytes.saturating_add(state_removed.bytes);
     }
-    let (files, bytes) = remove_entries(config_dir, false)?;
-    removed_files = removed_files.saturating_add(files);
-    removed_bytes = removed_bytes.saturating_add(bytes);
+    let config_removed = remove_entries(config_dir, false)?;
+    removed.files = removed.files.saturating_add(config_removed.files);
+    removed.bytes = removed.bytes.saturating_add(config_removed.bytes);
     let _ = settings_store.reset_to_defaults()?;
     let reset = settings_store.get()?;
     if reset != Settings::default() {
@@ -295,8 +306,8 @@ pub fn delete_all_for(
         return Err(AppError::new("data directory is not private after cleanup"));
     }
     Ok(DataCleanupReport {
-        removed_files,
-        removed_bytes,
+        removed_files: removed.files,
+        removed_bytes: removed.bytes,
         rows_cleared,
         settings_reset: true,
         completed_at: now_millis(),
@@ -463,8 +474,8 @@ mod tests {
         let report = delete_all_for(&store, &settings_store, &config_dir, &state_dir, "DELETE")
             .expect("delete");
         assert!(report.rows_cleared >= 2);
-        assert!(report.removed_files >= 6);
-        assert!(report.removed_bytes > 0);
+        assert_eq!(report.removed_files, 7);
+        assert!(report.removed_bytes > 100);
         assert!(report.settings_reset);
         assert_eq!(
             store.data_counts().expect("counts after"),

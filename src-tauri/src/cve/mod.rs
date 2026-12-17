@@ -1805,6 +1805,75 @@ mod tests {
     }
 
     #[test]
+    fn installing_a_newer_pack_replaces_the_previous_update_file() {
+        let directory = tempdir().expect("tempdir");
+        let store = Store::open(directory.path().join("data/crucible.sqlite3")).expect("store");
+        let settings = SettingsStore::for_test(SafetyMode::Safe);
+        let (key, public) = test_key();
+        let first = directory.path().join("first.json");
+        let second = directory.path().join("second.json");
+        std::fs::write(
+            &first,
+            envelope(
+                CVE_PACK_UPDATE_SCHEMA,
+                &payload_for("2026.12.2", "0.1.0"),
+                &key,
+            ),
+        )
+        .expect("first");
+        std::fs::write(
+            &second,
+            envelope(
+                CVE_PACK_UPDATE_SCHEMA,
+                &payload_for("2026.12.3", "0.1.0"),
+                &key,
+            ),
+        )
+        .expect("second");
+        install_pack_update(
+            &store,
+            &settings,
+            &first.display().to_string(),
+            true,
+            &public,
+        )
+        .expect("install first");
+        let first_record = store
+            .get_cve_pack_update()
+            .expect("row")
+            .expect("first record");
+        let first_path = store.cve_pack_dir().join(&first_record.file_name);
+        assert!(first_path.is_file());
+        let view = install_pack_update(
+            &store,
+            &settings,
+            &second.display().to_string(),
+            true,
+            &public,
+        )
+        .expect("install second");
+        assert_eq!(view.pack_version, "2026.12.3");
+        let second_record = store
+            .get_cve_pack_update()
+            .expect("row")
+            .expect("second record");
+        assert_ne!(second_record.file_name, first_record.file_name);
+        assert!(!first_path.exists());
+        let files: Vec<_> = std::fs::read_dir(store.cve_pack_dir())
+            .expect("dir")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        assert_eq!(files.len(), 1);
+        assert_eq!(
+            active_pack_with_key(&store, &public)
+                .expect("active")
+                .pack
+                .pack_version,
+            "2026.12.3"
+        );
+    }
+
+    #[test]
     fn pack_update_preview_rejects_relative_symlink_and_oversized_paths() {
         let directory = tempdir().expect("tempdir");
         let store = Store::open(directory.path().join("data/crucible.sqlite3")).expect("store");
