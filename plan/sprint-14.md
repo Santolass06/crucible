@@ -104,10 +104,37 @@ a clean-install first-run launch from the app launcher.
 
 ## Proof
 
-- Gate and package verification: filled in `docs/proof/sprint-14-packaging.md`
-  and updated here after the proof run. Build the package from the committed
-  tree with `scripts/package-arch.sh`, inspect it with
-  `python3 scripts/package_audit.py --package ...`, install it cleanly, launch
-  from the desktop entry via `gtk-launch`, accept the terms, run Doctor, switch
-  language to pt-PT, verify screenshots and clean state, and run
-  `scripts/test.sh` from a clean checkout.
+- Gate: `scripts/test.sh` green with guards/self-tests, license audit
+  (`461 permissive / 5 weak-copyleft Cargo packages`, 5 frontend runtime
+  packages), package audit, ESLint `--max-warnings 0`, Vitest
+  (30 files / 235 frontend tests), warning-free Vite build (main 482.82 kB;
+  dynamic en 26.33 kB and pt-PT 29.88 kB chunks), rustfmt,
+  clippy `-D warnings`, Rust tests (407 passed, 13 ignored) and Lean models =
+  **642 passing tests**.
+- Package: `scripts/package-arch.sh` built from clean committed tree
+  `e546664` in 6m8.892s:
+  `artifacts/crucible-0.1.0-1-x86_64.pkg.tar.zst` 6,889,748 bytes SHA-256
+  `211f23f9b5ad5aee267e2850324aada850adab42edc7155142d356a8fc532e46`;
+  binary 13,237,472 bytes SHA-256
+  `16c2769b52a3661c63e781e73ea07c704e7690d2df58cc2fc29c62f2c5a7fea0`;
+  helper 2,406,752 bytes SHA-256
+  `1f674f8827ae3224cf59cf7ae213b0aa2189df46c82076b2e4ae6f9e80d5374f`;
+  60 tar entries / 25 installed files; `package_audit --package` passed.
+- Clean install/first run: `fakeroot pacman -U` into fresh rootfs (exit 0,
+  `crucible 0.1.0-1`, 25 files), launched via `gtk-launch
+  com.santolass.crucible` under headless Sway (`app_id=crucible`); terms
+  accepted and persisted, Home rendered, Doctor showed Helper Ready / Polkit
+  policy Installed / Polkit agent Not running / Optional sudo rule Not
+  verifiable as user with remediation, Settings switched to pt-PT persisted
+  `language: pt-PT`; screenshots `m6-first-run.png`, `m6-home-doctor.png`,
+  `m6-doctor-setup.png`, `m6-settings-language.png`, `m6-home-pt-PT.png`.
+  Host-wide install and interactive polkit auth remain owner steps (no
+  passwordless sudo/agent).
+- Clean checkout: fresh clone of `e546664` + `npm ci` + `scripts/test.sh`
+  (result in `docs/proof/sprint-14-packaging.md`; first attempt exposed and
+  fixed the 5 s jsdom timeout and 500 kB chunk warning defects).
+- Defects caught/fixed: 5 (makepkg LTO/debug against bundled SQLite;
+  package artifacts in Vite `dist/`; desktop `StartupWMClass` vs actual
+  `app_id`; jsdom 5 s timeout under cold parallel build; main chunk 500 kB
+  warning from both catalogs). Proof/residuals:
+  `docs/proof/sprint-14-packaging.md`.

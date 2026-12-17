@@ -181,10 +181,29 @@ with screenshots `docs/screenshots/m5-ble-safe-simulator.png`,
 `plan/sprint-12.md` and `docs/proof/sprint-12-ble-hfp.md` with
 `m5-settings-ble-privacy.png`, `m5-ble-hfp-diagnostics.png` and
 `m5-ble-hfp-failclosed.png`. Sprint 13 (M5B) proof is in `plan/sprint-13.md`
-and `docs/proof/sprint-13-lab-library.md` with the `m5b-*` screenshots. The
-next sprint is M6: packaging and release (Arch package, desktop file/icon,
-polkit/sudo setup, pt-PT/en catalogs, docs, screenshots, license audit,
-clean-install proof), plus the listed residuals as applicable.
+and `docs/proof/sprint-13-lab-library.md` with the `m5b-*` screenshots. M6
+(Sprint 14) is implemented and gate-green: Arch package with desktop entry,
+icons, AppStream metadata, polkit policy, optional helper-only sudoers and
+udev examples, Doctor privilege-setup status and remediation, persisted
+English and European Portuguese catalogs (shell, navigation, palette,
+first-run, Home, Projects, Toolbox, Settings; dynamic catalog chunks),
+install/first-run/isolation/CVE-authoring/safety docs, license audit, release
+notes and clean-install proof. Code commits `5ee8b11`, `e07d4bd`, `e546664`;
+the gate is now **407 Rust + 235 frontend = 642 passing tests** (13 ignored);
+package `artifacts/crucible-0.1.0-1-x86_64.pkg.tar.zst` 6,889,748 bytes
+SHA-256 `211f23f9b5ad5aee267e2850324aada850adab42edc7155142d356a8fc532e46`
+(binary 13,237,472 bytes SHA-256 `16c2769b52a3661c63e781e73ea07c704e7690d2df58cc2fc29c62f2c5a7fea0`;
+helper 2,406,752 bytes SHA-256 `1f674f8827ae3224cf59cf7ae213b0aa2189df46c82076b2e4ae6f9e80d5374f`);
+Sprint 14 proof is in `plan/sprint-14.md` and
+`docs/proof/sprint-14-packaging.md` with screenshots `m6-first-run.png`,
+`m6-home-doctor.png`, `m6-doctor-setup.png`,
+`m6-settings-language.png` and `m6-home-pt-PT.png`. Host-wide `sudo pacman -U`
+and interactive polkit authorization remain owner steps because the reference
+user has no passwordless sudo and no polkit agent; clean rootfs pacman
+transaction plus `gtk-launch` sandbox proof covers install, launcher,
+first-run, Doctor and language persistence. The 100x/zero-bug proof was not
+rerun for Sprint 14. The listed hardware/tool residuals remain; v0.1.0 is the
+first packaged release.
 
 ## What this is
 
