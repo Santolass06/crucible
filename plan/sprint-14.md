@@ -138,7 +138,8 @@ a clean-install first-run launch from the app launcher.
   end of `plan/limits.md` (measured on `08dab92`; 642 passing tests = 407
   Rust + 235 frontend; 300 normal / 467 lock Rust packages; fresh v4-to-v11
   first migration 164 ms window / 1319 ms paint, warm schema v11 139-155 ms
-  window / 1269-1283 ms paint; gate 18,980-28,296 ms across five runs).
+  window / 1269-1283 ms paint; gate 18,980-28,296 ms across five runs; CI
+  run 50152368853 green in 6m0s on proof commit `462a4f2`).
 - Defects caught/fixed: 5 (makepkg LTO/debug against bundled SQLite;
   package artifacts in Vite `dist/`; desktop `StartupWMClass` vs actual
   `app_id`; jsdom 5 s timeout under cold parallel build; main chunk 500 kB

@@ -187,7 +187,8 @@ exit 0
   rerun after Sprint 14 and is recorded at the end of `plan/limits.md`
   (measured on `08dab92`; 642 passing tests; 300 normal / 467 lock Rust
   packages; warm schema v11 startup 139-155 ms window / 1269-1283 ms paint;
-  fresh v4-to-v11 first migration 164 ms / 1319 ms).
+  fresh v4-to-v11 first migration 164 ms / 1319 ms). CI run 50152368853 is
+  green in 6m0s on proof commit `462a4f2`.
 
 ## Reproduce
 

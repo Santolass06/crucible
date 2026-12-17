@@ -137,11 +137,12 @@ is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
 at the end of `plan/limits.md` (after Sprint 14, measured on `08dab92`; the
 product run migrated a v4 database to v11, warm runs used schema v11, and the
-Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`). CI 50143706806 is
-green in 5m38s on `08dab92`; CI 50142695202 is green in 4m30s on proof commit
-`b73e299`; CI 50036841899 is green in 4m58s on `9b92ded`; CI 49956378649 is
-green in 3m59s on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`.
-The post-Sprint-13 proof run remains below for history.
+Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`). CI 50152368853 is
+green in 6m0s on proof commit `462a4f2`; CI 50143706806 is green in 5m38s on
+`08dab92`; CI 50142695202 is green in 4m30s on proof commit `b73e299`; CI
+50036841899 is green in 4m58s on `9b92ded`; CI 49956378649 is green in 3m59s
+on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`. The
+post-Sprint-13 proof run remains below for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
@@ -196,7 +197,8 @@ SHA-256 `211f23f9b5ad5aee267e2850324aada850adab42edc7155142d356a8fc532e46`
 helper 2,406,752 bytes SHA-256 `1f674f8827ae3224cf59cf7ae213b0aa2189df46c82076b2e4ae6f9e80d5374f`);
 Sprint 14 proof is in `plan/sprint-14.md` and
 `docs/proof/sprint-14-packaging.md` (CI run 50142695202 green in 4m30s on
-proof commit `b73e299`) with screenshots `m6-first-run.png`,
+proof commit `b73e299`; post-Sprint-14 100x/zero-bug proof commit `462a4f2`
+CI run 50152368853 green in 6m0s) with screenshots `m6-first-run.png`,
 `m6-home-doctor.png`, `m6-doctor-setup.png`,
 `m6-settings-language.png` and `m6-home-pt-PT.png`. Host-wide `sudo pacman -U`
 and interactive polkit authorization remain owner steps because the reference

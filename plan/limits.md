@@ -4129,9 +4129,10 @@ desktop window-class fix `e07d4bd`, dynamic i18n/test-patience fix `e546664`,
 proof record `b73e299` and CI record `08dab92`). The measurements were taken on
 the clean working tree at `08dab92` after `scripts/test.sh` and CI were green.
 CI runs 50142695202 (`b73e299`) and 50143706806 (`08dab92`) are green in 4m30s
-and 5m38s; the Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`. This
-section supersedes the post-Sprint-13 numbers above. No product code changed
-for the measurements.
+and 5m38s; CI run 50152368853 is green in 6m0s on proof commit `462a4f2`; the
+Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`. This section
+supersedes the post-Sprint-13 numbers above. No product code changed for the
+measurements.
 
 Environment: the same Arch/Omarchy reference host with rootless Podman 6.2.1,
 BlueZ 5.88 (`hci0`), PipeWire 1.6.12, WirePlumber, `pactl`
