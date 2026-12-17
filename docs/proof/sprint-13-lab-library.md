@@ -17,8 +17,13 @@ live with Podman. No real device was contacted.
   fake-Podman catalog test assumed all 29 labs were visible, while the 2-CPU
   CI runner's budget correctly hid heavy labs (28 shown). The test now
   compares the catalog against `entry_from_manifest` for the actual host
-  budget; re-run and CI are green. CI record run **49954304581** is green in
-  **4m35s** on `692526f`.
+  budget; re-run and CI are green. CI run 49954304581 was green in 4m35s on
+  `692526f`. CI run 49955023037 on doc-record commit `06a2ca2` then exposed a
+  pre-existing probabilistic BLE test: `passkey_and_account_key_blocks_validate_type_and_lengths`
+  used `AccountKey::generate()` and asserted a wrong-key decrypt failed, but
+  with random bytes the wrong-key plaintext starts with 0x04 or 0xFF with
+  probability 1/128. The test now uses a fixed account key; CI run
+  **49955744520** is green in **3m53s** on `6e09ac5`.
 - Tests: **633 passing** = 403 Rust passed (13 ignored) + 230 frontend passed
   (29 files). New tests include 29-lab content validation, capability gates,
   package export/preview/signature/tamper/traversal/oversize/checksum/trust,

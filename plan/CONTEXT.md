@@ -115,7 +115,11 @@ frontend = 633 passing tests** (13 Rust ignored); Sprint 13 proof is in
 `m5b-lab-package-preview.png`, `m5b-settings-lab-packages.png` and
 `m5b-settings-unsigned-on.png`; CI 49953438999 is green in 5m2s on commit
 `ab7bcea` (first run caught a host-budget-dependent catalog test and it was
-fixed); CI record run 49954304581 is green in 4m35s on `692526f`. Six new concept labs are live-proven on
+fixed); CI record run 49954304581 is green in 4m35s on `692526f`. A later
+doc-only CI run exposed a pre-existing probabilistic BLE account-key test
+(`AccountKey::generate()` + wrong-key decrypt assertion, 1/128 flake); fixed
+to a fixed account key in `6e09ac5`, and CI run 49955744520 is green in
+3m53s. Six new concept labs are live-proven on
 rootless Podman vulnerable/patched/isolation/reset; Tier 2 images remain
 pinned/guarded content with explicit pull/patched residuals. Sprint 10 proof code is `7f175e3` and CI
 run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is

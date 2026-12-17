@@ -115,7 +115,10 @@ started automatically.
   were visible on the 2-CPU CI runner; fixed to compare against the actual
   host-budget visibility and re-run green. The live concept test caught one
   pre-gate defect: missing `base64`/`pickle` imports in the deserialization
-  exploit. CI record run 49954304581 is green in 4m35s on `692526f`.
+  exploit. CI record run 49954304581 is green in 4m35s on `692526f`. A later doc-only
+push exposed a pre-existing probabilistic BLE test (random account key with a
+wrong-key decrypt assertion at 1/128 probability); fixed to a fixed account
+key in `6e09ac5` and CI run 49955744520 is green in 3m53s.
 - Release build `npx tauri build --no-bundle` warning-free in 2m43.664s:
   binary 13,993,448 bytes SHA-256
   `50b32e521a4cddbca1458a592100d71d7ed4d3527b8933b79e7e0b6ef0468c89`;
