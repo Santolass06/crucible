@@ -14,7 +14,10 @@ desktop product built around four surfaces:
 4. **Metasploit** — the installed `msfconsole` as a standard tool, with curated
    presets, module browser, `msfvenom`, sessions, and explicit user modules.
 
-Status: **Sprint 14 / M6 complete — v0.1.0 packaged release**. The shell,
+Status: **v0.1.0 packaged release; post-release Sprint 15 on main** — signed
+CVE pack updates, read-only signed app release check, explicit local-data
+cleanup and embedded About/licenses are implemented and gate-green alongside
+the Sprint 14 release. The shell,
 terminal, Nmap, local network, Nuclei, Arsenal, twelve-entry CVE pack, Home
 Network Audit, WiFi isolation, Hydra, Cameradar, project reports, Metasploit
 normal/lab profiles, BLE / WhisperPair and GeoMac, HFP capture/privacy levels,
@@ -25,6 +28,8 @@ reset/replay and isolation probe), Arch packaging, polkit/sudo setup,
 desktop/icons/AppStream metadata, en/pt-PT core catalogs, docs and license
 audit are implemented and gate-green. See [`plan/sprint-14.md`](plan/sprint-14.md),
 [`docs/proof/sprint-14-packaging.md`](docs/proof/sprint-14-packaging.md),
+[`plan/sprint-15.md`](plan/sprint-15.md),
+[`docs/proof/sprint-15-updates-data.md`](docs/proof/sprint-15-updates-data.md),
 [`docs/install.md`](docs/install.md), [`docs/first-run.md`](docs/first-run.md),
 [`docs/release-notes.md`](docs/release-notes.md),
 [`plan/CONTEXT.md`](plan/CONTEXT.md) and [`plan/roadmap.md`](plan/roadmap.md).
@@ -77,6 +82,7 @@ udev setup, verification, rollback and uninstall.
 - [`docs/adapter-isolation.md`](docs/adapter-isolation.md) — WiFi isolation model
 - [`docs/cve-pack-authoring.md`](docs/cve-pack-authoring.md) — CVE pack schema and workflow
 - [`docs/safety.md`](docs/safety.md) — Safety Mode, privacy, data and limits
+- [`docs/updates.md`](docs/updates.md) — signed update envelopes, release check and delete-all data
 - [`docs/release-notes.md`](docs/release-notes.md) — v0.1.0 notes, artifacts and residuals
 
 ## Safety

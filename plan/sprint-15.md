@@ -1,6 +1,6 @@
 # Sprint 15 — Signed updates, app release check, data cleanup and About
 
-Status: in progress
+Status: implemented, gate-green (proof in `docs/proof/sprint-15-updates-data.md`)
 Mode: gate-driven; backend, guards and proof first, UI last
 
 ## Goal
@@ -101,16 +101,40 @@ embedded legal notices.
 
 ## Proof
 
-- Gate: `scripts/test.sh` green; Rust tests (new update/envelope/CVE update/
-  storage v12/fallback/reset/data cleanup/about tests), frontend tests
-  (Settings update, cleanup, About, i18n), guards with self-tests, audits.
+- Gate: `scripts/test.sh` green in 31.684s warm; **422 Rust passed + 13
+  ignored + 248 frontend = 670 passing tests** (32 Vitest files); Vite
+  warning-free main 487.53 kB / gzip 139.28 kB, dynamic `en` 32.12 kB and
+  `pt-PT` 36.37 kB, `SettingsPage` 26.10 kB; guards/license/package/sign/update
+  audits all `ok`; zero known warnings.
 - Signed release manifest valid under pinned key; `scripts/sign_update.py`
-  round-trip test; signed CVE pack update built and verified in unit tests and
-  in the real app (preview then install then reset); tamper/old-app/not-newer/
-  unsigned files refused.
-- Real app on headless Sway: Settings shows About documents and upstream
-  commit; app check result (up to date or newer) with signed manifest; CVE pack
-  update preview/install visible pack version change and reset; data inventory
-  and delete-everything flow returns to the terms gate with directories rebuilt
-  empty; screenshots with no PII.
-- Docs and proof record `docs/proof/sprint-15-updates-data.md`; CI green.
+  self-test and `scripts/update_audit.py` self-test/audit pass; signed CVE pack
+  update built with the offline private key (payload SHA-256
+  `ddb1f22463d8a4d74b52ff99c0415d9f1e4b3c99160dc3157b4054d94f33a207`, envelope
+  `7ddc310f1d527e2f1a26d356439ced484c6541135c54bdf3c2f355f95ef4e002`) and
+  verified/installed/restored in the real app; tamper/old-app/not-newer/
+  unsigned files refused in unit tests.
+- Real app (release binary 14,204,904 bytes SHA-256
+  `497243e36ebe1a210c3881024c189fa5d7f13ac28464edebf40608052bfa8e9f`, helper
+  2,977,768 bytes SHA-256
+  `d7c47197d7a4c4525dd0b8ac804a0f6e378a1dde1a38b9e3eb74afaca0613c00`) on
+  headless Sway 1500x1800: CVE pack preview (2026.12.1 → 2026.12.2, 12
+  entries/13 variants, signer `bd26765bad87c30b`), explicit confirmation,
+  install (schema v12 row, private 0600 62,677-byte payload, version
+  2026.12.2) and restore bundled (version 2026.12.1, row/file removed);
+  live signed release check (`Latest signed release: 0.1.0`, `Up to date`,
+  notes, asset `SHA-256 211f23...`); synthetic inventory 13 files / 969.9 KiB
+  across 9 categories, 2 projects / 1 job / 1 GeoMac pin, `DELETE` +
+  acknowledgement cleanup (10 files / 411 B / 3 rows removed, SQLite rows zero
+  except Scratch, settings removed, private dirs recreated, no deleted row text
+  in DB/WAL, first-run terms gate returned, corrected notice shown); expanded
+  About with upstream `StrykerOSS · commit 7590566` and embedded license text.
+  Screenshots: `m7-cve-update-preview.png`, `m7-cve-update-installed.png`,
+  `m7-cve-update-reset.png`, `m7-app-update.png`, `m7-cleanup-inventory.png`,
+  `m7-cleanup-confirmed.png`, `m7-after-cleanup.png`, `m7-cleanup-notice.png`,
+  `m7-about.png`.
+- Defects caught/fixed: 3 (release asset URL query/fragment accepted; cleanup
+  report file/byte counts swapped and found by the real-app proof; CVE pack
+  replace not deleting prior update file found during implementation and covered
+  by `installing_a_newer_pack_replaces_the_previous_update_file`).
+- Proof record `docs/proof/sprint-15-updates-data.md`; CI runs 50161272268
+  (4m18s on `bea9b7a`) and 50165461192 (6m17s on `fe92e4f`) green.

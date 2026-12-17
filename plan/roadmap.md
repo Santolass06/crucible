@@ -285,6 +285,19 @@ Proof:
 - `scripts/test.sh` green from a clean checkout.
 - `LICENSE`, `THIRD-PARTY-NOTICES.md`, and upstream provenance present.
 
+## Post-1.0 — update trust and local data lifecycle (Sprint 15)
+
+Status: implemented in `plan/sprint-15.md` and
+`docs/proof/sprint-15-updates-data.md`: signed `crucible.signed-update/v1`
+envelopes with a pinned Ed25519 key for local CVE pack updates (preview,
+explicit install, schema v12 active pack, tamper fallback, restore bundled)
+and a read-only fixed-URL signed app release manifest check with manual
+`sudo pacman -U` guidance; read-only data inventory and explicit `DELETE`
+cleanup returning to first run; embedded About/licenses documents with upstream
+commit. No silent download/install and no system tool/package removal. CI
+50161272268 green in 4m18s on `bea9b7a`; CI 50165461192 green in 6m17s on
+`fe92e4f`.
+
 ## v1.0 scope
 
 v1.0 is the concrete plan: M0–M6, the 28 launch labs, the CVE pack, WiFi,

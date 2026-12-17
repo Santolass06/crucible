@@ -137,12 +137,12 @@ is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
 at the end of `plan/limits.md` (after Sprint 14, measured on `08dab92`; the
 product run migrated a v4 database to v11, warm runs used schema v11, and the
-Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`). CI 50152368853 is
-green in 6m0s on proof commit `462a4f2`; CI 50143706806 is green in 5m38s on
-`08dab92`; CI 50142695202 is green in 4m30s on proof commit `b73e299`; CI
-50036841899 is green in 4m58s on `9b92ded`; CI 49956378649 is green in 3m59s
-on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`. The
-post-Sprint-13 proof run remains below for history.
+Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`). CI 50161272268 is
+green on feature commit `bea9b7a`; CI 50152368853 is green in 6m0s on proof
+commit `462a4f2`; CI 50143706806 is green in 5m38s on `08dab92`; CI
+50142695202 is green in 4m30s on proof commit `b73e299`; CI 50036841899 is
+green in 4m58s on `9b92ded`; CI 49956378649 is green in 3m59s on `a6da411`.
+The post-Sprint-13 proof run remains below for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
@@ -208,8 +208,32 @@ first-run, Doctor and language persistence. The 100x/zero-bug proof was rerun
 after Sprint 14 and is at the end of `plan/limits.md` (measured on `08dab92`;
 642 passing tests = 407 Rust + 235 frontend; fresh v4-to-v11 first migration
 164 ms window / 1319 ms paint, warm schema v11 139-155 ms window / 1269-1283 ms
-paint; package counts unchanged at 300 normal / 467 lock Rust packages). The
-listed hardware/tool residuals remain; v0.1.0 is the first packaged release.
+paint; package counts unchanged at 300 normal / 467 lock Rust packages).
+
+Sprint 15 (post-v0.1.0 release lifecycle) is implemented and gate-green:
+signed `crucible.signed-update/v1` envelopes verified with the pinned Ed25519
+key (`19f2e1f68d653eb7007eeaa5133fc5c5558e148e3b9fdd2bc2073166ce8a93b2`,
+fingerprint `bd26765bad87c30b`), local signed CVE pack preview/explicit
+install/restore with private 0600 payloads, schema v12 `cve_pack_updates` and
+tamper fallback to the embedded pack; a read-only fixed-URL signed app release
+check (`packaging/update/release.json`, payload SHA-256
+`d8f887a89090766822f06876d9ff9de49f04f7e0b4656e6016e29827989e6881`) with
+manual `sudo pacman -U` guidance only; read-only data inventory and explicit
+`DELETE` + acknowledgement cleanup that clears all SQLite tables/search index,
+WAL/checkpoint/VACUUMs, removes app-owned data/state/config files without
+following symlinks, resets settings to defaults and returns to the terms gate
+without touching system tools; and embedded About/licenses documents with
+upstream commit `7590566`. Gate is **422 Rust + 13 ignored + 248 frontend =
+670 passing tests**; release binary 14,204,904 bytes SHA-256
+`497243e36ebe1a210c3881024c189fa5d7f13ac28464edebf40608052bfa8e9f`, helper
+2,977,768 bytes SHA-256
+`d7c47197d7a4c4525dd0b8ac804a0f6e378a1dde1a38b9e3eb74afaca0613c00`; proof in
+`plan/sprint-15.md` and `docs/proof/sprint-15-updates-data.md` with screenshots
+`docs/screenshots/m7-*.png`. CI run 50161272268 is green in 4m18s on `bea9b7a`
+and CI run 50165461192 is green in 6m17s on cleanup fix `fe92e4f`. The listed
+hardware/tool residuals remain;
+v0.1.0 is the first packaged release. Next: owner host-wide install/polkit
+agent, Logs/evidence-level UI, then the remaining planned backlog.
 
 ## What this is
 
@@ -327,11 +351,14 @@ manager and diagnostics, and no VNC.
   and UI gate already support the modes and refuse destructive content.
 - M2.5, M3 WiFi isolation, M4 (Sprints 08 and 09), M4B (Sprint 10), M5A
   (Sprints 11 and 12: WhisperPair verification/simulator/GeoMac, HFP AG
-  diagnostics/capture, privacy A/B/C and scoped BlueZ pairing agent) and M5B
+  diagnostics/capture, privacy A/B/C and scoped BlueZ pairing agent), M5B
   (Sprint 13: 18 new labs, capabilities gates and `.crucible`
-  authoring/import/export/signing) are complete. The next sprint is M6
-  packaging/release and residuals. Real Metasploit binaries must be installed
-  to exercise the normal/lab profiles beyond fixture/fake-binary proof; Tier
+  authoring/import/export/signing) and M6 (Sprint 14: packaging/release) are
+  complete; post-release Sprint 15 adds signed CVE pack updates, the signed
+  release check, explicit local-data cleanup and About/licenses. Remaining
+  post-release work includes host-wide install/polkit agent validation,
+  Logs/evidence-level UI and the residual items below. Real Metasploit
+  binaries must be installed to exercise the normal/lab profiles beyond fixture/fake-binary proof; Tier
   1/2 CVE exploits beyond the live-proven pilots, PHP2Shell containment and
   the six live concept labs must be exercised against pinned images when
   available; WebLogic/SambaCry/Heartbleed keep patched recipes and
