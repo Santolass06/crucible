@@ -137,10 +137,11 @@ is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
 at the end of `plan/limits.md` (after Sprint 13, measured on `a6da411`; the
 product run migrated a v4 database to v11, warm runs used schema v11, and the
-Sprint 13 proof is in `docs/proof/sprint-13-lab-library.md`). CI 49956378649
-is green in 3m59s on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`;
-CI 49953438999 is green in 5m2s on `ab7bcea`; CI 49954304581 is green in 4m35s
-on `692526f`. The post-Sprint-12 proof run remains below for history.
+Sprint 13 proof is in `docs/proof/sprint-13-lab-library.md`). CI 50036841899
+is green in 4m58s on proof commit `9b92ded`; CI 49956378649 is green in 3m59s
+on `a6da411`; CI 49955744520 is green in 3m53s on `6e09ac5`; CI 49953438999 is
+green in 5m2s on `ab7bcea`; CI 49954304581 is green in 4m35s on `692526f`. The
+post-Sprint-12 proof run remains below for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while

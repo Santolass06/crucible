@@ -3535,8 +3535,9 @@ working tree with the same source after the Sprint 13 gate and CI runs were
 green. CI runs 49955744520 (3m53s on `6e09ac5`) and 49956378649 (3m59s on
 `a6da411`) are green; earlier Sprint 13 runs 49953438999 (5m2s on `ab7bcea`)
 and 49954304581 (4m35s on `692526f`) were green, while 49952587608 and
-49955023037 exposed two test defects recorded below. This section supersedes
-the post-Sprint-12 numbers above.
+49955023037 exposed two test defects recorded below. CI run 50036841899 is
+green in 4m58s on proof commit `9b92ded`. This section supersedes the
+post-Sprint-12 numbers above.
 
 Environment: the same Arch/Omarchy reference host with rootless Podman 6.2.1,
 BlueZ 5.88 (`hci0`), PipeWire 1.6.12, WirePlumber, `pactl`

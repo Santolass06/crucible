@@ -217,4 +217,5 @@ personal data; OCR was checked for the local username and home path.
   window / 1186-1222 ms paint). The new Ed25519 package dependency adds
   `ed25519-dalek`, `ed25519`, `curve25519-dalek`, `curve25519-dalek-derive`
   and `fiat-crypto` (300 normal Rust packages / 467 lock packages) to the TCB.
-  No claim of universal correctness or security ratios is made.
+  No claim of universal correctness or security ratios is made. CI run
+  50036841899 is green in 4m58s on proof commit `9b92ded`.
