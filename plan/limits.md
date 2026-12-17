@@ -2989,7 +2989,8 @@ Date: 2026-12-17. Code at `ae562d9` (Sprint 12 feature/proof code
 measurements were taken on the working tree with the same source after the
 Sprint 12 gate and both CI runs were green: feature run 49933984301 green in
 5m4s on `450566f`, and CI record run 49934898348 green in 4m35s on `ae562d9`.
-This section supersedes the post-Sprint-11 numbers above.
+CI run 49939144707 is green in 3m54s on proof commit `eebd242`. This section
+supersedes the post-Sprint-11 numbers above.
 
 Environment: the same Arch/Omarchy reference host with rootless Podman 6.2.1,
 BlueZ 5.88 (`hci0`), PipeWire 1.6.12, WirePlumber, `pactl`

@@ -117,8 +117,9 @@ is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 at the end of `plan/limits.md` (after Sprint 12, measured on `ae562d9`; the
 product run migrated a v4 database to v10, warm runs used schema v10, and the
 Sprint 12 proof is in `docs/proof/sprint-12-ble-hfp.md`). CI 49933984301 is
-green in 5m4s on `450566f`; CI 49934898348 is green in 4m35s on `ae562d9`.
-The post-Sprint-11 proof run remains above for history.
+green in 5m4s on `450566f`; CI 49934898348 is green in 4m35s on `ae562d9`;
+CI 49939144707 is green in 3m54s on proof commit `eebd242`. The post-Sprint-11
+proof run remains above for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
