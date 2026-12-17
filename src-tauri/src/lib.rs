@@ -17,6 +17,7 @@ pub mod hydra;
 pub mod jobs;
 pub mod lab;
 pub mod lab_content;
+pub mod lab_package;
 pub mod lan;
 pub mod msf;
 pub mod msf_lab;
@@ -243,6 +244,7 @@ pub fn run() {
             settings::get_settings,
             settings::set_safety_mode,
             settings::set_ble_privacy_level,
+            settings::set_lab_package_policy,
             settings::accept_terms,
             doctor::doctor,
             nmap::nmap_profiles,
@@ -341,6 +343,16 @@ pub fn run() {
             lab::lab_save_transcript,
             lab::lab_mark_progress,
             lab::lab_shell_open,
+            lab::lab_acknowledge_media,
+            lab_package::lab_packages,
+            lab_package::lab_trusted_keys,
+            lab_package::lab_signing_identity,
+            lab_package::lab_author_create,
+            lab_package::lab_author_save_file,
+            lab_package::lab_export_package,
+            lab_package::lab_package_preview,
+            lab_package::lab_package_import,
+            lab_package::lab_package_remove,
             ble::ble_status,
             ble::ble_scan_start,
             ble::ble_scan_stop,

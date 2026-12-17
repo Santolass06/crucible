@@ -26,7 +26,12 @@ import {
   trackOptions,
   variantLabel,
 } from "../features/lab/model";
-import type { LabImagePlan, LabSessionView } from "../platform/api";
+import type {
+  LabImagePlan,
+  LabPackageExportResult,
+  LabPackagePreview,
+  LabSessionView,
+} from "../platform/api";
 import { useTerminalSession } from "../platform/terminal-effects";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
@@ -167,6 +172,21 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
   const [query, setQuery] = useState("");
   const [rightTab, setRightTab] = useState<RightTab>("briefing");
   const [pullChecks, setPullChecks] = useState<Record<string, boolean>>({});
+  const [createId, setCreateId] = useState("");
+  const [createTitle, setCreateTitle] = useState("");
+  const [createSummary, setCreateSummary] = useState("");
+  const [exportVersion, setExportVersion] = useState("1.0.0");
+  const [exportAuthor, setExportAuthor] = useState("Local Author");
+  const [exportLicense, setExportLicense] = useState("GPL-3.0-or-later");
+  const [exportSigned, setExportSigned] = useState(true);
+  const [exportResult, setExportResult] = useState<LabPackageExportResult | null>(null);
+  const [importPath, setImportPath] = useState("");
+  const [importPreview, setImportPreview] = useState<LabPackagePreview | null>(null);
+  const [importSelected, setImportSelected] = useState<string[]>([]);
+  const [trustUnsigned, setTrustUnsigned] = useState(false);
+  const [pinSigner, setPinSigner] = useState(false);
+  const [authoringFile, setAuthoringFile] = useState("");
+  const [authoringContent, setAuthoringContent] = useState("");
   const transcriptRef = useRef<Uint8Array[]>([]);
 
   const catalog = controller.catalog;
@@ -188,6 +208,61 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
     const key = `${detail.entry.id}:${plan.variant}`;
     setPullChecks((current) => ({ ...current, [key]: false }));
     void controller.pullImage(detail.entry.id, plan.variant, digest, true);
+  }
+
+  async function handleCreateLab() {
+    const record = await controller.authorCreate(createId.trim(), createTitle.trim(), createSummary.trim());
+    if (record) {
+      setCreateId("");
+      setCreateTitle("");
+      setCreateSummary("");
+    }
+  }
+
+  async function handleExport() {
+    if (!controller.selectedLabId) return;
+    const result = await controller.exportPackage(
+      controller.selectedLabId,
+      exportVersion.trim(),
+      exportAuthor.trim(),
+      exportLicense.trim(),
+      exportSigned,
+    );
+    if (result) setExportResult(result);
+  }
+
+  async function handleInspectPackage() {
+    const preview = await controller.previewPackage(importPath.trim());
+    setImportPreview(preview);
+    setImportSelected(preview ? preview.labs.map((lab) => lab.id) : []);
+  }
+
+  async function handleImportPackage() {
+    if (!importPreview) return;
+    const result = await controller.importPackage(
+      importPreview.path,
+      importSelected,
+      trustUnsigned,
+      pinSigner,
+    );
+    if (result) {
+      setImportPreview(null);
+      setImportSelected([]);
+      setImportPath("");
+      setTrustUnsigned(false);
+      setPinSigner(false);
+    }
+  }
+
+  function toggleImportLab(labId: string) {
+    setImportSelected((current) =>
+      current.includes(labId) ? current.filter((item) => item !== labId) : [...current, labId],
+    );
+  }
+
+  function openAuthoringFile(name: string, content: string) {
+    setAuthoringFile(name);
+    setAuthoringContent(content);
   }
 
   async function saveShellTranscript() {
@@ -313,6 +388,224 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
         )}
       </Section>
 
+      <Section
+        title="Authoring and .crucible packages"
+        description="Create an original draft lab, test it on the internal lab network, export it with fresh checksums and an optional Ed25519 signature, or inspect and install a package. Packages are never uploaded or started automatically."
+      >
+        <div className="lab-author-grid">
+          <article className="lab-author-card">
+            <h3>Create authored draft</h3>
+            <label htmlFor="lab-create-id">Lab id</label>
+            <input
+              id="lab-create-id"
+              className="input"
+              value={createId}
+              onChange={(event) => setCreateId(event.target.value)}
+              placeholder="my-first-lab"
+            />
+            <label htmlFor="lab-create-title">Title</label>
+            <input
+              id="lab-create-title"
+              className="input"
+              value={createTitle}
+              onChange={(event) => setCreateTitle(event.target.value)}
+              placeholder="My first lab"
+            />
+            <label htmlFor="lab-create-summary">Summary</label>
+            <input
+              id="lab-create-summary"
+              className="input"
+              value={createSummary}
+              onChange={(event) => setCreateSummary(event.target.value)}
+              placeholder="What the learner should notice"
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={controller.busy || !createId.trim() || !createTitle.trim() || !createSummary.trim()}
+              onClick={() => void handleCreateLab()}
+            >
+              <Icon name="flask" size={14} />
+              Create authored lab
+            </button>
+            <p className="lab-muted">
+              Drafts use the pinned Python base, internal network, target guard and the selected editable files;
+              they appear in the catalog with source authored.
+            </p>
+          </article>
+
+          <article className="lab-author-card">
+            <h3>Installed packages</h3>
+            {controller.packages.length === 0 ? (
+              <p className="lab-muted">No authored or imported packages yet.</p>
+            ) : (
+              <div className="lab-package-list">
+                {controller.packages.map((record) => (
+                  <div className="lab-package-row" key={`${record.labId}:${record.version}`}>
+                    <div>
+                      <strong>{record.title}</strong>
+                      <span>
+                        {record.labId} · v{record.version} · {record.source} · {record.signatureStatus}
+                      </span>
+                      <small>{record.author} · {record.license}</small>
+                    </div>
+                    <div className="lab-package-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void controller.selectLab(record.labId)}
+                      >
+                        Select
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={controller.busy}
+                        onClick={() => void controller.removePackage(record.labId, record.version)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <h3>Export selected lab</h3>
+            <div className="lab-inline-fields">
+              <label htmlFor="lab-export-version">Version</label>
+              <input
+                id="lab-export-version"
+                className="input"
+                value={exportVersion}
+                onChange={(event) => setExportVersion(event.target.value)}
+              />
+              <label htmlFor="lab-export-author">Author</label>
+              <input
+                id="lab-export-author"
+                className="input"
+                value={exportAuthor}
+                onChange={(event) => setExportAuthor(event.target.value)}
+              />
+              <label htmlFor="lab-export-license">License</label>
+              <input
+                id="lab-export-license"
+                className="input"
+                value={exportLicense}
+                onChange={(event) => setExportLicense(event.target.value)}
+              />
+            </div>
+            <label className="lab-check">
+              <input
+                type="checkbox"
+                checked={exportSigned}
+                onChange={(event) => setExportSigned(event.target.checked)}
+              />
+              Sign checksums with the local Ed25519 author key
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={controller.busy || !controller.selectedLabId}
+              onClick={() => void handleExport()}
+            >
+              <Icon name="hard-drive" size={14} />
+              Export .crucible (no upload)
+            </button>
+            {exportResult ? (
+              <p className="lab-muted" role="status">
+                Exported {exportResult.path} · SHA-256 {exportResult.sha256.slice(0, 16)}… ·{" "}
+                {exportResult.signed ? `signed (${exportResult.signerFingerprint})` : "unsigned"}
+              </p>
+            ) : null}
+          </article>
+
+          <article className="lab-author-card">
+            <h3>Import .crucible package</h3>
+            <label htmlFor="lab-import-path">Package path (absolute)</label>
+            <input
+              id="lab-import-path"
+              className="input"
+              value={importPath}
+              onChange={(event) => setImportPath(event.target.value)}
+              placeholder="/path/to/my-lab.crucible"
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!importPath.trim()}
+              onClick={() => void handleInspectPackage()}
+            >
+              <Icon name="search" size={14} />
+              Inspect package
+            </button>
+            {importPreview ? (
+              <div className="lab-import-preview">
+                <p>
+                  <strong>{importPreview.manifest.title}</strong> · v{importPreview.manifest.version} ·{" "}
+                  {importPreview.manifest.author} · {importPreview.manifest.license}
+                </p>
+                <p>
+                  Signature: {importPreview.signatureStatus}
+                  {importPreview.signerFingerprint ? ` · key ${importPreview.signerFingerprint}` : ""}
+                  {importPreview.signatureStatus === "signed"
+                    ? importPreview.keyPinned
+                      ? " · key pinned"
+                      : " · key not pinned"
+                    : ""}
+                </p>
+                <p className="lab-muted">
+                  Minimum app {importPreview.manifest.minAppVersion} · runtime {importPreview.manifest.runtime} ·{" "}
+                  {importPreview.files.length} files · SHA-256 {importPreview.sha256.slice(0, 16)}…
+                </p>
+                <div className="lab-import-labs">
+                  {importPreview.labs.map((lab) => (
+                    <label key={lab.id} className="lab-check">
+                      <input
+                        type="checkbox"
+                        checked={importSelected.includes(lab.id)}
+                        onChange={() => toggleImportLab(lab.id)}
+                      />
+                      {lab.title} ({lab.id} v{lab.version}) · {lab.track} · {lab.tier} ·{" "}
+                      {destructiveLabel(lab.destructive)}
+                      {lab.userSuppliedMedia ? " · user-supplied media" : ""}
+                    </label>
+                  ))}
+                </div>
+                {importPreview.signatureStatus === "signed" && !importPreview.keyPinned ? (
+                  <label className="lab-check">
+                    <input
+                      type="checkbox"
+                      checked={pinSigner}
+                      onChange={(event) => setPinSigner(event.target.checked)}
+                    />
+                    Pin this signer key for {importPreview.manifest.author}
+                  </label>
+                ) : null}
+                {importPreview.signatureStatus === "unsigned" ? (
+                  <label className="lab-check">
+                    <input
+                      type="checkbox"
+                      checked={trustUnsigned}
+                      onChange={(event) => setTrustUnsigned(event.target.checked)}
+                    />
+                    Trust this unsigned package once (or enable the global policy in Settings)
+                  </label>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={controller.busy || importSelected.length === 0}
+                  onClick={() => void handleImportPackage()}
+                >
+                  <Icon name="check" size={14} />
+                  Install selected labs (do not start)
+                </button>
+              </div>
+            ) : null}
+          </article>
+        </div>
+      </Section>
+
       {catalog && catalog.paths.length > 0 ? (
         <Section title="Recommended paths" description="Ordered track paths across the launch catalog.">
           <div className="lab-path-grid">
@@ -410,6 +703,8 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
                       {lab.kev ? " · KEV" : ""}
                     </Badge>
                   ))}
+                  {lab.source !== "embedded" ? <Badge tone="info">{lab.source}</Badge> : null}
+                  {lab.userSuppliedMedia ? <Badge tone="warn">User-supplied media</Badge> : null}
                   {lab.runtimeState !== "ready" ? <Badge tone="warn">{lab.runtimeState}</Badge> : null}
                 </div>
                 <footer>
@@ -442,6 +737,9 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
           >
             <div className="lab-detail-meta">
               <span><strong>id</strong> {detail.entry.id}</span>
+              <span><strong>Source</strong> {detail.source}{detail.version ? ` v${detail.version}` : ""}</span>
+              {detail.author ? <span><strong>Author</strong> {detail.author}</span> : null}
+              {detail.signatureStatus ? <span><strong>Signature</strong> {detail.signatureStatus}</span> : null}
               <span><strong>Concept</strong> {detail.entry.conceptId}</span>
               <span><strong>Difficulty</strong> {detail.entry.difficulty}</span>
               <span><strong>Time</strong> {detail.entry.timeMinutes} min</span>
@@ -455,6 +753,32 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
                 <div>
                   <strong>Destructive lab: {destructiveLabel(detail.entry.destructive)}</strong>
                   <p>{detail.entry.warning ?? "This lab can disrupt or execute inside the disposable target only."}</p>
+                </div>
+              </div>
+            ) : null}
+            {detail.userSuppliedMedia ? (
+              <div className="lab-warning" role="note">
+                <Icon name="triangle-alert" size={16} />
+                <div>
+                  <strong>User-supplied licensed media</strong>
+                  <p>{detail.licenseNotice ?? "Load the pinned image locally from your own licensed media."}</p>
+                  <p className="lab-muted">
+                    Crucible never pulls or redistributes proprietary images. Place both pinned images in local Podman
+                    before starting; no upload happens.
+                  </p>
+                  {detail.licenseAcknowledged ? (
+                    <Badge tone="safe">Licence acknowledged</Badge>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={controller.busy}
+                      onClick={() => void controller.acknowledgeMedia(detail.entry.id)}
+                    >
+                      <Icon name="check" size={14} />
+                      Acknowledge licence and local media
+                    </button>
+                  )}
                 </div>
               </div>
             ) : null}
@@ -478,7 +802,11 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={controller.busy || !canStartVariant(detail.images.vulnerable, detail.entry.runtimeState)}
+                disabled={
+                  controller.busy ||
+                  !canStartVariant(detail.images.vulnerable, detail.entry.runtimeState) ||
+                  (detail.userSuppliedMedia && !detail.licenseAcknowledged)
+                }
                 onClick={() => void controller.startLab(detail.entry.id, "vulnerable", projectId)}
               >
                 <Icon name="flask" size={14} />
@@ -487,7 +815,11 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
               <button
                 type="button"
                 className="btn"
-                disabled={controller.busy || !canStartVariant(detail.images.patched, detail.entry.runtimeState)}
+                disabled={
+                  controller.busy ||
+                  !canStartVariant(detail.images.patched, detail.entry.runtimeState) ||
+                  (detail.userSuppliedMedia && !detail.licenseAcknowledged)
+                }
                 onClick={() => void controller.startLab(detail.entry.id, "patched", projectId)}
               >
                 <Icon name="shield" size={14} />
@@ -674,6 +1006,51 @@ export function LabPage({ controller, safetyMode, projectId, projectName, onOpen
               marker absent and target healthy. Reset removes containers, network, volumes and ports.
             </p>
           </Section>
+
+          {detail.editable ? (
+            <Section
+              title="Edit authored draft"
+              description="Files are validated in Rust before writing. Keep the lab id and pinned images, then test vulnerable and patched variants before exporting."
+            >
+              <div className="lab-editor-files" role="group" aria-label="Authored lab files">
+                {detail.files.map((file) => (
+                  <button
+                    type="button"
+                    key={file.name}
+                    className={`btn btn-sm${authoringFile === file.name ? " btn-primary" : ""}`}
+                    onClick={() => openAuthoringFile(file.name, file.content)}
+                  >
+                    {file.name}
+                  </button>
+                ))}
+              </div>
+              {authoringFile && detail.files.some((file) => file.name === authoringFile) ? (
+                <>
+                  <label htmlFor="lab-editor-content">Editing {authoringFile}</label>
+                  <textarea
+                    id="lab-editor-content"
+                    className="lab-editor-textarea"
+                    value={authoringContent}
+                    onChange={(event) => setAuthoringContent(event.target.value)}
+                    rows={12}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={controller.busy}
+                    onClick={() =>
+                      void controller.authorSaveFile(detail.entry.id, authoringFile, authoringContent)
+                    }
+                  >
+                    <Icon name="hard-drive" size={14} />
+                    Validate and save file
+                  </button>
+                </>
+              ) : (
+                <p className="lab-muted">Choose a file to edit its content.</p>
+              )}
+            </Section>
+          ) : null}
 
           <Section
             title="Session history"

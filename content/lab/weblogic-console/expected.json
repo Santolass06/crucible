@@ -1,0 +1,22 @@
+{
+  "vulnerable": {
+    "marker": "CRUCIBLE_WEBLOGIC_MARKER",
+    "maxAttempts": 2,
+    "timeoutSec": 120
+  },
+  "patched": {
+    "markerAbsent": true,
+    "targetHealthy": true
+  },
+  "reset": {
+    "portsClosed": true,
+    "containersGone": true,
+    "networkGone": true,
+    "volumesGone": true
+  },
+  "limits": {
+    "memoryMb": 2048,
+    "pids": 512,
+    "hostLoadMax": 4.0
+  }
+}

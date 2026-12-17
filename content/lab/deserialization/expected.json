@@ -1,0 +1,22 @@
+{
+  "vulnerable": {
+    "marker": "CRUCIBLE_DESER_MARKER",
+    "maxAttempts": 2,
+    "timeoutSec": 60
+  },
+  "patched": {
+    "markerAbsent": true,
+    "targetHealthy": true
+  },
+  "reset": {
+    "portsClosed": true,
+    "containersGone": true,
+    "networkGone": true,
+    "volumesGone": true
+  },
+  "limits": {
+    "memoryMb": 192,
+    "pids": 128,
+    "hostLoadMax": 4.0
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "schema": "crucible.lab/v1",
+  "id": "tomcat-partial-put",
+  "title": "Tomcat partial PUT: path equivalence into session deserialization",
+  "conceptId": "web.deserialization.tomcat-partial-put",
+  "track": "Web & API",
+  "tier": "T2",
+  "catalogTier": 2,
+  "difficulty": "intermediate",
+  "effort": "M",
+  "timeMinutes": 75,
+  "recommended": false,
+  "prerequisites": [
+    "reflected-xss"
+  ],
+  "cves": [
+    "CVE-2025-24813"
+  ],
+  "cvss": 9.8,
+  "kev": true,
+  "category": "web",
+  "summary": "A writable DefaultServlet with session persistence writes partial PUT temp files whose path can equal a session store file; the fix randomises temp names.",
+  "destructive": "execution",
+  "crashExpected": false,
+  "warning": "The full exploit can execute a command or deploy code inside the disposable target container only.",
+  "blastRadius": "Only the disposable target container and the lab internal network.",
+  "licensePolicy": "compat-gpl3",
+  "licenses": {
+    "target": "Apache-2.0 (Apache Tomcat); original Crucible configuration",
+    "exploit": "GPL-3.0-or-later (original Crucible reimplementation from the public advisory).",
+    "redistributable": true,
+    "notes": "No unlicensed PoC code is copied; the exploit is a reimplementation with its target guard."
+  },
+  "requires": {
+    "userSuppliedMedia": false,
+    "licenseNotice": null
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 1.0,
+    "minCpus": 0.5,
+    "memoryMb": 512,
+    "minMemoryMb": 384,
+    "memorySwapMb": 512,
+    "pids": 256,
+    "nofile": 1024,
+    "diskMb": 256,
+    "runtimeMaxSec": 900,
+    "stopTimeoutSec": 5
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 256,
+    "pids": 128,
+    "timeoutSec": 120
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64"
+    ],
+    "kind": "build",
+    "image": null,
+    "patchedImage": null,
+    "patchedRecipe": null,
+    "baseImage": "docker.io/library/tomcat@sha256:fade753e96043fa736637bcfc9f93c8bd8656b55f32bfa9d8d9c3d5839c41134",
+    "patchedBaseImage": "docker.io/library/tomcat@sha256:198d5da39249fba1ba899e34e40ea471bab4faf30cf9b3686db8a9098df18562",
+    "containerfile": "target/Containerfile",
+    "buildArgs": {
+      "VARIANT": "vulnerable"
+    },
+    "patchedBuildArgs": {
+      "VARIANT": "patched"
+    },
+    "containerPort": 8080,
+    "health": {
+      "type": "tcp",
+      "path": "/",
+      "expectStatus": 200,
+      "timeoutSec": 120
+    },
+    "shell": [
+      "/bin/sh"
+    ]
+  },
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

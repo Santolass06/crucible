@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Date: 2026-12-16. The repository is public at `Santolass06/crucible`. The
+Date: 2026-12-17. The repository is public at `Santolass06/crucible`. The
 detailed plan is closed (Topics 0–12). M0, M1, M2A, M2B and the full M2.5 Home
 Network Audit are implemented and gate-green: shell, settings, Safety Mode,
 tool registry, Doctor, adapters, runner, helper self-check, PTY terminal, Nmap
@@ -95,12 +95,27 @@ cancel on Safety Mode drop/privacy change), schema v10
 persistent recording banner/timer and explicit upload form, and the scoped
 real BlueZ `Agent1` (never default, explicit deny handlers, target/6-digit
 passkey validation, already-paired refusal, abort/unregister cleanup). The
-gate is now **391 Rust + 226 frontend = 617 passing tests** (12 Rust
+Sprint 12 gate was **391 Rust + 226 frontend = 617 passing tests** (12 Rust
 ignored); Sprint 12 proof is in `plan/sprint-12.md` and
 `docs/proof/sprint-12-ble-hfp.md` with screenshots
 `m5-settings-ble-privacy.png`, `m5-ble-hfp-diagnostics.png` and
 `m5-ble-hfp-failclosed.png`; code/proof commit `450566f`, CI run 49933984301
-green in 5m4s. Sprint 10 proof code is `7f175e3` and CI
+green in 5m4s. M5B (Sprint 13) is implemented and gate-green: the launch lab
+library now has 29 embedded labs (six new concept web labs plus twelve Tier 2
+CVE labs), capability gates for RAM/CPU/architecture, user-supplied licensed
+media and licensing (TeamCity/WebLogic never pulled, acknowledgement stored in
+`lab_media_acks`, GitLab hidden on 8 GB hosts, per-variant pinned
+`patchedBaseImage`), `.crucible` authoring/test/export/preview/import with
+SHA-256 checksums, Ed25519 signatures and pinned signer keys, private 0600
+installs, no auto-start, no upload and schema v11 (`lab_packages`,
+`lab_trusted_keys`, `lab_media_acks`). The gate is now **403 Rust + 230
+frontend = 633 passing tests** (13 Rust ignored); Sprint 13 proof is in
+`plan/sprint-13.md` and `docs/proof/sprint-13-lab-library.md` with screenshots
+`m5b-lab-authoring.png`, `m5b-lab-user-media.png`,
+`m5b-lab-package-preview.png`, `m5b-settings-lab-packages.png` and
+`m5b-settings-unsigned-on.png`. Six new concept labs are live-proven on
+rootless Podman vulnerable/patched/isolation/reset; Tier 2 images remain
+pinned/guarded content with explicit pull/patched residuals. Sprint 10 proof code is `7f175e3` and CI
 run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 `e46b939` and CI run 49837516695 is green in 3m22s on `e46b939`; Sprint 06 proof is in
 `plan/sprint-06.md` with screenshots `docs/screenshots/m2.5-intrusive-review.png`,
@@ -131,7 +146,10 @@ dependency (deflate only) was added for user module archives. The
 model/geometry data in the TCB, keeps the package counts at 296 normal / 462
 lock with no new Cargo dependency, and adds the PipeWire 1.6.12/WirePlumber/
 `pactl`/`pw-record` HFP runtime path, the scoped BlueZ `Agent1` pairing path
-and the local recording-encryption key handling at privacy B/C. Tier1
+and the local recording-encryption key handling at privacy B/C. Sprint 13
+adds `ed25519-dalek` and its curve25519/fiat-crypto crates for `.crucible`
+package signatures (300 normal / 467 lock packages); the 100x/zero-bug proof
+was not rerun for Sprint 13. Tier1
 CVE images beyond PHP2Shell (and the pulled Shellshock image used for the UI
 approval proof) were not exercised live on the reference host; Spring4Shell,
 React2Shell and Shellshock have explicit `patchedRecipe` rebuild notes instead
@@ -156,9 +174,11 @@ with screenshots `docs/screenshots/m5-ble-safe-simulator.png`,
 `m5-geomac-map.png` and `m5-geomac-wloc-export.png`; Sprint 12 proof is in
 `plan/sprint-12.md` and `docs/proof/sprint-12-ble-hfp.md` with
 `m5-settings-ble-privacy.png`, `m5-ble-hfp-diagnostics.png` and
-`m5-ble-hfp-failclosed.png`. The next sprint is M5B: remaining concept labs,
-Tier 2 containers, `.crucible` authoring/import/export/signing and
-capability gates.
+`m5-ble-hfp-failclosed.png`. Sprint 13 (M5B) proof is in `plan/sprint-13.md`
+and `docs/proof/sprint-13-lab-library.md` with the `m5b-*` screenshots. The
+next sprint is M6: packaging and release (Arch package, desktop file/icon,
+polkit/sudo setup, pt-PT/en catalogs, docs, screenshots, license audit,
+clean-install proof), plus the listed residuals as applicable.
 
 ## What this is
 
@@ -274,12 +294,15 @@ manager and diagnostics, and no VNC.
   opt-in). Destructive content and default-credential attempts still need an
   owner decision and reviewed spare-device fixtures; the engine, policy model
   and UI gate already support the modes and refuse destructive content.
-- M2.5, M3 WiFi isolation, M4 (Sprints 08 and 09), M4B (Sprint 10) and M5A
+- M2.5, M3 WiFi isolation, M4 (Sprints 08 and 09), M4B (Sprint 10), M5A
   (Sprints 11 and 12: WhisperPair verification/simulator/GeoMac, HFP AG
-  diagnostics/capture, privacy A/B/C and scoped BlueZ pairing agent) are
-  complete. The next sprint is M5B (remaining concept labs, Tier 2
-  containers, `.crucible` packages/signing and capability gates). Real
-  Metasploit binaries must be installed to exercise the normal/lab profiles
-  beyond fixture/fake-binary proof; Tier 1 CVE exploits beyond PHP2Shell
-  start/cgroup containment must be exercised against their pinned images when
-  available; physical BLE accessory/headset tests remain hardware residuals.
+  diagnostics/capture, privacy A/B/C and scoped BlueZ pairing agent) and M5B
+  (Sprint 13: 18 new labs, capabilities gates and `.crucible`
+  authoring/import/export/signing) are complete. The next sprint is M6
+  packaging/release and residuals. Real Metasploit binaries must be installed
+  to exercise the normal/lab profiles beyond fixture/fake-binary proof; Tier
+  1/2 CVE exploits beyond the live-proven pilots, PHP2Shell containment and
+  the six live concept labs must be exercised against pinned images when
+  available; WebLogic/SambaCry/Heartbleed keep patched recipes and
+  TeamCity/WebLogic require user-supplied licensed media; physical BLE
+  accessory/headset tests remain hardware residuals.

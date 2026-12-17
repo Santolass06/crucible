@@ -110,6 +110,7 @@ pub struct Settings {
     pub theme: Theme,
     pub active_project_id: Option<String>,
     pub ble_privacy_level: BlePrivacyLevel,
+    pub allow_unsigned_lab_packages: bool,
 }
 
 #[derive(Clone)]
@@ -212,6 +213,17 @@ pub fn set_ble_privacy_level(
         crate::ble::on_privacy_level_change(ble.inner());
     }
     Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_lab_package_policy(
+    state: State<'_, SettingsStore>,
+    allow_unsigned: bool,
+) -> Result<Settings, AppError> {
+    state.update(|mut settings| {
+        settings.allow_unsigned_lab_packages = allow_unsigned;
+        settings
+    })
 }
 
 #[tauri::command]
@@ -418,6 +430,7 @@ mod tests {
             theme: Theme::Light,
             active_project_id: Some("scratch".to_string()),
             ble_privacy_level: BlePrivacyLevel::B,
+            allow_unsigned_lab_packages: true,
         };
 
         write_settings_atomic(&path, &settings).expect("atomic write");
@@ -430,6 +443,7 @@ mod tests {
             theme: Theme::Dark,
             active_project_id: None,
             ble_privacy_level: BlePrivacyLevel::A,
+            allow_unsigned_lab_packages: false,
         };
         write_settings_atomic(&path, &replacement).expect("atomic replace");
         assert_eq!(
@@ -522,6 +536,7 @@ mod tests {
         assert_eq!(settings.theme, Theme::Dark);
         assert_eq!(settings.active_project_id, None);
         assert_eq!(settings.ble_privacy_level, BlePrivacyLevel::A);
+        assert!(!settings.allow_unsigned_lab_packages);
     }
 
     #[test]

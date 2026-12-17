@@ -24,9 +24,11 @@ type SettingsPageProps = {
   theme: "dark" | "light";
   safetySaving: boolean;
   blePrivacySaving: boolean;
+  labPackagePolicySaving: boolean;
   onThemeChange: (theme: "dark" | "light") => void;
   onSafetyModeChange: (mode: SafetyMode) => void;
   onBlePrivacyChange: (level: BlePrivacyLevel) => void;
+  onLabPackagePolicyChange: (allowUnsigned: boolean) => void;
 };
 
 export function SettingsPage({
@@ -35,9 +37,11 @@ export function SettingsPage({
   theme,
   safetySaving,
   blePrivacySaving,
+  labPackagePolicySaving,
   onThemeChange,
   onSafetyModeChange,
   onBlePrivacyChange,
+  onLabPackagePolicyChange,
 }: SettingsPageProps) {
   const termsCurrent = settings.terms_accepted_version === info.terms_version;
   const mode = settings.safety_mode;
@@ -184,6 +188,42 @@ export function SettingsPage({
               <div className="inline-warning" role="note">
                 <Icon name="shield" size={16} />
                 <span>{ACCOUNT_KEY_NEVER_PERSISTED_NOTE}</span>
+              </div>
+            </div>
+          </div>
+        </Section>
+
+        <Section
+          title="Lab packages"
+          description="Signed .crucible packages verify against a pinned Ed25519 signer key; unsigned packages need a global policy or an explicit one-time trust at import."
+          actions={
+            <Badge tone={settings.allow_unsigned_lab_packages ? "warn" : "neutral"}>
+              {settings.allow_unsigned_lab_packages ? "Unsigned allowed" : "Signed or trust once"}
+            </Badge>
+          }
+        >
+          <div className="settings-rows">
+            <div className="setting-row">
+              <div className="setting-copy">
+                <strong>Allow unsigned lab packages</strong>
+                <p>
+                  When off (default), an unsigned .crucible package can only be imported after a one-time trust
+                  checkbox. Signed packages still require pinning an unknown signer key.
+                </p>
+              </div>
+              <div className="setting-control">
+                <label className="lab-check">
+                  <input
+                    type="checkbox"
+                    checked={settings.allow_unsigned_lab_packages}
+                    disabled={labPackagePolicySaving}
+                    onChange={(event) => onLabPackagePolicyChange(event.target.checked)}
+                  />
+                  Allow unsigned packages globally
+                </label>
+                <span className="setting-hint">
+                  Imported labs are installed privately and never started automatically. No package is uploaded.
+                </span>
               </div>
             </div>
           </div>

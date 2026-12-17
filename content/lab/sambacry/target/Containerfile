@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/samba@sha256:ba1886fa5d9d25efde1680ca1e0c92ac08e10feaec7d80a2eba1b0c23ac2d63d

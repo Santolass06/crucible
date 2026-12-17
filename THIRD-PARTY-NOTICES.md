@@ -29,6 +29,7 @@ the Cargo registry and from each upstream project.
 | `async-trait` | MIT OR Apache-2.0 | Async GATT and WLoc transport traits |
 | `futures-util` | MIT OR Apache-2.0 | BlueZ event/notification streams |
 | `rand_core` | MIT OR Apache-2.0 | OS randomness for salts and keys |
+| `ed25519-dalek`, `curve25519-dalek`, `ed25519` | BSD-3-Clause / Apache-2.0 | Ed25519 signing and verification of `.crucible` lab packages |
 
 `rusqlite` uses the bundled SQLite amalgamation, which is in the **public
 domain**.
@@ -67,6 +68,14 @@ user and remain under their own upstream licenses.
 CVE entries in `content/cve-pack/` are Crucible-authored declarative metadata and
 probe specifications. They contain no exploit code, no copied template files and
 no vendor binaries. Every entry links its public sources.
+
+Lab entries in `content/lab/` are Crucible-authored manifests, original target
+code, walkthroughs, patches, detection notes and original reimplemented exploit
+scripts with target guards. Upstream product images are referenced only by
+pinned digest for local pulling when their licenses allow it; proprietary
+images (for example WebLogic and TeamCity) are user-supplied licensed media and
+are never redistributed or pulled by Crucible. No unlicensed PoC code or SEED
+lab content is bundled.
 
 ## Screenshots
 

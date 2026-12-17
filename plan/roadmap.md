@@ -229,6 +229,15 @@ Proof:
 
 ## M5B — Lab exploit library (4–6 weeks)
 
+Status: implemented in `plan/sprint-13.md` and
+`docs/proof/sprint-13-lab-library.md`: 29 embedded labs (remaining six concept
+web labs plus twelve Tier 2 CVE labs), capability gates for RAM/CPU/arch,
+user-supplied licensed media and licensing, `.crucible` authoring, preview,
+signed/unsigned export/import with Ed25519 checksum signatures and pinned
+signer keys, schema v11, no upload/auto-start. Six new concept labs are
+live-proven vulnerable/patched/isolation/reset; Tier 2 images are pinned/
+guarded content with explicit pull/patched residuals.
+
 Deliverables:
 
 - Remaining concept web labs: stored/DOM XSS, CSRF, SSRF, auth/IDOR,

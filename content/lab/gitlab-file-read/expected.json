@@ -1,0 +1,22 @@
+{
+  "vulnerable": {
+    "marker": "CRUCIBLE_GITLAB_MARKER",
+    "maxAttempts": 2,
+    "timeoutSec": 180
+  },
+  "patched": {
+    "markerAbsent": true,
+    "targetHealthy": true
+  },
+  "reset": {
+    "portsClosed": true,
+    "containersGone": true,
+    "networkGone": true,
+    "volumesGone": true
+  },
+  "limits": {
+    "memoryMb": 6144,
+    "pids": 1024,
+    "hostLoadMax": 4.0
+  }
+}

@@ -19,6 +19,7 @@ export type Settings = {
   theme: "dark" | "light";
   active_project_id: string | null;
   ble_privacy_level: BlePrivacyLevel;
+  allow_unsigned_lab_packages: boolean;
 };
 
 export type ToolReport = {
@@ -182,6 +183,7 @@ const demoState: { settings: Settings; projects: Project[]; jobs: JobRecord[] } 
     theme: "dark",
     active_project_id: null,
     ble_privacy_level: "a",
+    allow_unsigned_lab_packages: false,
   },
   projects: DEMO_PROJECTS.map((project) => ({ ...project })),
   jobs: [],
@@ -236,6 +238,14 @@ export async function setBlePrivacyLevel(level: BlePrivacyLevel): Promise<void> 
     return;
   }
   await invoke("set_ble_privacy_level", { level });
+}
+
+export async function setLabPackagePolicy(allowUnsigned: boolean): Promise<void> {
+  if (!isTauri()) {
+    demoState.settings.allow_unsigned_lab_packages = allowUnsigned;
+    return;
+  }
+  await invoke("set_lab_package_policy", { allowUnsigned });
 }
 
 export async function doctor(): Promise<DoctorReport> {
@@ -2717,6 +2727,10 @@ export type LabHostInfo = {
 
 export type LabCatalogEntry = {
   id: string;
+  source: string;
+  version: string | null;
+  userSuppliedMedia: boolean;
+  licenseNotice: string | null;
   title: string;
   conceptId: string;
   track: string;
@@ -2793,6 +2807,7 @@ export type LabTargetSpec = {
   patchedImage: string | null;
   patchedRecipe: string | null;
   baseImage: string | null;
+  patchedBaseImage: string | null;
   containerfile: string;
   buildArgs: Record<string, string> | null;
   patchedBuildArgs: Record<string, string> | null;
@@ -2829,6 +2844,10 @@ export type LabManifest = {
     exploit: string;
     redistributable: boolean;
     notes: string;
+  };
+  requires: {
+    userSuppliedMedia: boolean;
+    licenseNotice: string | null;
   };
   tests: string[];
   target: LabTargetSpec;
@@ -2881,6 +2900,11 @@ export type LabExpected = {
   limits: { memoryMb: number; pids: number; hostLoadMax: number };
 };
 
+export type LabDetailFile = {
+  name: string;
+  content: string;
+};
+
 export type LabDetailView = {
   entry: LabCatalogEntry;
   manifest: LabManifest;
@@ -2891,6 +2915,91 @@ export type LabDetailView = {
   exploit: string;
   containerfile: string;
   images: LabImagePlans;
+  source: string;
+  version: string | null;
+  author: string | null;
+  signatureStatus: string | null;
+  editable: boolean;
+  userSuppliedMedia: boolean;
+  licenseNotice: string | null;
+  licenseAcknowledged: boolean;
+  files: LabDetailFile[];
+};
+
+export type LabPackageRecord = {
+  labId: string;
+  version: string;
+  title: string;
+  author: string;
+  license: string;
+  packageSha256: string;
+  signerPublicKey: string | null;
+  signatureStatus: string;
+  source: string;
+  installedAt: number;
+};
+
+export type LabTrustedKeyRecord = {
+  author: string;
+  publicKey: string;
+  pinnedAt: number;
+};
+
+export type LabSigningIdentity = {
+  publicKey: string;
+  fingerprint: string;
+};
+
+export type LabPackageManifest = {
+  schema: string;
+  version: string;
+  title: string;
+  author: string;
+  license: string;
+  minAppVersion: string;
+  runtime: string;
+  labs: { id: string; version: string; title: string }[];
+  signerPublicKey: string | null;
+};
+
+export type LabPackageLabView = {
+  id: string;
+  version: string;
+  title: string;
+  conceptId: string;
+  track: string;
+  tier: string;
+  destructive: string;
+  userSuppliedMedia: boolean;
+};
+
+export type LabPackagePreview = {
+  path: string;
+  sha256: string;
+  sizeBytes: number;
+  manifest: LabPackageManifest;
+  labs: LabPackageLabView[];
+  files: string[];
+  signatureStatus: string;
+  signerPublicKey: string | null;
+  signerFingerprint: string | null;
+  keyPinned: boolean;
+};
+
+export type LabPackageInstallResult = {
+  installed: LabPackageRecord[];
+  signatureStatus: string;
+  message: string;
+};
+
+export type LabPackageExportResult = {
+  path: string;
+  sha256: string;
+  sizeBytes: number;
+  signed: boolean;
+  signerPublicKey: string | null;
+  signerFingerprint: string | null;
+  manifest: LabPackageManifest;
 };
 
 export type LabProgress = {
@@ -3049,4 +3158,82 @@ export async function labSaveTranscript(sessionId: string, transcript: string): 
 export async function labMarkProgress(sessionId: string, step: string): Promise<LabSessionView> {
   if (!isTauri()) return (await import("./lab-demo")).labMarkProgress(sessionId, step);
   return invoke<LabSessionView>("lab_mark_progress", { sessionId, step });
+}
+
+export async function labAcknowledgeMedia(labId: string): Promise<LabDetailView> {
+  if (!isTauri()) return (await import("./lab-demo")).labAcknowledgeMedia(labId);
+  return invoke<LabDetailView>("lab_acknowledge_media", { labId });
+}
+
+export async function labPackages(): Promise<LabPackageRecord[]> {
+  if (!isTauri()) return (await import("./lab-demo")).labPackages();
+  return invoke<LabPackageRecord[]>("lab_packages");
+}
+
+export async function labTrustedKeys(): Promise<LabTrustedKeyRecord[]> {
+  if (!isTauri()) return (await import("./lab-demo")).labTrustedKeys();
+  return invoke<LabTrustedKeyRecord[]>("lab_trusted_keys");
+}
+
+export async function labSigningIdentity(): Promise<LabSigningIdentity> {
+  if (!isTauri()) return (await import("./lab-demo")).labSigningIdentity();
+  return invoke<LabSigningIdentity>("lab_signing_identity");
+}
+
+export async function labAuthorCreate(id: string, title: string, summary: string): Promise<LabPackageRecord> {
+  if (!isTauri()) return (await import("./lab-demo")).labAuthorCreate(id, title, summary);
+  return invoke<LabPackageRecord>("lab_author_create", { id, title, summary });
+}
+
+export async function labAuthorSaveFile(
+  labId: string,
+  relativePath: string,
+  content: string,
+): Promise<void> {
+  if (!isTauri()) {
+    await (await import("./lab-demo")).labAuthorSaveFile(labId, relativePath, content);
+    return;
+  }
+  await invoke("lab_author_save_file", { labId, relativePath, content });
+}
+
+export async function labExportPackage(
+  labId: string,
+  version: string,
+  author: string,
+  license: string,
+  signed: boolean,
+): Promise<LabPackageExportResult> {
+  if (!isTauri()) return (await import("./lab-demo")).labExportPackage(labId, version, author, license, signed);
+  return invoke<LabPackageExportResult>("lab_export_package", { labId, version, author, license, signed });
+}
+
+export async function labPackagePreview(path: string): Promise<LabPackagePreview> {
+  if (!isTauri()) return (await import("./lab-demo")).labPackagePreview(path);
+  return invoke<LabPackagePreview>("lab_package_preview", { path });
+}
+
+export async function labPackageImport(
+  path: string,
+  selectedLabs: string[],
+  trustUnsigned: boolean,
+  pinSigner: boolean,
+): Promise<LabPackageInstallResult> {
+  if (!isTauri()) {
+    return (await import("./lab-demo")).labPackageImport(path, selectedLabs, trustUnsigned, pinSigner);
+  }
+  return invoke<LabPackageInstallResult>("lab_package_import", {
+    path,
+    selectedLabs,
+    trustUnsigned,
+    pinSigner,
+  });
+}
+
+export async function labPackageRemove(labId: string, version: string): Promise<void> {
+  if (!isTauri()) {
+    await (await import("./lab-demo")).labPackageRemove(labId, version);
+    return;
+  }
+  await invoke("lab_package_remove", { labId, version });
 }

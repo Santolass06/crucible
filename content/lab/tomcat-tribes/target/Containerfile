@@ -1,0 +1,6 @@
+ARG BASE_IMAGE=docker.io/library/tomcat@sha256:76335d729032477a03a8ab1f49ccb740141aeb7b47498c98d00f77e0b79c2b52
+FROM ${BASE_IMAGE}
+ARG VARIANT=vulnerable
+ENV VARIANT=${VARIANT}
+COPY server.xml /usr/local/tomcat/conf/server.xml
+EXPOSE 8080 4000

@@ -1,0 +1,123 @@
+{
+  "schema": "crucible.lab/v1",
+  "id": "erlang-ssh",
+  "title": "Erlang/OTP SSH: channel request before authentication",
+  "conceptId": "network.auth.erlang-ssh",
+  "track": "Network & Infrastructure",
+  "tier": "T2",
+  "catalogTier": 2,
+  "difficulty": "intermediate",
+  "effort": "S",
+  "timeMinutes": 45,
+  "recommended": false,
+  "prerequisites": [],
+  "cves": [
+    "CVE-2025-32433"
+  ],
+  "cvss": 10.0,
+  "kev": true,
+  "category": "network",
+  "summary": "The Erlang SSH daemon processes a channel open and exec request before the user authenticates; the patched OTP release rejects pre-auth channel requests.",
+  "destructive": "execution",
+  "crashExpected": false,
+  "warning": "The full exploit can execute a command or deploy code inside the disposable target container only.",
+  "blastRadius": "Only the disposable target container and the lab internal network.",
+  "licensePolicy": "compat-gpl3",
+  "licenses": {
+    "target": "Apache-2.0 (Erlang/OTP); original Crucible SSH daemon code",
+    "exploit": "GPL-3.0-or-later (original Crucible reimplementation from the public advisory).",
+    "redistributable": true,
+    "notes": "No unlicensed PoC code is copied; the exploit is a reimplementation with its target guard."
+  },
+  "requires": {
+    "userSuppliedMedia": false,
+    "licenseNotice": null
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 0.5,
+    "minCpus": 0.25,
+    "memoryMb": 256,
+    "minMemoryMb": 192,
+    "memorySwapMb": 256,
+    "pids": 128,
+    "nofile": 1024,
+    "diskMb": 128,
+    "runtimeMaxSec": 600,
+    "stopTimeoutSec": 3
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 256,
+    "pids": 128,
+    "timeoutSec": 120
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64"
+    ],
+    "kind": "build",
+    "image": null,
+    "patchedImage": null,
+    "patchedRecipe": null,
+    "baseImage": "docker.io/library/erlang@sha256:2896e3ef6734a8a6c6ffb0486ccc45bd992a1c334f812e0e0cc5de8e55c0f26b",
+    "patchedBaseImage": "docker.io/library/erlang@sha256:3532e1062bfe89052999ace9673246f5545e6daa5d9cac6d88b7268390b03359",
+    "containerfile": "target/Containerfile",
+    "buildArgs": {
+      "VARIANT": "vulnerable"
+    },
+    "patchedBuildArgs": {
+      "VARIANT": "patched"
+    },
+    "containerPort": 2222,
+    "health": {
+      "type": "tcp",
+      "path": "/",
+      "expectStatus": 200,
+      "timeoutSec": 120
+    },
+    "shell": [
+      "/bin/sh"
+    ]
+  },
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

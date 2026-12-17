@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/teamcity@sha256:5afb2a6013a45045291e8182d3cc1c1a9c43d5741984f09ba7046c1c68eb23bd

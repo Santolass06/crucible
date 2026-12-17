@@ -665,6 +665,84 @@ def lab_expected_checks(root):
     return (root / "content/lab").is_dir() or (root / "src-tauri/src/lab_content.rs").is_file()
 
 
+def check_lab_package_wiring(root):
+    errors = []
+    module = root / "src-tauri/src/lab_package.rs"
+    if not module.is_file():
+        if not (root / "content/lab").is_dir():
+            return errors
+        errors.append("src-tauri/src/lab_package.rs: package module is missing")
+        return errors
+    text = product_rust_text(module)
+    for token, message in (
+        ("crucible.lab-package/v1", "package manifest schema is required"),
+        ("MAX_ENTRY_BYTES", "package entries must be size-capped"),
+        ("MAX_TOTAL_BYTES", "package expansion must be capped"),
+        ("MAX_ENTRIES", "package entry count must be capped"),
+        ("checksums.sha256", "packages must verify SHA-256 checksums"),
+        ("signature.ed25519", "packages must support Ed25519 signatures"),
+        ("VerifyingKey", "packages must verify Ed25519 signatures with a verifying key"),
+        (".verify(checksums", "signature must cover the checksums file"),
+        ("verify_package_signature(", "package signature verifier is required"),
+        ("symlink", "packages must reject symlink entries"),
+        ('".."', "packages must reject traversal entries"),
+        ("create_new(true)", "installed package files must use create_new"),
+        (".mode(0o600)", "installed package files must be private 0600"),
+        ("pin_lab_trusted_key(", "signed packages must pin unknown signer keys explicitly"),
+        ("allow_unsigned_lab_packages", "unsigned packages must require the global policy or one-time trust"),
+        ("trust_unsigned", "one-time unsigned trust must be explicit"),
+        ("nothing is started automatically", "import must never start a lab"),
+        ("lab_author_create", "lab authoring command is required"),
+        ("lab_author_save_file", "authored files must be validated and saved"),
+        ("lab_export_package", "package export command is required"),
+        ("lab_package_preview", "package preview/validation command is required"),
+        ("lab_package_import", "package import command is required"),
+        ("load_or_create_signing_key", "local author signing key management is required"),
+        ("signing.key", "local author signing key must live in a private file"),
+    ):
+        if token not in text:
+            errors.append(f"src-tauri/src/lab_package.rs: {message} ({token})")
+    for forbidden in ("Command::new", "std::process", "upload", "reqwest"):
+        if forbidden in text:
+            errors.append(f"src-tauri/src/lab_package.rs: package handling must not exec or upload ({forbidden})")
+    for name, tokens in (
+        ("src-tauri/src/storage.rs", ("lab_packages", "lab_trusted_keys", "lab_media_acks")),
+        ("src-tauri/src/settings.rs", ("allow_unsigned_lab_packages", "set_lab_package_policy")),
+        ("src-tauri/src/lib.rs", ("lab_package::lab_package_import", "lab::lab_acknowledge_media")),
+    ):
+        path = root / name
+        if path.is_file():
+            content = read(path)
+            for token in tokens:
+                if token not in content:
+                    errors.append(f"{name}: missing {token}")
+    page = root / "src/pages/LabPage.tsx"
+    if page.is_file():
+        text = read(page)
+        for token in (
+            "Authoring and .crucible packages",
+            "Create authored lab",
+            "Export .crucible",
+            "Inspect package",
+            "Install selected labs",
+            "Acknowledge licence and local media",
+            "Validate and save file",
+            "User-supplied media",
+            "Trust this unsigned package once",
+            "Pin this signer key",
+            "never uploaded or started automatically",
+        ):
+            if token not in text:
+                errors.append(f"src/pages/LabPage.tsx: missing {token}")
+    settings = root / "src/pages/SettingsPage.tsx"
+    if settings.is_file():
+        text = read(settings)
+        for token in ("Allow unsigned packages globally", "onLabPackagePolicyChange"):
+            if token not in text:
+                errors.append(f"src/pages/SettingsPage.tsx: missing {token}")
+    return errors
+
+
 def check_lab_content(root):
     if not lab_expected_checks(root):
         return []
@@ -711,8 +789,18 @@ def check_lab_content(root):
                 if lab_id not in lab_ids:
                     errors.append(f"content/lab/catalog.json: path {path_id} references unknown lab {lab_id}")
     lab_dirs = sorted(path for path in directory.iterdir() if path.is_dir())
-    if len(lab_dirs) != 11:
-        errors.append(f"content/lab: expected 11 embedded labs, found {len(lab_dirs)}")
+    if len(lab_dirs) != 29:
+        errors.append(f"content/lab: expected 29 embedded labs, found {len(lab_dirs)}")
+    required_labs = {
+        "reflected-xss", "stored-xss", "dom-xss", "csrf", "sql-injection",
+        "auth-idor", "ssrf", "deserialization",
+        "nextjs-middleware", "tomcat-partial-put", "struts2-s2-045",
+        "ofbiz-auth-bypass", "gitlab-file-read", "teamcity-bypass",
+        "weblogic-console", "sambacry", "heartbleed", "erlang-ssh",
+        "wordpress-wp2shell", "tomcat-tribes",
+    }
+    for missing in sorted(required_labs - {path.name for path in lab_dirs}):
+        errors.append(f"content/lab: missing required lab {missing}")
     embedded = re.findall(r'include_str!\(\s*"\.\./\.\./content/lab/([^"]+)"\s*\)', module_text)
     embedded_set = {f"content/lab/{name}" for name in embedded}
     if module.is_file():
@@ -798,6 +886,27 @@ def check_lab_content(root):
         license_text = " ".join(str(licenses.get(key, "")) for key in ("target", "exploit", "notes")).lower()
         if "cc by-nc-sa" in license_text or "cc-by-nc-sa" in license_text:
             errors.append(f"{label}: CC BY-NC-SA content is forbidden in GPL")
+        requires = manifest.get("requires")
+        if requires is None:
+            requires = {"userSuppliedMedia": False, "licenseNotice": None}
+        if not isinstance(requires, dict):
+            errors.append(f"{label}: requires must be an object")
+            requires = {"userSuppliedMedia": False, "licenseNotice": None}
+        user_media = requires.get("userSuppliedMedia")
+        notice = requires.get("licenseNotice")
+        if not isinstance(user_media, bool):
+            errors.append(f"{label}: requires.userSuppliedMedia must be boolean")
+            user_media = False
+        if user_media:
+            if licenses.get("redistributable") is not False:
+                errors.append(f"{label}: user-supplied media must not be redistributable")
+            if not lab_nonempty_string(notice) or len(notice) > 500:
+                errors.append(f"{label}: user-supplied media requires a licence notice")
+        else:
+            if licenses.get("redistributable") is False:
+                errors.append(f"{label}: non-redistributable targets must be declared user-supplied media")
+            if notice is not None:
+                errors.append(f"{label}: licenseNotice requires userSuppliedMedia")
         network = manifest.get("network")
         if not isinstance(network, dict):
             errors.append(f"{label}: network must be an object")
@@ -894,6 +1003,10 @@ def check_lab_content(root):
         if kind == "image":
             if not isinstance(target.get("image"), str) or not LAB_DIGEST.match(target.get("image", "")):
                 errors.append(f"{label}: vulnerable target image must be pinned by sha256 digest")
+            if target.get("baseImage") is not None or target.get("patchedBaseImage") is not None:
+                errors.append(f"{label}: image labs cannot define build bases")
+            if user_media and target.get("kind") != "image":
+                errors.append(f"{label}: user-supplied media requires an image target")
             patched = target.get("patchedImage")
             recipe = target.get("patchedRecipe")
             if patched is not None:
@@ -906,6 +1019,13 @@ def check_lab_content(root):
         elif kind == "build":
             if not isinstance(target.get("baseImage"), str) or not LAB_DIGEST.match(target.get("baseImage", "")):
                 errors.append(f"{label}: build baseImage must be pinned by sha256 digest")
+            patched_base = target.get("patchedBaseImage")
+            if patched_base is not None:
+                if not isinstance(patched_base, str) or not LAB_DIGEST.match(patched_base):
+                    errors.append(f"{label}: patchedBaseImage must be pinned by sha256 digest")
+                containerfile = folder / "target/Containerfile"
+                if not containerfile.is_file() or "ARG BASE_IMAGE" not in read(containerfile):
+                    errors.append(f"{label}: patchedBaseImage requires ARG BASE_IMAGE in the Containerfile")
             for key in ("buildArgs", "patchedBuildArgs"):
                 args = target.get(key)
                 if not isinstance(args, dict) or not args or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in args.items()):
@@ -1015,6 +1135,11 @@ def check_lab_wiring(root):
             ("inspect_fields_guard(", "lab runner must inspect container isolation"),
             ("wait_for_health(", "lab runner must poll health instead of sleeping"),
             ("--no-cache", "build labs must rebuild variants without stale cache"),
+            ("patched_base_image", "build labs must support per-variant pinned base images"),
+            ("user_supplied_media", "lab runner must gate user-supplied media"),
+            ("is_lab_media_acknowledged", "user-supplied media must require an explicit licence acknowledgement"),
+            ("never pulled or redistributed", "user-supplied media must never be pulled or redistributed"),
+            ("BASE_IMAGE", "patched base builds must pass the selected base image"),
         ):
             if token not in text:
                 errors.append(f"src-tauri/src/lab.rs: {message} ({token})")
@@ -1494,6 +1619,7 @@ CHECKS = (
     check_geomac_wiring,
     check_lab_content,
     check_lab_wiring,
+    check_lab_package_wiring,
     check_features_proof,
     check_pii,
 )
@@ -1712,6 +1838,18 @@ def self_test():
         lab_errors = check_lab_content(clean)
         if not any("network must be internal" in error for error in lab_errors):
             raise AssertionError(f"lab guard self-test did not catch network isolation: {lab_errors}")
+        bad_manifest = json.loads(bad_lab.read_text())
+        bad_manifest["requires"] = {"userSuppliedMedia": True, "licenseNotice": None}
+        bad_lab.write_text(json.dumps(bad_manifest))
+        user_media_errors = check_lab_content(clean)
+        for needle in ("user-supplied media must not be redistributable", "requires a licence notice"):
+            if not any(needle in error for error in user_media_errors):
+                raise AssertionError(f"lab guard self-test did not catch {needle}: {user_media_errors}")
+        bad_manifest["licenses"]["redistributable"] = False
+        bad_manifest["requires"] = {"userSuppliedMedia": False, "licenseNotice": None}
+        bad_lab.write_text(json.dumps(bad_manifest))
+        if not any("non-redistributable targets must be declared user-supplied media" in error for error in check_lab_content(clean)):
+            raise AssertionError("lab guard self-test did not catch non-redistributable without user media")
         bad_lab.unlink()
         bad_lab.parent.rmdir()
         bad_lab_rs = clean / "src-tauri/src/lab.rs"
@@ -1721,6 +1859,13 @@ def self_test():
             if not any(needle in error for error in lab_wiring):
                 raise AssertionError(f"lab wiring self-test did not catch {needle}: {lab_wiring}")
         bad_lab_rs.unlink()
+        bad_package = clean / "src-tauri/src/lab_package.rs"
+        bad_package.write_text("fn export() {}\n")
+        package_errors = check_lab_package_wiring(clean)
+        for needle in ("size-capped", "Ed25519", "create_new", "allow_unsigned_lab_packages"):
+            if not any(needle in error for error in package_errors):
+                raise AssertionError(f"lab package guard self-test did not catch {needle}: {package_errors}")
+        bad_package.unlink()
         ble_models = clean / "content/ble/fastpair_models.json"
         ble_models.parent.mkdir(parents=True, exist_ok=True)
         ble_rows = ["Model ID,Device name,Manufacturer,Device type,Display name (internal),Supports tracking"]

@@ -12,8 +12,8 @@ use tauri::{AppHandle, State};
 use crate::command::{capture_argv_blocking, capture_argv_blocking_with_input};
 use crate::error::AppError;
 use crate::lab_content::{
-    LabContent, LabExpected, LabManifest, LabPath, catalog, find_content, lab_contents,
-    pinned_digest,
+    LabContent, LabExpected, LabFile, LabManifest, LabPath, catalog, lab_contents,
+    load_lab_content_dir, pinned_digest, validate_target_file_name,
 };
 use crate::storage::{
     LabImageRecord, LabSessionRecord, SCRATCH_PROJECT_ID, Store, create_private_dir, now_millis,
@@ -55,6 +55,10 @@ pub struct LabHostInfo {
 #[serde(rename_all = "camelCase")]
 pub struct LabCatalogEntry {
     pub id: String,
+    pub source: String,
+    pub version: Option<String>,
+    pub user_supplied_media: bool,
+    pub license_notice: Option<String>,
     pub title: String,
     pub concept_id: String,
     pub track: String,
@@ -135,6 +139,15 @@ pub struct LabDetailView {
     pub exploit: String,
     pub containerfile: String,
     pub images: LabImagePlans,
+    pub source: String,
+    pub version: Option<String>,
+    pub author: Option<String>,
+    pub signature_status: Option<String>,
+    pub editable: bool,
+    pub user_supplied_media: bool,
+    pub license_notice: Option<String>,
+    pub license_acknowledged: bool,
+    pub files: Vec<LabFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -358,20 +371,29 @@ fn runtime_state(host: &LabHostInfo) -> (String, String) {
     }
 }
 
-fn entry_from_manifest(manifest: &LabManifest, host: &LabHostInfo) -> Option<LabCatalogEntry> {
+fn entry_from_manifest(
+    manifest: &LabManifest,
+    host: &LabHostInfo,
+    source: &str,
+    version: Option<&str>,
+) -> Option<LabCatalogEntry> {
     if !manifest.target.arch.iter().any(|arch| arch == &host.arch) {
         return None;
     }
     if manifest.limits.cpus > host.cpu_budget
         || manifest.limits.min_cpus > host.cpu_budget
-        || u64::from(manifest.limits.memory_mb) > host.memory_budget_mb
-        || u64::from(manifest.limits.min_memory_mb) > host.memory_budget_mb
+        || u64::from(manifest.limits.memory_mb) >= host.memory_budget_mb
+        || u64::from(manifest.limits.min_memory_mb) >= host.memory_budget_mb
     {
         return None;
     }
     let (state, note) = runtime_state(host);
     Some(LabCatalogEntry {
         id: manifest.id.clone(),
+        source: source.to_string(),
+        version: version.map(str::to_string),
+        user_supplied_media: manifest.requires.user_supplied_media,
+        license_notice: manifest.requires.license_notice.clone(),
         title: manifest.title.clone(),
         concept_id: manifest.concept_id.clone(),
         track: manifest.track.clone(),
@@ -396,12 +418,81 @@ fn entry_from_manifest(manifest: &LabManifest, host: &LabHostInfo) -> Option<Lab
     })
 }
 
-pub fn catalog_view(podman: Option<&Path>) -> Result<LabCatalogView, AppError> {
+pub fn find_embedded_content(lab_id: &str) -> Result<LabContent, AppError> {
+    lab_contents()?
+        .into_iter()
+        .find(|lab| lab.manifest.id == lab_id)
+        .ok_or_else(|| AppError::invalid(format!("unknown lab: {lab_id}")))
+}
+
+fn installed_lab_contents(store: &Store) -> Result<Vec<LabContent>, AppError> {
+    let records = store.list_lab_packages()?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut contents = Vec::new();
+    for record in records {
+        if !seen.insert(record.lab_id.clone()) {
+            continue;
+        }
+        let root = store
+            .data_dir()
+            .join("lab")
+            .join("installed")
+            .join(&record.lab_id)
+            .join(&record.version);
+        let content = load_lab_content_dir(
+            &root,
+            &record.lab_id,
+            &record.source,
+            Some(record.version.clone()),
+            Some(record.author.clone()),
+            Some(record.signature_status.clone()),
+        )?;
+        contents.push(content);
+    }
+    Ok(contents)
+}
+
+pub fn all_lab_contents(store: &Store) -> Result<Vec<LabContent>, AppError> {
+    let mut contents = lab_contents()?;
+    for content in installed_lab_contents(store)? {
+        if contents
+            .iter()
+            .any(|existing| existing.manifest.id == content.manifest.id)
+        {
+            return Err(AppError::invalid(format!(
+                "installed lab {} conflicts with a bundled lab",
+                content.manifest.id
+            )));
+        }
+        contents.push(content);
+    }
+    Ok(contents)
+}
+
+pub fn find_content(store: &Store, lab_id: &str) -> Result<LabContent, AppError> {
+    if let Some(content) = lab_contents()?
+        .into_iter()
+        .find(|lab| lab.manifest.id == lab_id)
+    {
+        return Ok(content);
+    }
+    installed_lab_contents(store)?
+        .into_iter()
+        .find(|lab| lab.manifest.id == lab_id)
+        .ok_or_else(|| AppError::invalid(format!("unknown lab: {lab_id}")))
+}
+
+pub fn catalog_view(store: &Store, podman: Option<&Path>) -> Result<LabCatalogView, AppError> {
     let host = host_info(podman);
-    let contents = lab_contents()?;
+    let contents = all_lab_contents(store)?;
     let mut labs = Vec::new();
     for content in &contents {
-        if let Some(entry) = entry_from_manifest(&content.manifest, &host) {
+        if let Some(entry) = entry_from_manifest(
+            &content.manifest,
+            &host,
+            &content.source,
+            content.version.as_deref(),
+        ) {
             labs.push(entry);
         }
     }
@@ -503,6 +594,7 @@ fn image_plan_for(
     let manifest = &content.manifest;
     let target = &manifest.target;
     let lab_id = manifest.id.clone();
+    let user_supplied = manifest.requires.user_supplied_media;
     if variant == "attacker" {
         let reference = manifest.attacker.image.clone();
         let digest = pinned_digest(&reference)
@@ -575,6 +667,7 @@ fn image_plan_for(
                 None => false,
             };
             let approved = is_approved(store, &reference, &digest);
+            let can_pull = !local && !user_supplied && manifest.licenses.redistributable;
             Ok(LabImagePlan {
                 lab_id,
                 variant: variant.to_string(),
@@ -587,9 +680,15 @@ fn image_plan_for(
                 base_digest: None,
                 base_local: false,
                 built: false,
-                can_pull: !local,
+                can_pull,
                 can_start: local,
-                note: if local {
+                note: if user_supplied {
+                    if local {
+                        "User-supplied licensed image is local; starting still requires the licence acknowledgement.".to_string()
+                    } else {
+                        "User-supplied licensed media: load this pinned image from your own media; Crucible never pulls or redistributes it.".to_string()
+                    }
+                } else if local {
                     "Pinned image is local.".to_string()
                 } else if approved {
                     "Pull was approved; the image is not local yet.".to_string()
@@ -599,10 +698,15 @@ fn image_plan_for(
             })
         }
         "build" => {
-            let base = target
-                .base_image
-                .clone()
-                .ok_or_else(|| AppError::invalid("build lab is missing baseImage"))?;
+            let base = if variant == "patched" {
+                target
+                    .patched_base_image
+                    .clone()
+                    .or_else(|| target.base_image.clone())
+            } else {
+                target.base_image.clone()
+            }
+            .ok_or_else(|| AppError::invalid("build lab is missing baseImage"))?;
             let base_digest = pinned_digest(&base)
                 .ok_or_else(|| AppError::invalid("base image is not digest-pinned"))?;
             let tag = build_tag(&manifest.id, variant);
@@ -650,7 +754,7 @@ pub fn image_plan(
     lab_id: &str,
     variant: &str,
 ) -> Result<LabImagePlan, AppError> {
-    let content = find_content(lab_id)?;
+    let content = find_content(store, lab_id)?;
     image_plan_for(store, podman, &content, variant)
 }
 
@@ -667,7 +771,12 @@ pub fn pull_image(
             "image pull requires explicit confirmation after reviewing the pinned digest",
         ));
     }
-    let content = find_content(lab_id)?;
+    let content = find_content(store, lab_id)?;
+    if content.manifest.requires.user_supplied_media || !content.manifest.licenses.redistributable {
+        return Err(AppError::invalid(
+            "user-supplied licensed media is never pulled or redistributed; load the pinned image locally",
+        ));
+    }
     let plan = image_plan_for(store, Some(podman), &content, variant)?;
     if plan.kind == "build" {
         let Some(base) = plan.base_reference.clone() else {
@@ -1290,23 +1399,21 @@ fn podman_logs_tail(podman: &Path, container: &str) -> String {
 fn materialize_build_context(content: &LabContent, root: &Path) -> Result<PathBuf, AppError> {
     create_private_dir(root)?;
     let mut containerfile = None;
-    for file in content.target_files {
-        if file.name.is_empty()
-            || file.name.contains('/')
-            || file.name.contains('\\')
-            || file.name == "."
-            || file.name == ".."
-            || file.name.chars().any(char::is_control)
-        {
-            return Err(AppError::invalid("embedded target file name is unsafe"));
+    for file in &content.target_files {
+        if !validate_target_file_name(&file.name) {
+            return Err(AppError::invalid("target file name is unsafe"));
         }
-        let path = root.join(file.name);
+        let path = root.join(&file.name);
+        if let Some(parent) = path.parent() {
+            create_private_dir(parent)?;
+        }
         let mut handle = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .mode(0o600)
             .open(&path)?;
+        crate::storage::set_private_file_permissions(&path)?;
         handle.write_all(file.content.as_bytes())?;
         handle.sync_all()?;
         if file.name == "Containerfile" {
@@ -1323,9 +1430,16 @@ fn build_target_image(
     variant: &str,
 ) -> Result<String, AppError> {
     let manifest = &content.manifest;
-    let base = manifest
-        .target
-        .base_image
+    let base_owned = if variant == "patched" {
+        manifest
+            .target
+            .patched_base_image
+            .clone()
+            .or_else(|| manifest.target.base_image.clone())
+    } else {
+        manifest.target.base_image.clone()
+    };
+    let base = base_owned
         .as_deref()
         .ok_or_else(|| AppError::invalid("build lab is missing baseImage"))?;
     if !podman_image_exists(podman, base)? {
@@ -1359,6 +1473,10 @@ fn build_target_image(
         "-f".to_string(),
         containerfile.to_string_lossy().into_owned(),
     ];
+    if manifest.target.patched_base_image.is_some() {
+        args.push("--build-arg".to_string());
+        args.push(format!("BASE_IMAGE={base}"));
+    }
     for (key, value) in build_args {
         args.push("--build-arg".to_string());
         args.push(format!("{key}={value}"));
@@ -1749,8 +1867,17 @@ fn start_lab_inner(
         memory_mb,
         replayed_from,
     } = params;
-    let content = find_content(lab_id)?;
+    let content = find_content(store, lab_id)?;
     let manifest = &content.manifest;
+    if manifest.requires.user_supplied_media {
+        let notice = manifest.requires.license_notice.as_deref().unwrap_or("");
+        let hash = crate::lab_package::sha256_hex(notice.as_bytes());
+        if !store.is_lab_media_acknowledged(&manifest.id, &hash)? {
+            return Err(AppError::invalid(
+                "this lab uses user-supplied licensed media; acknowledge the licence notice in the Lab page before starting",
+            ));
+        }
+    }
     if !matches!(variant, "vulnerable" | "patched") {
         return Err(AppError::invalid(format!("unknown lab variant: {variant}")));
     }
@@ -1791,6 +1918,11 @@ fn start_lab_inner(
             };
             if !podman_image_exists(podman, &reference)? {
                 let digest = pinned_digest(&reference).unwrap_or_default();
+                if manifest.requires.user_supplied_media {
+                    return Err(AppError::invalid(format!(
+                        "user-supplied licensed image is not local; load {reference} (digest {digest}) from your own media before starting"
+                    )));
+                }
                 return Err(AppError::invalid(format!(
                     "pinned image is not local; review digest {digest} and approve the pull in the Lab page before starting"
                 )));
@@ -2079,7 +2211,7 @@ pub fn restart_session(
             "only a stopped lab session can be restarted; start a new session or replay",
         ));
     }
-    let content = find_content(&record.lab_id)?;
+    let content = find_content(store, &record.lab_id)?;
     let captured = podman_capture(
         podman,
         &["start", &record.container_name],
@@ -2334,7 +2466,7 @@ pub fn run_exploit(
             "lab target is not running; start or restart it before running the exploit",
         ));
     }
-    let content = find_content(&record.lab_id)?;
+    let content = find_content(store, &record.lab_id)?;
     let manifest = &content.manifest;
     validate_live_target(
         record
@@ -2382,7 +2514,7 @@ pub fn run_exploit(
             podman,
             manifest,
             &record,
-            content.exploit,
+            &content.exploit,
             &env_refs,
             timeout,
         )?;
@@ -2545,7 +2677,7 @@ pub fn probe_isolation(
     if record.status != "running" {
         return Err(AppError::invalid("lab target is not running"));
     }
-    let content = find_content(&record.lab_id)?;
+    let content = find_content(store, &record.lab_id)?;
     let manifest = &content.manifest;
     let limits: LabRuntimeLimits = serde_json::from_str(&record.limits_json)
         .map_err(|_| AppError::new("stored lab limits are invalid"))?;
@@ -2598,7 +2730,7 @@ pub fn probe_isolation(
     let metadata_blocked = line_has("metadata", "blocked");
     let dns_blocked = line_has("dns", "blocked");
     let caps_dropped = line_has("caps", "dropped");
-    let loopback_published = validate_published_port(podman, &record)?;
+    let loopback_published = validate_published_port(store, podman, &record)?;
     let memory_limited = inspect
         .get("HostConfig")
         .and_then(|value| value.get("Memory"))
@@ -2685,8 +2817,12 @@ fn host_mounts_absent(inspect: &serde_json::Value) -> bool {
     mounts == 0 && binds == 0
 }
 
-fn validate_published_port(podman: &Path, record: &LabSessionRecord) -> Result<bool, AppError> {
-    let content = find_content(&record.lab_id)?;
+fn validate_published_port(
+    store: &Store,
+    podman: &Path,
+    record: &LabSessionRecord,
+) -> Result<bool, AppError> {
+    let content = find_content(store, &record.lab_id)?;
     let captured = podman_capture(
         podman,
         &[
@@ -2859,10 +2995,29 @@ pub fn detail_view(
     podman: Option<&Path>,
     lab_id: &str,
 ) -> Result<LabDetailView, AppError> {
-    let content = find_content(lab_id)?;
+    let content = find_content(store, lab_id)?;
     let host = host_info(podman);
-    let entry = entry_from_manifest(&content.manifest, &host)
-        .ok_or_else(|| AppError::invalid("this lab is hidden on the current host"))?;
+    let entry = entry_from_manifest(
+        &content.manifest,
+        &host,
+        &content.source,
+        content.version.as_deref(),
+    )
+    .ok_or_else(|| AppError::invalid("this lab is hidden on the current host"))?;
+    let license_notice = content.manifest.requires.license_notice.clone();
+    let license_acknowledged = match license_notice.as_deref() {
+        Some(notice) => {
+            let hash = crate::lab_package::sha256_hex(notice.as_bytes());
+            store.is_lab_media_acknowledged(&content.manifest.id, &hash)?
+        }
+        None => true,
+    };
+    let editable = content.source == "authored";
+    let files = if editable {
+        content.files.clone()
+    } else {
+        Vec::new()
+    };
     let containerfile = content
         .target_files
         .iter()
@@ -2874,16 +3029,26 @@ pub fn detail_view(
         patched: image_plan_for(store, podman, &content, "patched")?,
         attacker: image_plan_for(store, podman, &content, "attacker")?,
     };
+    let user_supplied_media = content.manifest.requires.user_supplied_media;
     Ok(LabDetailView {
         entry,
         manifest: content.manifest,
         expected: content.expected,
-        readme: content.readme.to_string(),
-        patch: content.patch.to_string(),
-        detect: content.detect.to_string(),
-        exploit: content.exploit.to_string(),
+        readme: content.readme,
+        patch: content.patch,
+        detect: content.detect,
+        exploit: content.exploit,
         containerfile,
         images,
+        source: content.source,
+        version: content.version,
+        author: content.author,
+        signature_status: content.signature_status,
+        editable,
+        user_supplied_media,
+        license_notice,
+        license_acknowledged,
+        files,
     })
 }
 
@@ -2892,9 +3057,34 @@ fn resolve_lab_podman() -> Result<PathBuf, AppError> {
 }
 
 #[tauri::command]
-pub fn lab_catalog() -> Result<LabCatalogView, AppError> {
+pub fn lab_catalog(store: State<'_, Store>) -> Result<LabCatalogView, AppError> {
     let podman = resolve_lab_podman().ok();
-    catalog_view(podman.as_deref())
+    catalog_view(store.inner(), podman.as_deref())
+}
+
+#[tauri::command]
+pub fn lab_acknowledge_media(
+    store: State<'_, Store>,
+    lab_id: String,
+) -> Result<LabDetailView, AppError> {
+    let content = find_content(store.inner(), &lab_id)?;
+    let notice = content
+        .manifest
+        .requires
+        .license_notice
+        .as_deref()
+        .ok_or_else(|| {
+            AppError::invalid("this lab does not require a media licence acknowledgement")
+        })?;
+    if !content.manifest.requires.user_supplied_media {
+        return Err(AppError::invalid(
+            "this lab does not require user-supplied media acknowledgement",
+        ));
+    }
+    let hash = crate::lab_package::sha256_hex(notice.as_bytes());
+    store.acknowledge_lab_media(&lab_id, &hash, now_millis())?;
+    let podman = resolve_lab_podman().ok();
+    detail_view(store.inner(), podman.as_deref(), &lab_id)
 }
 
 #[tauri::command]
@@ -3103,7 +3293,7 @@ pub fn lab_shell_open(
     if record.status != "running" {
         return Err(AppError::invalid("lab target is not running"));
     }
-    let content = find_content(&record.lab_id)?;
+    let content = find_content(store.inner(), &record.lab_id)?;
     let podman = resolve_lab_podman()?;
     let inspect = podman_inspect(&podman, &record.container_name)?;
     if !container_running(&inspect) {
@@ -3557,7 +3747,11 @@ if __name__ == "__main__":
 
     #[test]
     fn limits_are_bounded_by_manifest_minimum_and_host_budget() {
-        let content = find_content("reflected-xss").expect("lab");
+        let content = lab_contents()
+            .expect("labs")
+            .into_iter()
+            .find(|lab| lab.manifest.id == "reflected-xss")
+            .expect("lab");
         let host = LabHostInfo {
             arch: "amd64".to_string(),
             cpus: 2.0,
@@ -3598,7 +3792,11 @@ if __name__ == "__main__":
 
     #[test]
     fn catalog_hides_incompatible_labs_and_marks_runtime_missing_with_a_requirement() {
-        let content = find_content("php2shell").expect("lab");
+        let content = lab_contents()
+            .expect("labs")
+            .into_iter()
+            .find(|lab| lab.manifest.id == "php2shell")
+            .expect("lab");
         let base = LabHostInfo {
             arch: "amd64".to_string(),
             cpus: 8.0,
@@ -3608,30 +3806,122 @@ if __name__ == "__main__":
             podman_version: Some("6.2.1".to_string()),
             podman_available: true,
         };
-        assert!(entry_from_manifest(&content.manifest, &base).is_some());
+        assert!(entry_from_manifest(&content.manifest, &base, "embedded", None).is_some());
         let wrong_arch = LabHostInfo {
             arch: "arm64".to_string(),
             ..base.clone()
         };
-        assert!(entry_from_manifest(&content.manifest, &wrong_arch).is_none());
+        assert!(entry_from_manifest(&content.manifest, &wrong_arch, "embedded", None).is_none());
         let low_memory = LabHostInfo {
             memory_budget_mb: 128,
             ..base.clone()
         };
-        assert!(entry_from_manifest(&content.manifest, &low_memory).is_none());
+        assert!(entry_from_manifest(&content.manifest, &low_memory, "embedded", None).is_none());
         let low_cpu = LabHostInfo {
             cpu_budget: 0.25,
             ..base.clone()
         };
-        assert!(entry_from_manifest(&content.manifest, &low_cpu).is_none());
+        assert!(entry_from_manifest(&content.manifest, &low_cpu, "embedded", None).is_none());
         let missing_runtime = LabHostInfo {
             podman_version: None,
             podman_available: false,
             ..base
         };
-        let entry = entry_from_manifest(&content.manifest, &missing_runtime).expect("visible");
+        let entry = entry_from_manifest(&content.manifest, &missing_runtime, "embedded", None)
+            .expect("visible");
         assert_eq!(entry.runtime_state, "runtime-missing");
         assert!(entry.runtime_note.contains("Podman"));
+    }
+
+    #[test]
+    fn capability_gates_hide_heavy_labs_and_gate_user_supplied_media() {
+        let labs = lab_contents().expect("labs");
+        let gitlab = &labs
+            .iter()
+            .find(|lab| lab.manifest.id == "gitlab-file-read")
+            .expect("gitlab")
+            .manifest;
+        let host_16 = LabHostInfo {
+            arch: "amd64".to_string(),
+            cpus: 8.0,
+            memory_mb: 16384,
+            cpu_budget: 6.0,
+            memory_budget_mb: 12288,
+            podman_version: Some("6.2.1".to_string()),
+            podman_available: true,
+        };
+        assert!(entry_from_manifest(gitlab, &host_16, "embedded", None).is_some());
+        let host_8 = LabHostInfo {
+            memory_mb: 8192,
+            memory_budget_mb: 6144,
+            ..host_16.clone()
+        };
+        assert!(entry_from_manifest(gitlab, &host_8, "embedded", None).is_none());
+        let host_arm = LabHostInfo {
+            arch: "arm64".to_string(),
+            ..host_16.clone()
+        };
+        assert!(entry_from_manifest(gitlab, &host_arm, "embedded", None).is_none());
+        let fake = fake_podman();
+        let teamcity = detail_view(&fake.store, Some(&fake.binary), "teamcity-bypass")
+            .expect("teamcity detail");
+        assert!(teamcity.user_supplied_media);
+        assert!(!teamcity.images.vulnerable.can_pull);
+        assert!(!teamcity.license_acknowledged);
+        assert!(teamcity.license_notice.is_some());
+        let error = pull_image(
+            &fake.store,
+            &fake.binary,
+            "teamcity-bypass",
+            "vulnerable",
+            teamcity
+                .images
+                .vulnerable
+                .digest
+                .as_deref()
+                .expect("digest"),
+            true,
+        )
+        .expect_err("user-supplied media is never pulled");
+        assert!(error.message.contains("user-supplied"));
+        let start_error = start_lab_inner(
+            &fake.store,
+            &fake.binary,
+            StartParams {
+                lab_id: "teamcity-bypass",
+                project_id: None,
+                variant: "vulnerable",
+                cpus: None,
+                memory_mb: None,
+                replayed_from: None,
+            },
+        )
+        .expect_err("licence acknowledgement is required");
+        assert!(start_error.message.contains("acknowledge"));
+        let notice = teamcity.license_notice.as_deref().expect("notice");
+        let hash = crate::lab_package::sha256_hex(notice.as_bytes());
+        fake.store
+            .acknowledge_lab_media("teamcity-bypass", &hash, now_millis())
+            .expect("ack");
+        let acknowledged = detail_view(&fake.store, Some(&fake.binary), "teamcity-bypass")
+            .expect("teamcity detail");
+        assert!(acknowledged.license_acknowledged);
+        let build = image_plan_for(
+            &fake.store,
+            Some(&fake.binary),
+            labs.iter()
+                .find(|lab| lab.manifest.id == "tomcat-partial-put")
+                .expect("tomcat"),
+            "patched",
+        )
+        .expect("patched base plan");
+        assert_eq!(
+            build.base_reference.as_deref(),
+            Some(
+                "docker.io/library/tomcat@sha256:198d5da39249fba1ba899e34e40ea471bab4faf30cf9b3686db8a9098df18562"
+            )
+        );
+        assert!(build.note.contains("base") || build.note.contains("Base") || build.can_start);
     }
 
     #[test]
@@ -3683,11 +3973,11 @@ if __name__ == "__main__":
     #[test]
     fn fake_podman_lifecycle_start_exploit_isolation_stop_restart_reset_replay() {
         let fake = fake_podman();
-        let content = find_content("reflected-xss").expect("lab");
-        let view = catalog_view(Some(&fake.binary)).expect("catalog");
+        let content = find_content(&fake.store, "reflected-xss").expect("lab");
+        let view = catalog_view(&fake.store, Some(&fake.binary)).expect("catalog");
         assert!(view.host.podman_available);
-        assert_eq!(view.labs.len(), 11);
-        assert_eq!(view.paths.len(), 3);
+        assert_eq!(view.labs.len(), 29);
+        assert_eq!(view.paths.len(), 4);
 
         let detail = detail_view(&fake.store, Some(&fake.binary), "reflected-xss").expect("detail");
         assert!(!detail.images.vulnerable.base_local);
@@ -4049,6 +4339,22 @@ if __name__ == "__main__":
 
     #[test]
     #[ignore = "requires rootless Podman and the pinned Python image"]
+    fn live_podman_new_concept_labs_vulnerable_patched_isolation_and_reset() {
+        for lab_id in [
+            "stored-xss",
+            "dom-xss",
+            "csrf",
+            "ssrf",
+            "auth-idor",
+            "deserialization",
+        ] {
+            eprintln!("live concept lab: {lab_id}");
+            live_pilot_round_trip(lab_id);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires rootless Podman and the pinned Python image"]
     fn live_podman_target_shell_pty_runs_inside_the_container() {
         struct CollectSink(std::sync::Mutex<Vec<crate::terminal::TerminalEvent>>);
         impl crate::terminal::TerminalEventSink for CollectSink {
@@ -4114,7 +4420,11 @@ if __name__ == "__main__":
     #[ignore = "requires rootless Podman and the pinned PHP image"]
     fn live_podman_php2shell_starts_and_cgroups_contain_a_memory_hog() {
         let podman = podman_binary().expect("podman");
-        let content = find_content("php2shell").expect("lab");
+        let content = crate::lab_content::lab_contents()
+            .expect("labs")
+            .into_iter()
+            .find(|lab| lab.manifest.id == "php2shell")
+            .expect("lab");
         let image = content.manifest.target.image.clone().expect("image");
         if !podman_image_exists(&podman, &image).expect("image exists") {
             eprintln!("skipping: php image is not local");

@@ -1,0 +1,121 @@
+{
+  "schema": "crucible.lab/v1",
+  "id": "ofbiz-auth-bypass",
+  "title": "Apache OFBiz: requirePasswordChange opens ProgramExport",
+  "conceptId": "web.authbypass.ofbiz",
+  "track": "Web & API",
+  "tier": "T2",
+  "catalogTier": 2,
+  "difficulty": "intermediate",
+  "effort": "S",
+  "timeMinutes": 45,
+  "recommended": false,
+  "prerequisites": [
+    "reflected-xss"
+  ],
+  "cves": [
+    "CVE-2023-51467"
+  ],
+  "cvss": 9.8,
+  "kev": false,
+  "category": "web",
+  "summary": "A request parameter satisfies the password-change check, exposing the Groovy ProgramExport endpoint without a session; 18.12.11 fixes the check.",
+  "destructive": "execution",
+  "crashExpected": false,
+  "warning": "The full exploit can execute a command or deploy code inside the disposable target container only.",
+  "blastRadius": "Only the disposable target container and the lab internal network.",
+  "licensePolicy": "compat-gpl3",
+  "licenses": {
+    "target": "Apache-2.0 (Apache OFBiz); upstream images pinned by digest.",
+    "exploit": "GPL-3.0-or-later (original Crucible reimplementation from the public advisory).",
+    "redistributable": true,
+    "notes": "No unlicensed PoC code is copied; the exploit is a reimplementation with its target guard."
+  },
+  "requires": {
+    "userSuppliedMedia": false,
+    "licenseNotice": null
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 1.0,
+    "minCpus": 0.5,
+    "memoryMb": 1024,
+    "minMemoryMb": 768,
+    "memorySwapMb": 1024,
+    "pids": 512,
+    "nofile": 2048,
+    "diskMb": 512,
+    "runtimeMaxSec": 900,
+    "stopTimeoutSec": 10
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 256,
+    "pids": 128,
+    "timeoutSec": 120
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64"
+    ],
+    "kind": "image",
+    "image": "docker.io/vulhub/ofbiz@sha256:f85236ad1220f49f9c81f028afdf5362a3072cc6ab81fee671ae4561032b8172",
+    "patchedImage": "docker.io/vulhub/ofbiz@sha256:eb6ed5a401d5fc15ea7854e29bd250d94053468a44a49f03ac1942d666c7fd8f",
+    "patchedRecipe": null,
+    "baseImage": null,
+    "patchedBaseImage": null,
+    "containerfile": "target/Containerfile",
+    "buildArgs": null,
+    "patchedBuildArgs": null,
+    "containerPort": 8443,
+    "health": {
+      "type": "tcp",
+      "path": "/",
+      "expectStatus": 200,
+      "timeoutSec": 180
+    },
+    "shell": [
+      "/bin/sh"
+    ]
+  },
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

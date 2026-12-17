@@ -19,6 +19,7 @@ function settings(overrides: Partial<Settings> = {}): Settings {
     theme: "dark",
     active_project_id: "scratch",
     ble_privacy_level: "a",
+    allow_unsigned_lab_packages: false,
     ...overrides,
   };
 }
@@ -33,9 +34,11 @@ describe("SettingsPage BLE privacy", () => {
         theme="dark"
         safetySaving={false}
         blePrivacySaving={false}
+        labPackagePolicySaving={false}
         onThemeChange={vi.fn()}
         onSafetyModeChange={vi.fn()}
         onBlePrivacyChange={onBlePrivacyChange}
+        onLabPackagePolicyChange={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: /A · Local only/i })).toBeInTheDocument();
@@ -59,13 +62,58 @@ describe("SettingsPage BLE privacy", () => {
         theme="dark"
         safetySaving={false}
         blePrivacySaving
+        labPackagePolicySaving={false}
         onThemeChange={vi.fn()}
         onSafetyModeChange={vi.fn()}
         onBlePrivacyChange={onBlePrivacyChange}
+        onLabPackagePolicyChange={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: /A · Local only/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /B · Encrypted local recordings/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /C · Normal HFP/i })).toBeDisabled();
+  });
+});
+
+describe("SettingsPage lab packages", () => {
+  it("defaults to denying unsigned packages and toggles the policy", () => {
+    const onLabPackagePolicyChange = vi.fn();
+    render(
+      <SettingsPage
+        info={info}
+        settings={settings()}
+        theme="dark"
+        safetySaving={false}
+        blePrivacySaving={false}
+        labPackagePolicySaving={false}
+        onThemeChange={vi.fn()}
+        onSafetyModeChange={vi.fn()}
+        onBlePrivacyChange={vi.fn()}
+        onLabPackagePolicyChange={onLabPackagePolicyChange}
+      />,
+    );
+    expect(screen.getByText(/Signed or trust once/i)).toBeInTheDocument();
+    const checkbox = screen.getByRole("checkbox", { name: /Allow unsigned packages globally/i });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    expect(onLabPackagePolicyChange).toHaveBeenCalledWith(true);
+  });
+
+  it("disables the policy toggle while saving", () => {
+    render(
+      <SettingsPage
+        info={info}
+        settings={settings({ allow_unsigned_lab_packages: true })}
+        theme="dark"
+        safetySaving={false}
+        blePrivacySaving={false}
+        labPackagePolicySaving
+        onThemeChange={vi.fn()}
+        onSafetyModeChange={vi.fn()}
+        onBlePrivacyChange={vi.fn()}
+        onLabPackagePolicyChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("checkbox", { name: /Allow unsigned packages globally/i })).toBeDisabled();
   });
 });

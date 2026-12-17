@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +42,231 @@ pub struct EmbeddedLab {
 
 pub static LABS: &[EmbeddedLab] = &[
     EmbeddedLab {
+        id: "auth-idor",
+        manifest: include_str!("../../content/lab/auth-idor/lab.json"),
+        readme: include_str!("../../content/lab/auth-idor/README.md"),
+        patch: include_str!("../../content/lab/auth-idor/patch.md"),
+        detect: include_str!("../../content/lab/auth-idor/detect.md"),
+        expected: include_str!("../../content/lab/auth-idor/expected.json"),
+        exploit: include_str!("../../content/lab/auth-idor/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/auth-idor/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "app.py",
+                content: include_str!("../../content/lab/auth-idor/target/app.py"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "csrf",
+        manifest: include_str!("../../content/lab/csrf/lab.json"),
+        readme: include_str!("../../content/lab/csrf/README.md"),
+        patch: include_str!("../../content/lab/csrf/patch.md"),
+        detect: include_str!("../../content/lab/csrf/detect.md"),
+        expected: include_str!("../../content/lab/csrf/expected.json"),
+        exploit: include_str!("../../content/lab/csrf/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/csrf/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "app.py",
+                content: include_str!("../../content/lab/csrf/target/app.py"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "deserialization",
+        manifest: include_str!("../../content/lab/deserialization/lab.json"),
+        readme: include_str!("../../content/lab/deserialization/README.md"),
+        patch: include_str!("../../content/lab/deserialization/patch.md"),
+        detect: include_str!("../../content/lab/deserialization/detect.md"),
+        expected: include_str!("../../content/lab/deserialization/expected.json"),
+        exploit: include_str!("../../content/lab/deserialization/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/deserialization/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "app.py",
+                content: include_str!("../../content/lab/deserialization/target/app.py"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "dom-xss",
+        manifest: include_str!("../../content/lab/dom-xss/lab.json"),
+        readme: include_str!("../../content/lab/dom-xss/README.md"),
+        patch: include_str!("../../content/lab/dom-xss/patch.md"),
+        detect: include_str!("../../content/lab/dom-xss/detect.md"),
+        expected: include_str!("../../content/lab/dom-xss/expected.json"),
+        exploit: include_str!("../../content/lab/dom-xss/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/dom-xss/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "app.py",
+                content: include_str!("../../content/lab/dom-xss/target/app.py"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "erlang-ssh",
+        manifest: include_str!("../../content/lab/erlang-ssh/lab.json"),
+        readme: include_str!("../../content/lab/erlang-ssh/README.md"),
+        patch: include_str!("../../content/lab/erlang-ssh/patch.md"),
+        detect: include_str!("../../content/lab/erlang-ssh/detect.md"),
+        expected: include_str!("../../content/lab/erlang-ssh/expected.json"),
+        exploit: include_str!("../../content/lab/erlang-ssh/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/erlang-ssh/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "app.ex",
+                content: include_str!("../../content/lab/erlang-ssh/target/app.ex"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "gitlab-file-read",
+        manifest: include_str!("../../content/lab/gitlab-file-read/lab.json"),
+        readme: include_str!("../../content/lab/gitlab-file-read/README.md"),
+        patch: include_str!("../../content/lab/gitlab-file-read/patch.md"),
+        detect: include_str!("../../content/lab/gitlab-file-read/detect.md"),
+        expected: include_str!("../../content/lab/gitlab-file-read/expected.json"),
+        exploit: include_str!("../../content/lab/gitlab-file-read/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/gitlab-file-read/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "heartbleed",
+        manifest: include_str!("../../content/lab/heartbleed/lab.json"),
+        readme: include_str!("../../content/lab/heartbleed/README.md"),
+        patch: include_str!("../../content/lab/heartbleed/patch.md"),
+        detect: include_str!("../../content/lab/heartbleed/detect.md"),
+        expected: include_str!("../../content/lab/heartbleed/expected.json"),
+        exploit: include_str!("../../content/lab/heartbleed/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/heartbleed/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "jenkins-cli-file-read",
+        manifest: include_str!("../../content/lab/jenkins-cli-file-read/lab.json"),
+        readme: include_str!("../../content/lab/jenkins-cli-file-read/README.md"),
+        patch: include_str!("../../content/lab/jenkins-cli-file-read/patch.md"),
+        detect: include_str!("../../content/lab/jenkins-cli-file-read/detect.md"),
+        expected: include_str!("../../content/lab/jenkins-cli-file-read/expected.json"),
+        exploit: include_str!("../../content/lab/jenkins-cli-file-read/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/jenkins-cli-file-read/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "log4shell",
+        manifest: include_str!("../../content/lab/log4shell/lab.json"),
+        readme: include_str!("../../content/lab/log4shell/README.md"),
+        patch: include_str!("../../content/lab/log4shell/patch.md"),
+        detect: include_str!("../../content/lab/log4shell/detect.md"),
+        expected: include_str!("../../content/lab/log4shell/expected.json"),
+        exploit: include_str!("../../content/lab/log4shell/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/log4shell/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "nextjs-middleware",
+        manifest: include_str!("../../content/lab/nextjs-middleware/lab.json"),
+        readme: include_str!("../../content/lab/nextjs-middleware/README.md"),
+        patch: include_str!("../../content/lab/nextjs-middleware/patch.md"),
+        detect: include_str!("../../content/lab/nextjs-middleware/detect.md"),
+        expected: include_str!("../../content/lab/nextjs-middleware/expected.json"),
+        exploit: include_str!("../../content/lab/nextjs-middleware/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/nextjs-middleware/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "middleware.js",
+                content: include_str!("../../content/lab/nextjs-middleware/target/middleware.js"),
+            },
+            EmbeddedFile {
+                name: "next.config.mjs",
+                content: include_str!("../../content/lab/nextjs-middleware/target/next.config.mjs"),
+            },
+            EmbeddedFile {
+                name: "package.json",
+                content: include_str!("../../content/lab/nextjs-middleware/target/package.json"),
+            },
+            EmbeddedFile {
+                name: "pages/admin.js",
+                content: include_str!("../../content/lab/nextjs-middleware/target/pages/admin.js"),
+            },
+            EmbeddedFile {
+                name: "pages/index.js",
+                content: include_str!("../../content/lab/nextjs-middleware/target/pages/index.js"),
+            },
+            EmbeddedFile {
+                name: "pages/login.js",
+                content: include_str!("../../content/lab/nextjs-middleware/target/pages/login.js"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "ofbiz-auth-bypass",
+        manifest: include_str!("../../content/lab/ofbiz-auth-bypass/lab.json"),
+        readme: include_str!("../../content/lab/ofbiz-auth-bypass/README.md"),
+        patch: include_str!("../../content/lab/ofbiz-auth-bypass/patch.md"),
+        detect: include_str!("../../content/lab/ofbiz-auth-bypass/detect.md"),
+        expected: include_str!("../../content/lab/ofbiz-auth-bypass/expected.json"),
+        exploit: include_str!("../../content/lab/ofbiz-auth-bypass/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/ofbiz-auth-bypass/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "php2shell",
+        manifest: include_str!("../../content/lab/php2shell/lab.json"),
+        readme: include_str!("../../content/lab/php2shell/README.md"),
+        patch: include_str!("../../content/lab/php2shell/patch.md"),
+        detect: include_str!("../../content/lab/php2shell/detect.md"),
+        expected: include_str!("../../content/lab/php2shell/expected.json"),
+        exploit: include_str!("../../content/lab/php2shell/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/php2shell/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "react2shell",
+        manifest: include_str!("../../content/lab/react2shell/lab.json"),
+        readme: include_str!("../../content/lab/react2shell/README.md"),
+        patch: include_str!("../../content/lab/react2shell/patch.md"),
+        detect: include_str!("../../content/lab/react2shell/detect.md"),
+        expected: include_str!("../../content/lab/react2shell/expected.json"),
+        exploit: include_str!("../../content/lab/react2shell/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/react2shell/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
         id: "reflected-xss",
         manifest: include_str!("../../content/lab/reflected-xss/lab.json"),
         readme: include_str!("../../content/lab/reflected-xss/README.md"),
@@ -59,6 +286,45 @@ pub static LABS: &[EmbeddedLab] = &[
         ],
     },
     EmbeddedLab {
+        id: "sambacry",
+        manifest: include_str!("../../content/lab/sambacry/lab.json"),
+        readme: include_str!("../../content/lab/sambacry/README.md"),
+        patch: include_str!("../../content/lab/sambacry/patch.md"),
+        detect: include_str!("../../content/lab/sambacry/detect.md"),
+        expected: include_str!("../../content/lab/sambacry/expected.json"),
+        exploit: include_str!("../../content/lab/sambacry/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/sambacry/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "shellshock",
+        manifest: include_str!("../../content/lab/shellshock/lab.json"),
+        readme: include_str!("../../content/lab/shellshock/README.md"),
+        patch: include_str!("../../content/lab/shellshock/patch.md"),
+        detect: include_str!("../../content/lab/shellshock/detect.md"),
+        expected: include_str!("../../content/lab/shellshock/expected.json"),
+        exploit: include_str!("../../content/lab/shellshock/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/shellshock/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "spring4shell",
+        manifest: include_str!("../../content/lab/spring4shell/lab.json"),
+        readme: include_str!("../../content/lab/spring4shell/README.md"),
+        patch: include_str!("../../content/lab/spring4shell/patch.md"),
+        detect: include_str!("../../content/lab/spring4shell/detect.md"),
+        expected: include_str!("../../content/lab/spring4shell/expected.json"),
+        exploit: include_str!("../../content/lab/spring4shell/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/spring4shell/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
         id: "sql-injection",
         manifest: include_str!("../../content/lab/sql-injection/lab.json"),
         readme: include_str!("../../content/lab/sql-injection/README.md"),
@@ -74,6 +340,25 @@ pub static LABS: &[EmbeddedLab] = &[
             EmbeddedFile {
                 name: "app.py",
                 content: include_str!("../../content/lab/sql-injection/target/app.py"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "ssrf",
+        manifest: include_str!("../../content/lab/ssrf/lab.json"),
+        readme: include_str!("../../content/lab/ssrf/README.md"),
+        patch: include_str!("../../content/lab/ssrf/patch.md"),
+        detect: include_str!("../../content/lab/ssrf/detect.md"),
+        expected: include_str!("../../content/lab/ssrf/expected.json"),
+        exploit: include_str!("../../content/lab/ssrf/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/ssrf/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "app.py",
+                content: include_str!("../../content/lab/ssrf/target/app.py"),
             },
         ],
     },
@@ -97,43 +382,91 @@ pub static LABS: &[EmbeddedLab] = &[
         ],
     },
     EmbeddedLab {
-        id: "log4shell",
-        manifest: include_str!("../../content/lab/log4shell/lab.json"),
-        readme: include_str!("../../content/lab/log4shell/README.md"),
-        patch: include_str!("../../content/lab/log4shell/patch.md"),
-        detect: include_str!("../../content/lab/log4shell/detect.md"),
-        expected: include_str!("../../content/lab/log4shell/expected.json"),
-        exploit: include_str!("../../content/lab/log4shell/exploit/exploit.py"),
+        id: "stored-xss",
+        manifest: include_str!("../../content/lab/stored-xss/lab.json"),
+        readme: include_str!("../../content/lab/stored-xss/README.md"),
+        patch: include_str!("../../content/lab/stored-xss/patch.md"),
+        detect: include_str!("../../content/lab/stored-xss/detect.md"),
+        expected: include_str!("../../content/lab/stored-xss/expected.json"),
+        exploit: include_str!("../../content/lab/stored-xss/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/stored-xss/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "app.py",
+                content: include_str!("../../content/lab/stored-xss/target/app.py"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "struts2-s2-045",
+        manifest: include_str!("../../content/lab/struts2-s2-045/lab.json"),
+        readme: include_str!("../../content/lab/struts2-s2-045/README.md"),
+        patch: include_str!("../../content/lab/struts2-s2-045/patch.md"),
+        detect: include_str!("../../content/lab/struts2-s2-045/detect.md"),
+        expected: include_str!("../../content/lab/struts2-s2-045/expected.json"),
+        exploit: include_str!("../../content/lab/struts2-s2-045/exploit/exploit.py"),
         target_files: &[EmbeddedFile {
             name: "Containerfile",
-            content: include_str!("../../content/lab/log4shell/target/Containerfile"),
+            content: include_str!("../../content/lab/struts2-s2-045/target/Containerfile"),
         }],
     },
     EmbeddedLab {
-        id: "spring4shell",
-        manifest: include_str!("../../content/lab/spring4shell/lab.json"),
-        readme: include_str!("../../content/lab/spring4shell/README.md"),
-        patch: include_str!("../../content/lab/spring4shell/patch.md"),
-        detect: include_str!("../../content/lab/spring4shell/detect.md"),
-        expected: include_str!("../../content/lab/spring4shell/expected.json"),
-        exploit: include_str!("../../content/lab/spring4shell/exploit/exploit.py"),
+        id: "teamcity-bypass",
+        manifest: include_str!("../../content/lab/teamcity-bypass/lab.json"),
+        readme: include_str!("../../content/lab/teamcity-bypass/README.md"),
+        patch: include_str!("../../content/lab/teamcity-bypass/patch.md"),
+        detect: include_str!("../../content/lab/teamcity-bypass/detect.md"),
+        expected: include_str!("../../content/lab/teamcity-bypass/expected.json"),
+        exploit: include_str!("../../content/lab/teamcity-bypass/exploit/exploit.py"),
         target_files: &[EmbeddedFile {
             name: "Containerfile",
-            content: include_str!("../../content/lab/spring4shell/target/Containerfile"),
+            content: include_str!("../../content/lab/teamcity-bypass/target/Containerfile"),
         }],
     },
     EmbeddedLab {
-        id: "php2shell",
-        manifest: include_str!("../../content/lab/php2shell/lab.json"),
-        readme: include_str!("../../content/lab/php2shell/README.md"),
-        patch: include_str!("../../content/lab/php2shell/patch.md"),
-        detect: include_str!("../../content/lab/php2shell/detect.md"),
-        expected: include_str!("../../content/lab/php2shell/expected.json"),
-        exploit: include_str!("../../content/lab/php2shell/exploit/exploit.py"),
-        target_files: &[EmbeddedFile {
-            name: "Containerfile",
-            content: include_str!("../../content/lab/php2shell/target/Containerfile"),
-        }],
+        id: "tomcat-partial-put",
+        manifest: include_str!("../../content/lab/tomcat-partial-put/lab.json"),
+        readme: include_str!("../../content/lab/tomcat-partial-put/README.md"),
+        patch: include_str!("../../content/lab/tomcat-partial-put/patch.md"),
+        detect: include_str!("../../content/lab/tomcat-partial-put/detect.md"),
+        expected: include_str!("../../content/lab/tomcat-partial-put/expected.json"),
+        exploit: include_str!("../../content/lab/tomcat-partial-put/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/tomcat-partial-put/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "context.xml",
+                content: include_str!("../../content/lab/tomcat-partial-put/target/context.xml"),
+            },
+            EmbeddedFile {
+                name: "web.xml",
+                content: include_str!("../../content/lab/tomcat-partial-put/target/web.xml"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "tomcat-tribes",
+        manifest: include_str!("../../content/lab/tomcat-tribes/lab.json"),
+        readme: include_str!("../../content/lab/tomcat-tribes/README.md"),
+        patch: include_str!("../../content/lab/tomcat-tribes/patch.md"),
+        detect: include_str!("../../content/lab/tomcat-tribes/detect.md"),
+        expected: include_str!("../../content/lab/tomcat-tribes/expected.json"),
+        exploit: include_str!("../../content/lab/tomcat-tribes/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/tomcat-tribes/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "server.xml",
+                content: include_str!("../../content/lab/tomcat-tribes/target/server.xml"),
+            },
+        ],
     },
     EmbeddedLab {
         id: "vite-browser-external",
@@ -151,55 +484,16 @@ pub static LABS: &[EmbeddedLab] = &[
                 ),
             },
             EmbeddedFile {
+                name: "index.html",
+                content: include_str!("../../content/lab/vite-browser-external/target/index.html"),
+            },
+            EmbeddedFile {
                 name: "package.json",
                 content: include_str!(
                     "../../content/lab/vite-browser-external/target/package.json"
                 ),
             },
-            EmbeddedFile {
-                name: "index.html",
-                content: include_str!("../../content/lab/vite-browser-external/target/index.html"),
-            },
         ],
-    },
-    EmbeddedLab {
-        id: "react2shell",
-        manifest: include_str!("../../content/lab/react2shell/lab.json"),
-        readme: include_str!("../../content/lab/react2shell/README.md"),
-        patch: include_str!("../../content/lab/react2shell/patch.md"),
-        detect: include_str!("../../content/lab/react2shell/detect.md"),
-        expected: include_str!("../../content/lab/react2shell/expected.json"),
-        exploit: include_str!("../../content/lab/react2shell/exploit/exploit.py"),
-        target_files: &[EmbeddedFile {
-            name: "Containerfile",
-            content: include_str!("../../content/lab/react2shell/target/Containerfile"),
-        }],
-    },
-    EmbeddedLab {
-        id: "jenkins-cli-file-read",
-        manifest: include_str!("../../content/lab/jenkins-cli-file-read/lab.json"),
-        readme: include_str!("../../content/lab/jenkins-cli-file-read/README.md"),
-        patch: include_str!("../../content/lab/jenkins-cli-file-read/patch.md"),
-        detect: include_str!("../../content/lab/jenkins-cli-file-read/detect.md"),
-        expected: include_str!("../../content/lab/jenkins-cli-file-read/expected.json"),
-        exploit: include_str!("../../content/lab/jenkins-cli-file-read/exploit/exploit.py"),
-        target_files: &[EmbeddedFile {
-            name: "Containerfile",
-            content: include_str!("../../content/lab/jenkins-cli-file-read/target/Containerfile"),
-        }],
-    },
-    EmbeddedLab {
-        id: "shellshock",
-        manifest: include_str!("../../content/lab/shellshock/lab.json"),
-        readme: include_str!("../../content/lab/shellshock/README.md"),
-        patch: include_str!("../../content/lab/shellshock/patch.md"),
-        detect: include_str!("../../content/lab/shellshock/detect.md"),
-        expected: include_str!("../../content/lab/shellshock/expected.json"),
-        exploit: include_str!("../../content/lab/shellshock/exploit/exploit.py"),
-        target_files: &[EmbeddedFile {
-            name: "Containerfile",
-            content: include_str!("../../content/lab/shellshock/target/Containerfile"),
-        }],
     },
     EmbeddedLab {
         id: "vsftpd-backdoor",
@@ -217,6 +511,42 @@ pub static LABS: &[EmbeddedLab] = &[
             EmbeddedFile {
                 name: "vsftpd.conf",
                 content: include_str!("../../content/lab/vsftpd-backdoor/target/vsftpd.conf"),
+            },
+        ],
+    },
+    EmbeddedLab {
+        id: "weblogic-console",
+        manifest: include_str!("../../content/lab/weblogic-console/lab.json"),
+        readme: include_str!("../../content/lab/weblogic-console/README.md"),
+        patch: include_str!("../../content/lab/weblogic-console/patch.md"),
+        detect: include_str!("../../content/lab/weblogic-console/detect.md"),
+        expected: include_str!("../../content/lab/weblogic-console/expected.json"),
+        exploit: include_str!("../../content/lab/weblogic-console/exploit/exploit.py"),
+        target_files: &[EmbeddedFile {
+            name: "Containerfile",
+            content: include_str!("../../content/lab/weblogic-console/target/Containerfile"),
+        }],
+    },
+    EmbeddedLab {
+        id: "wordpress-wp2shell",
+        manifest: include_str!("../../content/lab/wordpress-wp2shell/lab.json"),
+        readme: include_str!("../../content/lab/wordpress-wp2shell/README.md"),
+        patch: include_str!("../../content/lab/wordpress-wp2shell/patch.md"),
+        detect: include_str!("../../content/lab/wordpress-wp2shell/detect.md"),
+        expected: include_str!("../../content/lab/wordpress-wp2shell/expected.json"),
+        exploit: include_str!("../../content/lab/wordpress-wp2shell/exploit/exploit.py"),
+        target_files: &[
+            EmbeddedFile {
+                name: "Containerfile",
+                content: include_str!("../../content/lab/wordpress-wp2shell/target/Containerfile"),
+            },
+            EmbeddedFile {
+                name: "start.sh",
+                content: include_str!("../../content/lab/wordpress-wp2shell/target/start.sh"),
+            },
+            EmbeddedFile {
+                name: "wp-config.php",
+                content: include_str!("../../content/lab/wordpress-wp2shell/target/wp-config.php"),
             },
         ],
     },
@@ -250,6 +580,8 @@ pub struct LabManifest {
     pub blast_radius: String,
     pub license_policy: String,
     pub licenses: LabLicenses,
+    #[serde(default)]
+    pub requires: LabRequires,
     pub tests: Vec<String>,
     pub target: LabTargetSpec,
     pub network: LabNetworkSpec,
@@ -257,6 +589,13 @@ pub struct LabManifest {
     pub attacker: LabAttackerSpec,
     pub reset: LabResetSpec,
     pub content: LabContentSpec,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct LabRequires {
+    pub user_supplied_media: bool,
+    pub license_notice: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -280,6 +619,8 @@ pub struct LabTargetSpec {
     pub patched_image: Option<String>,
     pub patched_recipe: Option<String>,
     pub base_image: Option<String>,
+    #[serde(default)]
+    pub patched_base_image: Option<String>,
     pub containerfile: String,
     pub build_args: Option<BTreeMap<String, String>>,
     pub patched_build_args: Option<BTreeMap<String, String>>,
@@ -411,15 +752,28 @@ pub struct LabPath {
     pub labs: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabFile {
+    pub name: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LabContent {
     pub manifest: LabManifest,
     pub expected: LabExpected,
-    pub readme: &'static str,
-    pub patch: &'static str,
-    pub detect: &'static str,
-    pub exploit: &'static str,
-    pub target_files: &'static [EmbeddedFile],
+    pub readme: String,
+    pub patch: String,
+    pub detect: String,
+    pub exploit: String,
+    pub target_files: Vec<LabFile>,
+    pub files: Vec<LabFile>,
+    pub source: String,
+    pub version: Option<String>,
+    pub author: Option<String>,
+    pub signature_status: Option<String>,
 }
 
 fn invalid(message: impl Into<String>) -> AppError {
@@ -473,17 +827,76 @@ pub fn pinned_digest(reference: &str) -> Option<String> {
     Some(digest.to_string())
 }
 
-fn validate_manifest(
+pub fn validate_target_file_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 128 || name.contains('\\') || name.contains('\0') {
+        return false;
+    }
+    let components: Vec<&str> = name.split('/').collect();
+    if components.is_empty() || components.len() > 8 {
+        return false;
+    }
+    components.iter().all(|component| {
+        !component.is_empty()
+            && component.len() <= 64
+            && *component != "."
+            && *component != ".."
+            && component.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
+            })
+    })
+}
+
+fn file_map(files: &[LabFile]) -> BTreeMap<&str, &str> {
+    files
+        .iter()
+        .map(|file| (file.name.as_str(), file.content.as_str()))
+        .collect()
+}
+
+pub fn validate_lab_files(
     manifest: &LabManifest,
     expected: &LabExpected,
-    lab: &EmbeddedLab,
+    files: &[LabFile],
+    expected_id: &str,
 ) -> Result<(), AppError> {
-    let label = format!("lab {}", lab.id);
+    let mut seen = BTreeMap::new();
+    for file in files {
+        let allowed = matches!(
+            file.name.as_str(),
+            "lab.json"
+                | "README.md"
+                | "patch.md"
+                | "detect.md"
+                | "expected.json"
+                | "exploit/exploit.py"
+        ) || file
+            .name
+            .strip_prefix("target/")
+            .is_some_and(validate_target_file_name);
+        if !allowed {
+            return Err(invalid(format!(
+                "lab {}: unsafe file name {}",
+                expected_id, file.name
+            )));
+        }
+        if seen
+            .insert(file.name.as_str(), file.content.as_str())
+            .is_some()
+        {
+            return Err(invalid(format!(
+                "lab {}: duplicate file {}",
+                expected_id, file.name
+            )));
+        }
+    }
+    let map = file_map(files);
+    let get = |name: &str| map.get(name).copied().unwrap_or("");
+    let label = format!("lab {}", expected_id);
     if manifest.schema != LAB_SCHEMA {
         return Err(invalid(format!("{label}: schema must be {LAB_SCHEMA}")));
     }
-    if !is_slug(&manifest.id) || manifest.id != lab.id {
-        return Err(invalid(format!("{label}: id must match the embedded slug")));
+    if !is_slug(&manifest.id) || manifest.id != expected_id {
+        return Err(invalid(format!("{label}: id must match the lab slug")));
     }
     for (name, value, limit) in [
         ("title", manifest.title.as_str(), 160),
@@ -604,6 +1017,33 @@ fn validate_manifest(
     if !is_printable(&manifest.licenses.target) || !is_printable(&manifest.licenses.exploit) {
         return Err(invalid(format!(
             "{label}: licenses target/exploit are required"
+        )));
+    }
+    if manifest.requires.user_supplied_media {
+        if manifest.licenses.redistributable {
+            return Err(invalid(format!(
+                "{label}: user-supplied media must not be marked redistributable"
+            )));
+        }
+        if manifest.target.kind != "image" {
+            return Err(invalid(format!(
+                "{label}: user-supplied media requires an image target"
+            )));
+        }
+        let notice = manifest.requires.license_notice.as_deref();
+        if notice.is_none_or(|value| !is_printable(value) || value.len() > 500) {
+            return Err(invalid(format!(
+                "{label}: user-supplied media requires a licence notice"
+            )));
+        }
+    } else if !manifest.licenses.redistributable {
+        return Err(invalid(format!(
+            "{label}: non-redistributable targets must be declared user-supplied media"
+        )));
+    }
+    if !manifest.requires.user_supplied_media && manifest.requires.license_notice.is_some() {
+        return Err(invalid(format!(
+            "{label}: licenseNotice requires userSuppliedMedia"
         )));
     }
 
@@ -742,11 +1182,19 @@ fn validate_manifest(
     {
         return Err(invalid(format!("{label}: invalid shell argv")));
     }
-    let target_files = lab.target_files;
+    let target_file_names: Vec<&str> = files
+        .iter()
+        .filter_map(|file| file.name.strip_prefix("target/"))
+        .collect();
+    for name in &target_file_names {
+        if !validate_target_file_name(name) {
+            return Err(invalid(format!("{label}: unsafe target file {name}")));
+        }
+    }
     let has_target_file = |name: &str| {
-        target_files
+        files
             .iter()
-            .any(|file| file.name == name && !file.content.trim().is_empty())
+            .any(|file| file.name == format!("target/{name}") && !file.content.trim().is_empty())
     };
     if target.containerfile != "target/Containerfile" || !has_target_file("Containerfile") {
         return Err(invalid(format!(
@@ -761,11 +1209,12 @@ fn validate_manifest(
                 )));
             }
             if target.base_image.is_some()
+                || target.patched_base_image.is_some()
                 || target.build_args.is_some()
                 || target.patched_build_args.is_some()
             {
                 return Err(invalid(format!(
-                    "{label}: image labs cannot define build args"
+                    "{label}: image labs cannot define build args or build bases"
                 )));
             }
             if let Some(patched) = &target.patched_image {
@@ -812,6 +1261,18 @@ fn validate_manifest(
                 return Err(invalid(format!(
                     "{label}: build baseImage must be digest-pinned"
                 )));
+            }
+            if let Some(patched_base) = &target.patched_base_image {
+                if pinned_digest(patched_base).is_none() {
+                    return Err(invalid(format!(
+                        "{label}: patchedBaseImage must be digest-pinned"
+                    )));
+                }
+                if !get("target/Containerfile").contains("ARG BASE_IMAGE") {
+                    return Err(invalid(format!(
+                        "{label}: patchedBaseImage requires ARG BASE_IMAGE in the Containerfile"
+                    )));
+                }
             }
             for args in [
                 target.build_args.as_ref(),
@@ -883,18 +1344,19 @@ fn validate_manifest(
     }
 
     for (name, content, minimum) in [
-        ("README.md", lab.readme, 120),
-        ("patch.md", lab.patch, 80),
-        ("detect.md", lab.detect, 80),
-        ("exploit/exploit.py", lab.exploit, 120),
+        ("README.md", get("README.md"), 120),
+        ("patch.md", get("patch.md"), 80),
+        ("detect.md", get("detect.md"), 80),
+        ("exploit/exploit.py", get("exploit/exploit.py"), 120),
     ] {
         if content.trim().len() < minimum {
             return Err(invalid(format!("{label}: {name} is missing or too short")));
         }
     }
-    if !lab.exploit.contains("assert_target_allowed")
-        || !lab.exploit.contains("CRUCIBLE_LAB_TOKEN")
-        || !lab.exploit.contains("CRUCIBLE_LAB_CIDR")
+    let exploit = get("exploit/exploit.py");
+    if !exploit.contains("assert_target_allowed")
+        || !exploit.contains("CRUCIBLE_LAB_TOKEN")
+        || !exploit.contains("CRUCIBLE_LAB_CIDR")
     {
         return Err(invalid(format!(
             "{label}: exploit must start with the target guard"
@@ -911,28 +1373,260 @@ fn validate_manifest(
             "{label}: content paths must match the embedded layout"
         )));
     }
+    for name in map.keys() {
+        let allowed = matches!(
+            *name,
+            "lab.json"
+                | "README.md"
+                | "patch.md"
+                | "detect.md"
+                | "expected.json"
+                | "exploit/exploit.py"
+        ) || name.starts_with("target/");
+        if !allowed {
+            return Err(invalid(format!("{label}: unexpected lab file {name}")));
+        }
+    }
     Ok(())
+}
+
+fn content_from_files(
+    manifest: LabManifest,
+    expected: LabExpected,
+    files: Vec<LabFile>,
+    source: &str,
+    version: Option<String>,
+    author: Option<String>,
+    signature_status: Option<String>,
+) -> Result<LabContent, AppError> {
+    let map = file_map(&files);
+    let read = |name: &str| map.get(name).copied().unwrap_or("").to_string();
+    let target_files = files
+        .iter()
+        .filter_map(|file| {
+            file.name.strip_prefix("target/").map(|name| LabFile {
+                name: name.to_string(),
+                content: file.content.clone(),
+            })
+        })
+        .collect();
+    Ok(LabContent {
+        manifest,
+        expected,
+        readme: read("README.md"),
+        patch: read("patch.md"),
+        detect: read("detect.md"),
+        exploit: read("exploit/exploit.py"),
+        target_files,
+        files,
+        source: source.to_string(),
+        version,
+        author,
+        signature_status,
+    })
+}
+
+fn embedded_files(lab: &EmbeddedLab) -> Vec<LabFile> {
+    let mut files = vec![
+        LabFile {
+            name: "lab.json".to_string(),
+            content: lab.manifest.to_string(),
+        },
+        LabFile {
+            name: "README.md".to_string(),
+            content: lab.readme.to_string(),
+        },
+        LabFile {
+            name: "patch.md".to_string(),
+            content: lab.patch.to_string(),
+        },
+        LabFile {
+            name: "detect.md".to_string(),
+            content: lab.detect.to_string(),
+        },
+        LabFile {
+            name: "expected.json".to_string(),
+            content: lab.expected.to_string(),
+        },
+        LabFile {
+            name: "exploit/exploit.py".to_string(),
+            content: lab.exploit.to_string(),
+        },
+    ];
+    for file in lab.target_files {
+        files.push(LabFile {
+            name: format!("target/{}", file.name),
+            content: file.content.to_string(),
+        });
+    }
+    files
+}
+
+fn content_from_embedded(lab: &EmbeddedLab) -> Result<LabContent, AppError> {
+    let manifest: LabManifest = serde_json::from_str(lab.manifest)
+        .map_err(|error| invalid(format!("lab {} manifest is invalid: {error}", lab.id)))?;
+    let expected: LabExpected = serde_json::from_str(lab.expected)
+        .map_err(|error| invalid(format!("lab {} expected is invalid: {error}", lab.id)))?;
+    let files = embedded_files(lab);
+    validate_lab_files(&manifest, &expected, &files, lab.id)?;
+    content_from_files(manifest, expected, files, "embedded", None, None, None)
 }
 
 pub fn lab_contents() -> Result<Vec<LabContent>, AppError> {
     let mut contents = Vec::with_capacity(LABS.len());
     for lab in LABS {
-        let manifest: LabManifest = serde_json::from_str(lab.manifest)
-            .map_err(|error| invalid(format!("lab {} manifest is invalid: {error}", lab.id)))?;
-        let expected: LabExpected = serde_json::from_str(lab.expected)
-            .map_err(|error| invalid(format!("lab {} expected is invalid: {error}", lab.id)))?;
-        validate_manifest(&manifest, &expected, lab)?;
-        contents.push(LabContent {
-            manifest,
-            expected,
-            readme: lab.readme,
-            patch: lab.patch,
-            detect: lab.detect,
-            exploit: lab.exploit,
-            target_files: lab.target_files,
-        });
+        contents.push(content_from_embedded(lab)?);
     }
     Ok(contents)
+}
+
+pub fn load_lab_content_dir(
+    lab_root: &Path,
+    expected_id: &str,
+    source: &str,
+    version: Option<String>,
+    author: Option<String>,
+    signature_status: Option<String>,
+) -> Result<LabContent, AppError> {
+    for entry in fs::read_dir(lab_root)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let allowed = matches!(
+            name.as_str(),
+            "lab.json"
+                | "README.md"
+                | "patch.md"
+                | "detect.md"
+                | "expected.json"
+                | "exploit"
+                | "target"
+        );
+        if !allowed {
+            return Err(invalid(format!(
+                "{expected_id}: unexpected lab file {name}"
+            )));
+        }
+    }
+    let read_file = |relative: &str, limit: usize| -> Result<Option<LabFile>, AppError> {
+        let path = lab_root.join(relative);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) => {
+                if metadata.file_type().is_symlink() || !metadata.is_file() {
+                    return Err(invalid(format!(
+                        "{expected_id}: {relative} is not a regular file"
+                    )));
+                }
+                if metadata.len() as usize > limit {
+                    return Err(invalid(format!("{expected_id}: {relative} is too large")));
+                }
+                let content = fs::read_to_string(&path)
+                    .map_err(|_| invalid(format!("{expected_id}: {relative} is not UTF-8")))?;
+                Ok(Some(LabFile {
+                    name: relative.to_string(),
+                    content,
+                }))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    };
+    let mut files = Vec::new();
+    for relative in [
+        "lab.json",
+        "README.md",
+        "patch.md",
+        "detect.md",
+        "expected.json",
+        "exploit/exploit.py",
+    ] {
+        let file = read_file(relative, 256 * 1024)?
+            .ok_or_else(|| invalid(format!("{expected_id}: {relative} is missing")))?;
+        files.push(file);
+    }
+    let target_root = lab_root.join("target");
+    let metadata = fs::symlink_metadata(&target_root)
+        .map_err(|_| invalid(format!("{expected_id}: target directory is missing")))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(invalid(format!(
+            "{expected_id}: target must be a directory"
+        )));
+    }
+    let mut target_files = Vec::new();
+    collect_target_files(&target_root, "", &mut target_files)?;
+    target_files.sort_by(|left, right| left.name.cmp(&right.name));
+    if target_files.is_empty() {
+        return Err(invalid(format!("{expected_id}: target has no files")));
+    }
+    for file in target_files {
+        files.push(file);
+    }
+    let map = file_map(&files);
+    let manifest_text = map
+        .get("lab.json")
+        .ok_or_else(|| invalid(format!("{expected_id}: lab.json is missing")))?;
+    let expected_text = map
+        .get("expected.json")
+        .ok_or_else(|| invalid(format!("{expected_id}: expected.json is missing")))?;
+    let manifest: LabManifest = serde_json::from_str(manifest_text)
+        .map_err(|error| invalid(format!("{expected_id}: lab.json is invalid: {error}")))?;
+    let expected: LabExpected = serde_json::from_str(expected_text)
+        .map_err(|error| invalid(format!("{expected_id}: expected.json is invalid: {error}")))?;
+    validate_lab_files(&manifest, &expected, &files, expected_id)?;
+    content_from_files(
+        manifest,
+        expected,
+        files,
+        source,
+        version,
+        author,
+        signature_status,
+    )
+}
+
+fn collect_target_files(
+    root: &Path,
+    prefix: &str,
+    output: &mut Vec<LabFile>,
+) -> Result<(), AppError> {
+    if output.len() >= 64 {
+        return Err(invalid("lab target contains too many files"));
+    }
+    let entries = fs::read_dir(root)?;
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let relative = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if !validate_target_file_name(&relative) {
+            return Err(invalid(format!("unsafe lab target file name: {relative}")));
+        }
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(invalid(format!("lab target file is a symlink: {relative}")));
+        }
+        if metadata.is_dir() {
+            collect_target_files(&path, &relative, output)?;
+        } else if metadata.is_file() {
+            if metadata.len() as usize > 256 * 1024 {
+                return Err(invalid(format!("lab target file is too large: {relative}")));
+            }
+            let content = fs::read_to_string(&path)
+                .map_err(|_| invalid(format!("lab target file is not UTF-8: {relative}")))?;
+            output.push(LabFile {
+                name: format!("target/{relative}"),
+                content,
+            });
+        } else {
+            return Err(invalid(format!(
+                "lab target file is not regular: {relative}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub fn catalog() -> Result<LabCatalogFile, AppError> {
@@ -976,35 +1670,60 @@ pub fn catalog() -> Result<LabCatalogFile, AppError> {
     Ok(catalog)
 }
 
-pub fn find_content(lab_id: &str) -> Result<LabContent, AppError> {
-    lab_contents()?
-        .into_iter()
-        .find(|lab| lab.manifest.id == lab_id)
-        .ok_or_else(|| invalid(format!("unknown lab: {lab_id}")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn clone_lab(lab: &EmbeddedLab) -> (LabManifest, LabExpected) {
+    fn embedded_lab(id: &str) -> &'static EmbeddedLab {
+        LABS.iter().find(|lab| lab.id == id).expect("lab")
+    }
+
+    fn clone_lab(id: &str) -> (LabManifest, LabExpected, Vec<LabFile>) {
+        let lab = embedded_lab(id);
         let manifest: LabManifest = serde_json::from_str(lab.manifest).expect("manifest");
         let expected: LabExpected = serde_json::from_str(lab.expected).expect("expected");
-        (manifest, expected)
+        (manifest, expected, embedded_files(lab))
     }
 
     #[test]
     fn embedded_lab_content_and_catalog_are_valid() {
         let labs = lab_contents().expect("labs");
-        assert_eq!(labs.len(), 11);
-        assert!(labs.iter().any(|lab| lab.manifest.id == "reflected-xss"));
+        assert_eq!(labs.len(), 29);
+        for id in [
+            "reflected-xss",
+            "stored-xss",
+            "dom-xss",
+            "csrf",
+            "ssrf",
+            "auth-idor",
+            "deserialization",
+            "nextjs-middleware",
+            "tomcat-partial-put",
+            "struts2-s2-045",
+            "ofbiz-auth-bypass",
+            "gitlab-file-read",
+            "teamcity-bypass",
+            "weblogic-console",
+            "sambacry",
+            "heartbleed",
+            "erlang-ssh",
+            "wordpress-wp2shell",
+            "tomcat-tribes",
+        ] {
+            assert!(labs.iter().any(|lab| lab.manifest.id == id), "missing {id}");
+        }
         assert!(labs.iter().any(|lab| lab.manifest.id == "vsftpd-backdoor"));
         assert!(
             labs.iter()
                 .any(|lab| lab.manifest.destructive == "availability")
         );
+        assert!(
+            labs.iter()
+                .any(|lab| lab.manifest.requires.user_supplied_media
+                    && !lab.manifest.licenses.redistributable)
+        );
         let catalog = catalog().expect("catalog");
-        assert_eq!(catalog.paths.len(), 3);
+        assert!(catalog.paths.len() >= 4);
         assert!(
             catalog
                 .paths
@@ -1015,45 +1734,89 @@ mod tests {
 
     #[test]
     fn manifest_validation_rejects_unsafe_or_incomplete_labs() {
-        let lab = LABS
-            .iter()
-            .find(|lab| lab.id == "reflected-xss")
-            .expect("lab");
-        let (mut manifest, expected) = clone_lab(lab);
+        let lab = embedded_lab("reflected-xss");
+        let (mut manifest, expected, files) = clone_lab("reflected-xss");
         manifest.network.internal = false;
-        assert!(validate_manifest(&manifest, &expected, lab).is_err());
-        let (mut manifest, _) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected, &files, lab.id).is_err());
+        let (mut manifest, _, files) = clone_lab("reflected-xss");
         manifest.network.publish = "all".to_string();
-        assert!(validate_manifest(&manifest, &expected, lab).is_err());
-        let (mut manifest, _) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected, &files, lab.id).is_err());
+        let (mut manifest, _, files) = clone_lab("reflected-xss");
         manifest.target.base_image = Some("docker.io/library/python:3.12-alpine".to_string());
-        assert!(validate_manifest(&manifest, &expected, lab).is_err());
-        let (mut manifest, _) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected, &files, lab.id).is_err());
+        let (mut manifest, _, files) = clone_lab("reflected-xss");
         manifest.limits.memory_swap_mb = manifest.limits.memory_mb + 1;
-        assert!(validate_manifest(&manifest, &expected, lab).is_err());
-        let (mut manifest, _) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected, &files, lab.id).is_err());
+        let (mut manifest, _, files) = clone_lab("reflected-xss");
         manifest.licenses.notes = "Copied from CC BY-NC-SA 4.0".to_string();
-        assert!(validate_manifest(&manifest, &expected, lab).is_err());
-        let (mut manifest, _) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected, &files, lab.id).is_err());
+        let (mut manifest, _, files) = clone_lab("reflected-xss");
         manifest.destructive = "availability".to_string();
         manifest.warning = None;
-        assert!(validate_manifest(&manifest, &expected, lab).is_err());
-        let (mut manifest, _) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected, &files, lab.id).is_err());
+        let (mut manifest, _, files) = clone_lab("reflected-xss");
         manifest.tests.retain(|test| test != "T5");
-        assert!(validate_manifest(&manifest, &expected, lab).is_err());
-        let (_, mut expected_bad) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected, &files, lab.id).is_err());
+        let (manifest, mut expected_bad, files) = clone_lab("reflected-xss");
         expected_bad.vulnerable.marker.clear();
-        let (manifest, _) = clone_lab(lab);
-        assert!(validate_manifest(&manifest, &expected_bad, lab).is_err());
-        let (_, mut expected_limits) = clone_lab(lab);
+        assert!(validate_lab_files(&manifest, &expected_bad, &files, lab.id).is_err());
+        let (manifest, mut expected_limits, files) = clone_lab("reflected-xss");
         expected_limits.limits.pids += 1;
-        let (manifest, _) = clone_lab(lab);
-        assert!(validate_manifest(&manifest, &expected_limits, lab).is_err());
+        assert!(validate_lab_files(&manifest, &expected_limits, &files, lab.id).is_err());
+    }
+
+    #[test]
+    fn capability_gates_validate_user_media_licensing_and_patched_bases() {
+        let lab = embedded_lab("teamcity-bypass");
+        let (manifest, expected, files) = clone_lab("teamcity-bypass");
+        validate_lab_files(&manifest, &expected, &files, lab.id).expect("valid user-supplied lab");
+        let (mut bad, _, files) = clone_lab("teamcity-bypass");
+        bad.licenses.redistributable = true;
+        assert!(validate_lab_files(&bad, &expected, &files, lab.id).is_err());
+        let (mut bad, _, files) = clone_lab("teamcity-bypass");
+        bad.requires.license_notice = None;
+        assert!(validate_lab_files(&bad, &expected, &files, lab.id).is_err());
+        let (mut bad, _, files) = clone_lab("teamcity-bypass");
+        bad.requires.user_supplied_media = false;
+        assert!(validate_lab_files(&bad, &expected, &files, lab.id).is_err());
+        let (mut bad, _, files) = clone_lab("reflected-xss");
+        bad.licenses.redistributable = false;
+        assert!(validate_lab_files(&bad, &expected, &files, lab.id).is_err());
+        let lab = embedded_lab("tomcat-partial-put");
+        let (manifest, expected, files) = clone_lab("tomcat-partial-put");
+        validate_lab_files(&manifest, &expected, &files, lab.id).expect("patched base lab");
+        let (mut bad, _, mut files) = clone_lab("tomcat-partial-put");
+        bad.target.patched_base_image = Some("docker.io/library/tomcat:9.0.99".to_string());
+        assert!(validate_lab_files(&bad, &expected, &files, lab.id).is_err());
+        for file in files.iter_mut() {
+            if file.name == "target/Containerfile" {
+                file.content =
+                    "FROM docker.io/library/tomcat@sha256:".to_string() + &"a".repeat(64) + "\n";
+            }
+        }
+        assert!(validate_lab_files(&bad, &expected, &files, lab.id).is_err());
+    }
+
+    #[test]
+    fn target_file_names_are_relative_and_flat_or_nested_without_traversal() {
+        assert!(validate_target_file_name("Containerfile"));
+        assert!(validate_target_file_name("pages/index.js"));
+        assert!(!validate_target_file_name("../escape"));
+        assert!(!validate_target_file_name("/etc/passwd"));
+        assert!(!validate_target_file_name("pages/../../escape"));
+        assert!(!validate_target_file_name("bad name"));
+        assert!(!validate_target_file_name("bad\\name"));
+        assert!(!validate_target_file_name(""));
     }
 
     #[test]
     fn pinned_digest_rejects_tags_and_malformed_digests() {
-        assert!(pinned_digest("docker.io/library/php@sha256:60111400ff77bdc44fa79b4f072afe49a42abba71e0846ad496be4761dc9c11a").is_some());
+        assert!(
+            pinned_digest(
+                "docker.io/library/php@sha256:60111400ff77bdc44fa79b4f072afe49a42abba71e0846ad496be4761dc9c11a"
+            )
+            .is_some()
+        );
         assert!(pinned_digest("docker.io/library/php:8.4.26-apache").is_none());
         assert!(pinned_digest("docker.io/library/php@sha256:xyz").is_none());
         assert!(
@@ -1061,6 +1824,52 @@ mod tests {
                 "-bad@sha256:60111400ff77bdc44fa79b4f072afe49a42abba71e0846ad496be4761dc9c11a"
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn lab_directory_loader_round_trips_embedded_content_and_rejects_extras() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let content = lab_contents()
+            .expect("labs")
+            .into_iter()
+            .find(|lab| lab.manifest.id == "nextjs-middleware")
+            .expect("lab");
+        for file in &content.files {
+            let path = directory.path().join(&file.name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("parent");
+            }
+            fs::write(&path, &file.content).expect("write");
+        }
+        let loaded = load_lab_content_dir(
+            directory.path(),
+            "nextjs-middleware",
+            "installed",
+            None,
+            None,
+            None,
+        )
+        .expect("load");
+        assert_eq!(loaded.manifest.id, "nextjs-middleware");
+        assert!(
+            loaded
+                .files
+                .iter()
+                .any(|file| file.name == "target/pages/admin.js")
+        );
+        let extra = directory.path().join("extra.txt");
+        fs::write(&extra, "extra").expect("extra");
+        assert!(
+            load_lab_content_dir(
+                directory.path(),
+                "nextjs-middleware",
+                "installed",
+                None,
+                None,
+                None
+            )
+            .is_err()
         );
     }
 }

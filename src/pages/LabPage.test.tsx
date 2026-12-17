@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { LabController } from "../features/lab/useLab";
 import type {
@@ -12,6 +12,10 @@ import { LabPage } from "./LabPage";
 
 const reflected: LabCatalogEntry = {
   id: "reflected-xss",
+  source: "embedded",
+  version: null,
+  userSuppliedMedia: false,
+  licenseNotice: null,
   title: "Reflected XSS: output encoding at the sink",
   conceptId: "web.xss.reflected",
   track: "Web & API",
@@ -37,6 +41,10 @@ const reflected: LabCatalogEntry = {
 
 const php2shell: LabCatalogEntry = {
   id: "php2shell",
+  source: "embedded",
+  version: null,
+  userSuppliedMedia: false,
+  licenseNotice: null,
   title: "PHP2Shell: worker state after an OOM longjmp",
   conceptId: "web.memory.php2shell",
   track: "Web & API",
@@ -141,6 +149,7 @@ const detail: LabDetailView = {
     blastRadius: "Only the disposable target container on its internal lab network.",
     licensePolicy: "original",
     licenses: { target: "GPL-3.0", exploit: "GPL-3.0", redistributable: true, notes: "original" },
+    requires: { userSuppliedMedia: false, licenseNotice: null },
     tests: ["T1", "T2", "T3", "T4", "T5", "T7"],
     target: {
       type: "container",
@@ -151,6 +160,7 @@ const detail: LabDetailView = {
       patchedImage: null,
       patchedRecipe: null,
       baseImage: "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+      patchedBaseImage: null,
       containerfile: "target/Containerfile",
       buildArgs: { VARIANT: "vulnerable" },
       patchedBuildArgs: { VARIANT: "patched" },
@@ -209,6 +219,15 @@ const detail: LabDetailView = {
     patched: { ...builtPlan, variant: "patched", reference: "localhost/crucible-lab-reflected-xss-patched:local" },
     attacker: { ...builtPlan, variant: "attacker", reference: "python-image" },
   },
+  source: "embedded",
+  version: null,
+  author: null,
+  signatureStatus: null,
+  editable: false,
+  userSuppliedMedia: false,
+  licenseNotice: null,
+  licenseAcknowledged: true,
+  files: [],
 };
 
 const pendingDetail: LabDetailView = {
@@ -285,6 +304,7 @@ function controller(overrides: Partial<LabController> = {}): LabController {
     detailLoading: false,
     selectedLabId: "reflected-xss",
     sessions: [activeSession],
+    packages: [],
     activeSessionId: "lab-1",
     isolation: null,
     shellSessionId: null,
@@ -310,6 +330,13 @@ function controller(overrides: Partial<LabController> = {}): LabController {
     markProgress: vi.fn(async () => undefined),
     openShell: vi.fn(async () => undefined),
     closeShell: vi.fn(async () => undefined),
+    acknowledgeMedia: vi.fn(async () => undefined),
+    authorCreate: vi.fn(async () => null),
+    authorSaveFile: vi.fn(async () => undefined),
+    exportPackage: vi.fn(async () => null),
+    previewPackage: vi.fn(async () => null),
+    importPackage: vi.fn(async () => null),
+    removePackage: vi.fn(async () => undefined),
     clearMessages: vi.fn(),
     ...overrides,
   };
@@ -461,5 +488,142 @@ describe("LabPage", () => {
     expect(lab.cleanupOrphans).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Refresh/i }));
     expect(lab.refresh).toHaveBeenCalledWith("scratch");
+  });
+
+  it("gates user-supplied licensed media behind the licence acknowledgement", () => {
+    const notice = "Proprietary image; supply both pinned images locally.";
+    const supplied: LabDetailView = {
+      ...detail,
+      entry: {
+        ...reflected,
+        id: "teamcity-bypass",
+        title: "TeamCity bypass",
+        userSuppliedMedia: true,
+        licenseNotice: notice,
+      },
+      userSuppliedMedia: true,
+      licenseNotice: notice,
+      licenseAcknowledged: false,
+    };
+    const lab = controller({ detail: supplied, selectedLabId: "teamcity-bypass" });
+    renderPage(lab);
+    expect(screen.getAllByText(/User-supplied licensed media/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(notice)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start vulnerable target/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Acknowledge licence and local media/i }));
+    expect(lab.acknowledgeMedia).toHaveBeenCalledWith("teamcity-bypass");
+    cleanup();
+    const acknowledged = controller({
+      detail: { ...supplied, licenseAcknowledged: true },
+      selectedLabId: "teamcity-bypass",
+    });
+    renderPage(acknowledged);
+    expect(screen.getByText(/Licence acknowledged/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start vulnerable target/i })).not.toBeDisabled();
+  });
+
+  it("creates edits and exports authored labs and inspects packages before import", async () => {
+    const authored: LabDetailView = {
+      ...detail,
+      entry: { ...reflected, id: "my-first-lab", title: "My first lab", source: "authored", version: "0.1.0" },
+      source: "authored",
+      version: "0.1.0",
+      author: "local author",
+      signatureStatus: "unsigned",
+      editable: true,
+      files: [
+        { name: "lab.json", content: "{}" },
+        { name: "README.md", content: "# My first lab" },
+      ],
+    };
+    const preview = {
+      path: "/tmp/import-one.crucible",
+      sha256: "22".repeat(32),
+      sizeBytes: 2048,
+      manifest: {
+        schema: "crucible.lab-package/v1",
+        version: "1.0.0",
+        title: "Imported package",
+        author: "Teacher",
+        license: "GPL-3.0-or-later",
+        minAppVersion: "0.1.0",
+        runtime: "podman",
+        labs: [{ id: "import-one", version: "1.0.0", title: "Imported lab" }],
+        signerPublicKey: null,
+      },
+      labs: [
+        {
+          id: "import-one",
+          version: "1.0.0",
+          title: "Imported lab",
+          conceptId: "web.authoring.import-one",
+          track: "Web & API",
+          tier: "T1",
+          destructive: "none",
+          userSuppliedMedia: false,
+        },
+      ],
+      files: ["manifest.json", "checksums.sha256", "labs/import-one/lab.json"],
+      signatureStatus: "unsigned",
+      signerPublicKey: null,
+      signerFingerprint: null,
+      keyPinned: false,
+    };
+    const lab = controller({
+      detail: authored,
+      selectedLabId: "my-first-lab",
+      packages: [
+        {
+          labId: "my-first-lab",
+          version: "0.1.0",
+          title: "My first lab",
+          author: "local author",
+          license: "GPL-3.0-or-later",
+          packageSha256: "00".repeat(32),
+          signerPublicKey: null,
+          signatureStatus: "unsigned",
+          source: "authored",
+          installedAt: 100,
+        },
+      ],
+      previewPackage: vi.fn(async () => preview),
+      exportPackage: vi.fn(async () => ({
+        path: "/tmp/crucible-demo/my-first-lab-1.0.0.crucible",
+        sha256: "11".repeat(32),
+        sizeBytes: 2048,
+        signed: true,
+        signerPublicKey: "ab".repeat(32),
+        signerFingerprint: "0123456789abcdef",
+        manifest: {
+          ...preview.manifest,
+          title: "My first lab",
+          labs: [{ id: "my-first-lab", version: "1.0.0", title: "My first lab" }],
+          signerPublicKey: "ab".repeat(32),
+        },
+      })),
+    });
+    renderPage(lab);
+    fireEvent.change(screen.getByLabelText("Lab id"), { target: { value: "new-lab" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New lab" } });
+    fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Summary text" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create authored lab/i }));
+    await waitFor(() => expect(lab.authorCreate).toHaveBeenCalledWith("new-lab", "New lab", "Summary text"));
+    fireEvent.click(screen.getByRole("button", { name: "README.md" }));
+    fireEvent.change(screen.getByLabelText("Editing README.md"), { target: { value: "# Updated" } });
+    fireEvent.click(screen.getByRole("button", { name: /Validate and save file/i }));
+    expect(lab.authorSaveFile).toHaveBeenCalledWith("my-first-lab", "README.md", "# Updated");
+    fireEvent.click(screen.getByRole("button", { name: /Export .crucible/i }));
+    await waitFor(() =>
+      expect(lab.exportPackage).toHaveBeenCalledWith("my-first-lab", "1.0.0", "Local Author", "GPL-3.0-or-later", true),
+    );
+    fireEvent.change(screen.getByLabelText(/Package path/i), { target: { value: "/tmp/import-one.crucible" } });
+    fireEvent.click(screen.getByRole("button", { name: /Inspect package/i }));
+    await waitFor(() => expect(lab.previewPackage).toHaveBeenCalledWith("/tmp/import-one.crucible"));
+    expect(await screen.findByText(/Imported package/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Trust this unsigned package once/i));
+    fireEvent.click(screen.getByRole("button", { name: /Install selected labs/i }));
+    await waitFor(() =>
+      expect(lab.importPackage).toHaveBeenCalledWith("/tmp/import-one.crucible", ["import-one"], true, false),
+    );
   });
 });

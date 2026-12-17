@@ -20,6 +20,10 @@ import {
 const labs: LabCatalogEntry[] = [
   {
     id: "reflected-xss",
+    source: "embedded",
+    version: null,
+    userSuppliedMedia: false,
+    licenseNotice: null,
     title: "Reflected XSS",
     conceptId: "web.xss.reflected",
     track: "Web & API",
@@ -44,6 +48,10 @@ const labs: LabCatalogEntry[] = [
   },
   {
     id: "php2shell",
+    source: "embedded",
+    version: null,
+    userSuppliedMedia: false,
+    licenseNotice: null,
     title: "PHP2Shell",
     conceptId: "web.memory.php2shell",
     track: "Web & API",
@@ -68,6 +76,10 @@ const labs: LabCatalogEntry[] = [
   },
   {
     id: "stack-overflow",
+    source: "embedded",
+    version: null,
+    userSuppliedMedia: false,
+    licenseNotice: null,
     title: "Stack overflow",
     conceptId: "memory.stack.overflow",
     track: "Memory & Binary",

@@ -67,6 +67,7 @@ import {
   wifiRecover,
   setActiveProject,
   setBlePrivacyLevel,
+  setLabPackagePolicy,
   setSafetyMode,
   type Adapter,
   type BlePrivacyLevel,
@@ -194,6 +195,7 @@ function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [safetySaving, setSafetySaving] = useState(false);
   const [blePrivacySaving, setBlePrivacySaving] = useState(false);
+  const [labPackagePolicySaving, setLabPackagePolicySaving] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [termsError, setTermsError] = useState("");
   const [projects, setProjects] = useState<Project[]>([SCRATCH_PROJECT]);
@@ -784,6 +786,22 @@ function App() {
       setActionError(`BLE privacy was not changed. ${describeError(error)}`);
     } finally {
       setBlePrivacySaving(false);
+    }
+  }
+
+
+  async function handleLabPackagePolicyChange(allowUnsigned: boolean) {
+    if (!settings || settings.allow_unsigned_lab_packages === allowUnsigned || labPackagePolicySaving) return;
+    setLabPackagePolicySaving(true);
+    try {
+      await setLabPackagePolicy(allowUnsigned);
+      setSettings((current) =>
+        current ? { ...current, allow_unsigned_lab_packages: allowUnsigned } : current,
+      );
+    } catch (error) {
+      setActionError(`Lab package policy failed: ${describeError(error)}`);
+    } finally {
+      setLabPackagePolicySaving(false);
     }
   }
 
@@ -1513,12 +1531,16 @@ function App() {
                 theme={theme}
                 safetySaving={safetySaving}
                 blePrivacySaving={blePrivacySaving}
+                labPackagePolicySaving={labPackagePolicySaving}
                 onThemeChange={handleThemeChange}
                 onSafetyModeChange={(next) => {
                   void handleSafetyModeChange(next);
                 }}
                 onBlePrivacyChange={(next) => {
                   void handleBlePrivacyChange(next);
+                }}
+                onLabPackagePolicyChange={(next) => {
+                  void handleLabPackagePolicyChange(next);
                 }}
               />
             </Suspense>

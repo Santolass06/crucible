@@ -14,16 +14,17 @@ desktop product built around four surfaces:
 4. **Metasploit** — the installed `msfconsole` as a standard tool, with curated
    presets, module browser, `msfvenom`, sessions, and explicit user modules.
 
-Status: **Sprint 10 / M4B complete**. The shell, terminal, Nmap, local network,
+Status: **Sprint 13 / M5B complete**. The shell, terminal, Nmap, local network,
 Nuclei, Arsenal, twelve-entry CVE pack, Home Network Audit, WiFi isolation,
-Hydra, Cameradar, project reports, Metasploit normal/lab profiles and the
-rootless Podman lab foundation (catalog, eleven labs, three live-proven pilots,
-embedded target shell, reset/replay and isolation probe) are implemented and
-gate-green. M5 (BLE/WhisperPair and GeoMac) is next. See
-[`plan/sprint-10.md`](plan/sprint-10.md),
-[`docs/proof/sprint-10-lab.md`](docs/proof/sprint-10-lab.md),
-[`plan/sprint-09.md`](plan/sprint-09.md), [`plan/CONTEXT.md`](plan/CONTEXT.md)
-and [`plan/roadmap.md`](plan/roadmap.md).
+Hydra, Cameradar, project reports, Metasploit normal/lab profiles, BLE /
+WhisperPair and GeoMac, HFP capture/privacy levels and the rootless Podman lab
+library (catalog, 29 labs, three live-proven pilots, six live-proven concept
+labs, Tier 1/2 CVE content, capability gates, `.crucible` authoring/import/
+export with Ed25519 signatures, embedded target shell, reset/replay and
+isolation probe) are implemented and gate-green. M6 packaging/release is next.
+See [`plan/sprint-13.md`](plan/sprint-13.md),
+[`docs/proof/sprint-13-lab-library.md`](docs/proof/sprint-13-lab-library.md),
+[`plan/CONTEXT.md`](plan/CONTEXT.md) and [`plan/roadmap.md`](plan/roadmap.md).
 
 ## Stack
 

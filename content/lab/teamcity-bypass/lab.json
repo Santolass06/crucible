@@ -1,0 +1,121 @@
+{
+  "schema": "crucible.lab/v1",
+  "id": "teamcity-bypass",
+  "title": "TeamCity alternate path: ;.jsp bypasses the auth filter",
+  "conceptId": "web.authbypass.teamcity",
+  "track": "Web & API",
+  "tier": "T2",
+  "catalogTier": 2,
+  "difficulty": "intermediate",
+  "effort": "M",
+  "timeMinutes": 60,
+  "recommended": false,
+  "prerequisites": [
+    "reflected-xss"
+  ],
+  "cves": [
+    "CVE-2024-27198"
+  ],
+  "cvss": 9.8,
+  "kev": true,
+  "category": "web",
+  "summary": "A path parameter ending in ;.jsp is treated as a static resource by the filter but dispatched to an admin servlet; the patched release fixes the dispatcher.",
+  "destructive": "execution",
+  "crashExpected": false,
+  "warning": "The full exploit can execute a command or deploy code inside the disposable target container only.",
+  "blastRadius": "Only the disposable TeamCity container; user-supplied licensed images stay local.",
+  "licensePolicy": "compat-gpl3",
+  "licenses": {
+    "target": "Proprietary JetBrains TeamCity; user-supplied licensed images are never redistributed or pulled.",
+    "exploit": "GPL-3.0-or-later (original Crucible reimplementation from the public advisory).",
+    "redistributable": false,
+    "notes": "No unlicensed PoC code is copied; the exploit is a reimplementation with its target guard."
+  },
+  "requires": {
+    "userSuppliedMedia": true,
+    "licenseNotice": "JetBrains TeamCity is proprietary. Supply the vulnerable and patched pinned images from your own licensed media; Crucible never pulls or redistributes them, and starting requires this acknowledgement."
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 2.0,
+    "minCpus": 1.0,
+    "memoryMb": 4096,
+    "minMemoryMb": 2048,
+    "memorySwapMb": 4096,
+    "pids": 1024,
+    "nofile": 4096,
+    "diskMb": 4096,
+    "runtimeMaxSec": 1200,
+    "stopTimeoutSec": 20
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 256,
+    "pids": 128,
+    "timeoutSec": 120
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64"
+    ],
+    "kind": "image",
+    "image": "docker.io/vulhub/teamcity@sha256:5afb2a6013a45045291e8182d3cc1c1a9c43d5741984f09ba7046c1c68eb23bd",
+    "patchedImage": "docker.io/jetbrains/teamcity-server@sha256:9606bd977f447b80cf8ffa0d8afe350db33bc74f07db1b7f3d88a4d0c427040d",
+    "patchedRecipe": null,
+    "baseImage": null,
+    "patchedBaseImage": null,
+    "containerfile": "target/Containerfile",
+    "buildArgs": null,
+    "patchedBuildArgs": null,
+    "containerPort": 8111,
+    "health": {
+      "type": "http",
+      "path": "/login.html",
+      "expectStatus": 200,
+      "timeoutSec": 180
+    },
+    "shell": [
+      "/bin/sh"
+    ]
+  },
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

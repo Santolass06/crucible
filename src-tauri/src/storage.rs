@@ -17,7 +17,7 @@ use crate::tools::ToolReport;
 pub const SCRATCH_PROJECT_ID: &str = "scratch";
 pub const SCRATCH_PROJECT_NAME: &str = "Scratch";
 
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -390,6 +390,31 @@ CREATE TABLE IF NOT EXISTS ble_hfp_recordings (
     finished_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ble_hfp_recordings_project_idx ON ble_hfp_recordings(project_id, started_at DESC);
+CREATE TABLE IF NOT EXISTS lab_packages (
+    lab_id TEXT NOT NULL,
+    version TEXT NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL,
+    license TEXT NOT NULL,
+    package_sha256 TEXT NOT NULL,
+    signer_public_key TEXT,
+    signature_status TEXT NOT NULL,
+    source TEXT NOT NULL,
+    installed_at INTEGER NOT NULL,
+    PRIMARY KEY (lab_id, version)
+);
+CREATE TABLE IF NOT EXISTS lab_trusted_keys (
+    author TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    pinned_at INTEGER NOT NULL,
+    PRIMARY KEY (author, public_key)
+);
+CREATE TABLE IF NOT EXISTS lab_media_acks (
+    lab_id TEXT PRIMARY KEY,
+    notice_hash TEXT NOT NULL,
+    acknowledged_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lab_packages_installed_idx ON lab_packages(installed_at DESC, lab_id ASC);
 ";
 
 const SEARCH_SQL: &str = "SELECT kind, ref_id, project_id, title, \
@@ -1071,6 +1096,37 @@ pub struct LabImageRecord {
     pub image_ref: String,
     pub digest: String,
     pub approved_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabPackageRecord {
+    pub lab_id: String,
+    pub version: String,
+    pub title: String,
+    pub author: String,
+    pub license: String,
+    pub package_sha256: String,
+    pub signer_public_key: Option<String>,
+    pub signature_status: String,
+    pub source: String,
+    pub installed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabTrustedKeyRecord {
+    pub author: String,
+    pub public_key: String,
+    pub pinned_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabMediaAckRecord {
+    pub lab_id: String,
+    pub notice_hash: String,
+    pub acknowledged_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2834,6 +2890,228 @@ impl Store {
         })
     }
 
+    pub fn insert_lab_package(&self, record: &LabPackageRecord) -> Result<(), AppError> {
+        validate_lab_package(record)?;
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO lab_packages (lab_id, version, title, author, license, \
+                 package_sha256, signer_public_key, signature_status, source, installed_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    record.lab_id,
+                    record.version,
+                    record.title,
+                    record.author,
+                    record.license,
+                    record.package_sha256,
+                    record.signer_public_key,
+                    record.signature_status,
+                    record.source,
+                    record.installed_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn update_authored_lab_package(&self, record: &LabPackageRecord) -> Result<(), AppError> {
+        validate_lab_package(record)?;
+        if record.source != "authored" {
+            return Err(AppError::invalid("only authored packages can be updated"));
+        }
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE lab_packages SET title = ?3, author = ?4, license = ?5, \
+                 signature_status = ?6 WHERE lab_id = ?1 AND version = ?2 AND source = 'authored'",
+                params![
+                    record.lab_id,
+                    record.version,
+                    record.title,
+                    record.author,
+                    record.license,
+                    record.signature_status
+                ],
+            )?;
+            if changed == 0 {
+                return Err(AppError::invalid(format!(
+                    "unknown authored lab package: {} {}",
+                    record.lab_id, record.version
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn list_lab_packages(&self) -> Result<Vec<LabPackageRecord>, AppError> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT lab_id, version, title, author, license, package_sha256, \
+                 signer_public_key, signature_status, source, installed_at \
+                 FROM lab_packages ORDER BY installed_at DESC, lab_id ASC, version ASC",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok(LabPackageRecord {
+                    lab_id: row.get(0)?,
+                    version: row.get(1)?,
+                    title: row.get(2)?,
+                    author: row.get(3)?,
+                    license: row.get(4)?,
+                    package_sha256: row.get(5)?,
+                    signer_public_key: row.get(6)?,
+                    signature_status: row.get(7)?,
+                    source: row.get(8)?,
+                    installed_at: row.get(9)?,
+                })
+            })?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn get_lab_package(
+        &self,
+        lab_id: &str,
+        version: &str,
+    ) -> Result<Option<LabPackageRecord>, AppError> {
+        validate_audit_id("lab package lab id", lab_id)?;
+        validate_lab_version(version)?;
+        self.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT lab_id, version, title, author, license, package_sha256, \
+                     signer_public_key, signature_status, source, installed_at \
+                     FROM lab_packages WHERE lab_id = ?1 AND version = ?2",
+                    params![lab_id, version],
+                    |row| {
+                        Ok(LabPackageRecord {
+                            lab_id: row.get(0)?,
+                            version: row.get(1)?,
+                            title: row.get(2)?,
+                            author: row.get(3)?,
+                            license: row.get(4)?,
+                            package_sha256: row.get(5)?,
+                            signer_public_key: row.get(6)?,
+                            signature_status: row.get(7)?,
+                            source: row.get(8)?,
+                            installed_at: row.get(9)?,
+                        })
+                    },
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn delete_lab_package(&self, lab_id: &str, version: &str) -> Result<(), AppError> {
+        validate_audit_id("lab package lab id", lab_id)?;
+        validate_lab_version(version)?;
+        self.with_connection(|connection| {
+            connection.execute(
+                "DELETE FROM lab_packages WHERE lab_id = ?1 AND version = ?2",
+                params![lab_id, version],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn pin_lab_trusted_key(
+        &self,
+        author: &str,
+        public_key: &str,
+        pinned_at: i64,
+    ) -> Result<(), AppError> {
+        validate_audit_text("lab package author", author, 1, 100)?;
+        validate_lab_public_key(public_key)?;
+        if pinned_at <= 0 {
+            return Err(AppError::invalid("lab trusted key timestamp is invalid"));
+        }
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO lab_trusted_keys (author, public_key, pinned_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(author, public_key) DO UPDATE SET pinned_at = excluded.pinned_at",
+                params![author, public_key, pinned_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn is_lab_key_pinned(&self, author: &str, public_key: &str) -> Result<bool, AppError> {
+        validate_audit_text("lab package author", author, 1, 100)?;
+        validate_lab_public_key(public_key)?;
+        self.with_connection(|connection| {
+            let count: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM lab_trusted_keys WHERE author = ?1 AND public_key = ?2",
+                params![author, public_key],
+                |row| row.get(0),
+            )?;
+            Ok(count > 0)
+        })
+    }
+
+    pub fn list_lab_trusted_keys(&self) -> Result<Vec<LabTrustedKeyRecord>, AppError> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT author, public_key, pinned_at FROM lab_trusted_keys \
+                 ORDER BY pinned_at DESC, author ASC",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok(LabTrustedKeyRecord {
+                    author: row.get(0)?,
+                    public_key: row.get(1)?,
+                    pinned_at: row.get(2)?,
+                })
+            })?;
+            let mut records = Vec::new();
+            for record in rows {
+                records.push(record?);
+            }
+            Ok(records)
+        })
+    }
+
+    pub fn acknowledge_lab_media(
+        &self,
+        lab_id: &str,
+        notice_hash: &str,
+        acknowledged_at: i64,
+    ) -> Result<(), AppError> {
+        validate_audit_id("lab media lab id", lab_id)?;
+        validate_sha256_text("lab media notice hash", notice_hash)?;
+        if acknowledged_at <= 0 {
+            return Err(AppError::invalid(
+                "lab media acknowledgement timestamp is invalid",
+            ));
+        }
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO lab_media_acks (lab_id, notice_hash, acknowledged_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(lab_id) DO UPDATE SET notice_hash = excluded.notice_hash, \
+                 acknowledged_at = excluded.acknowledged_at",
+                params![lab_id, notice_hash, acknowledged_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn is_lab_media_acknowledged(
+        &self,
+        lab_id: &str,
+        notice_hash: &str,
+    ) -> Result<bool, AppError> {
+        validate_audit_id("lab media lab id", lab_id)?;
+        validate_sha256_text("lab media notice hash", notice_hash)?;
+        self.with_connection(|connection| {
+            let count: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM lab_media_acks WHERE lab_id = ?1 AND notice_hash = ?2",
+                params![lab_id, notice_hash],
+                |row| row.get(0),
+            )?;
+            Ok(count > 0)
+        })
+    }
+
     pub fn index_document(
         &self,
         kind: SearchKind,
@@ -4081,6 +4359,65 @@ fn validate_lab_session(record: &LabSessionRecord) -> Result<(), AppError> {
     Ok(())
 }
 
+pub(crate) fn validate_lab_version(version: &str) -> Result<(), AppError> {
+    let parts: Vec<&str> = version.split('.').collect();
+    if parts.is_empty()
+        || parts.len() > 3
+        || parts.iter().any(|part| {
+            part.is_empty()
+                || part.len() > 6
+                || !part.chars().all(|character| character.is_ascii_digit())
+        })
+    {
+        return Err(AppError::invalid(
+            "lab package version must be numeric dot form",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_lab_public_key(public_key: &str) -> Result<(), AppError> {
+    if public_key.len() != 64
+        || !public_key
+            .chars()
+            .all(|character| character.is_ascii_digit() || ('a'..='f').contains(&character))
+    {
+        return Err(AppError::invalid(
+            "lab public key must be 32 lowercase hex bytes",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_lab_package(record: &LabPackageRecord) -> Result<(), AppError> {
+    validate_audit_id("lab package lab id", &record.lab_id)?;
+    validate_lab_version(&record.version)?;
+    validate_audit_text("lab package title", &record.title, 1, 160)?;
+    validate_audit_text("lab package author", &record.author, 1, 100)?;
+    validate_audit_text("lab package license", &record.license, 1, 200)?;
+    validate_sha256_text("lab package sha256", &record.package_sha256)?;
+    if let Some(key) = &record.signer_public_key {
+        validate_lab_public_key(key)?;
+    }
+    if !matches!(record.signature_status.as_str(), "signed" | "unsigned") {
+        return Err(AppError::invalid("lab package signature status is invalid"));
+    }
+    if record.signature_status == "signed" && record.signer_public_key.is_none() {
+        return Err(AppError::invalid(
+            "signed lab package needs a signer public key",
+        ));
+    }
+    if !matches!(record.source.as_str(), "imported" | "authored") {
+        return Err(AppError::invalid("lab package source is invalid"));
+    }
+    if record.installed_at <= 0 {
+        return Err(AppError::invalid(
+            "lab package installed timestamp is invalid",
+        ));
+    }
+    Ok(())
+}
+
 fn validate_lab_image(record: &LabImageRecord) -> Result<(), AppError> {
     validate_audit_text("lab image reference", &record.image_ref, 1, 512)?;
     if record.digest.len() != 71
@@ -5240,6 +5577,11 @@ fn open_database_file(path: &Path) -> Result<Connection, AppError> {
     Ok(Connection::open(path)?)
 }
 
+pub(crate) fn set_private_file_permissions(path: &Path) -> Result<(), AppError> {
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
 pub(crate) fn create_private_dir(path: &Path) -> Result<(), AppError> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => Err(AppError::new(format!(
@@ -6198,7 +6540,6 @@ mod tests {
             })
             .expect("version");
         assert_eq!(version, SCHEMA_VERSION);
-        assert_eq!(version, 10);
         assert!(
             store
                 .list_ble_hfp_recordings(Some(&project.id), 10)
@@ -6466,5 +6807,92 @@ mod tests {
         assert!(!store.delete_geomac_pin("pin-1").expect("delete missing"));
         assert!(store.purge_ble_history().expect("purge history") >= 1);
         assert!(store.list_ble_devices(20).expect("devices").is_empty());
+    }
+    #[test]
+    fn schema_v10_database_migrates_to_v11_and_round_trips_packages_trust_and_media_acks() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("db.sqlite3");
+        let store = Store::open(&path).expect("create schema");
+        let project = store
+            .create_project("Lab library", "package proof")
+            .expect("project");
+        drop(store);
+        {
+            let connection = Connection::open(&path).expect("open v10");
+            connection
+                .execute_batch(
+                    "DROP TABLE lab_packages;
+                     DROP TABLE lab_trusted_keys;
+                     DROP TABLE lab_media_acks;
+                     PRAGMA user_version = 10;",
+                )
+                .expect("seed v10");
+        }
+        let store = Store::open(&path).expect("migrate v10 to v11");
+        let version: i64 = store
+            .with_connection(|connection| {
+                Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+            })
+            .expect("version");
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(version, 11);
+        assert!(store.get_project(&project.id).expect("project").is_some());
+        assert!(store.list_lab_packages().expect("packages").is_empty());
+        let package = LabPackageRecord {
+            lab_id: "migrated-lab".to_string(),
+            version: "1.0.0".to_string(),
+            title: "Migrated lab".to_string(),
+            author: "Author".to_string(),
+            license: "GPL-3.0-or-later".to_string(),
+            package_sha256: "ab".repeat(32),
+            signer_public_key: Some("cd".repeat(32)),
+            signature_status: "signed".to_string(),
+            source: "imported".to_string(),
+            installed_at: 100,
+        };
+        store.insert_lab_package(&package).expect("insert package");
+        assert_eq!(
+            store
+                .get_lab_package("migrated-lab", "1.0.0")
+                .expect("get")
+                .expect("row"),
+            package
+        );
+        assert!(store.insert_lab_package(&package).is_err());
+        let mut bad = package.clone();
+        bad.lab_id = "bad-lab".to_string();
+        bad.signature_status = "signed".to_string();
+        bad.signer_public_key = None;
+        assert!(store.insert_lab_package(&bad).is_err());
+        store
+            .pin_lab_trusted_key("Author", &"cd".repeat(32), 200)
+            .expect("pin");
+        assert!(
+            store
+                .is_lab_key_pinned("Author", &"cd".repeat(32))
+                .expect("pinned")
+        );
+        assert!(
+            !store
+                .is_lab_key_pinned("Other", &"cd".repeat(32))
+                .expect("not pinned")
+        );
+        store
+            .acknowledge_lab_media("teamcity-bypass", &"ef".repeat(32), 300)
+            .expect("ack");
+        assert!(
+            store
+                .is_lab_media_acknowledged("teamcity-bypass", &"ef".repeat(32))
+                .expect("acked")
+        );
+        assert!(
+            !store
+                .is_lab_media_acknowledged("teamcity-bypass", &"00".repeat(32))
+                .expect("notice changed")
+        );
+        store
+            .delete_lab_package("migrated-lab", "1.0.0")
+            .expect("delete");
+        assert!(store.list_lab_packages().expect("packages").is_empty());
     }
 }

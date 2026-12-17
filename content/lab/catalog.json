@@ -5,26 +5,52 @@
       "id": "web-fundamentals",
       "name": "Web fundamentals",
       "track": "Web & API",
-      "description": "Output encoding and query handling first, then current framework and engine bugs.",
+      "description": "Output encoding and query handling first, then framework, path and deserialization labs on disposable targets.",
       "labs": [
         "reflected-xss",
+        "stored-xss",
+        "dom-xss",
+        "csrf",
         "sql-injection",
+        "auth-idor",
+        "ssrf",
+        "deserialization",
         "shellshock",
         "log4shell",
         "spring4shell",
         "vite-browser-external",
         "react2shell",
         "php2shell",
-        "jenkins-cli-file-read"
+        "jenkins-cli-file-read",
+        "nextjs-middleware",
+        "tomcat-partial-put",
+        "struts2-s2-045",
+        "ofbiz-auth-bypass",
+        "gitlab-file-read",
+        "teamcity-bypass",
+        "weblogic-console",
+        "wordpress-wp2shell",
+        "tomcat-tribes"
       ]
     },
     {
       "id": "network-starter",
       "name": "Network starter",
       "track": "Network & Infrastructure",
-      "description": "Service exposure and supply-chain thinking on disposable targets.",
+      "description": "Service exposure, supply-chain thinking and protocol state on disposable targets.",
       "labs": [
-        "vsftpd-backdoor"
+        "vsftpd-backdoor",
+        "sambacry",
+        "erlang-ssh"
+      ]
+    },
+    {
+      "id": "crypto-starter",
+      "name": "Crypto starter",
+      "track": "Crypto & Identity",
+      "description": "Length fields and memory disclosure in a classic TLS heartbeat lab.",
+      "labs": [
+        "heartbleed"
       ]
     },
     {

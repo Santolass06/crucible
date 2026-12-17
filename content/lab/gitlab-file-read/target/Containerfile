@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/gitlab@sha256:aecf1b582d459a4226b1e36ca683a61a8b674d5cd4770fd0f0eeddaee8424f06

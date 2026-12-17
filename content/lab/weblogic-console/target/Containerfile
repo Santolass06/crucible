@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/weblogic@sha256:8ddf63df92426e521e60c2db913602394a799921fb3919094aef012e3ad6b13f

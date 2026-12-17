@@ -1,0 +1,8 @@
+ARG BASE_IMAGE=docker.io/library/tomcat@sha256:fade753e96043fa736637bcfc9f93c8bd8656b55f32bfa9d8d9c3d5839c41134
+FROM ${BASE_IMAGE}
+ARG VARIANT=vulnerable
+ENV VARIANT=${VARIANT}
+COPY context.xml /usr/local/tomcat/conf/context.xml
+RUN mkdir -p /usr/local/tomcat/webapps/ROOT/WEB-INF
+COPY web.xml /usr/local/tomcat/webapps/ROOT/WEB-INF/web.xml
+EXPOSE 8080

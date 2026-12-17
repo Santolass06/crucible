@@ -1,0 +1,1 @@
+FROM docker.io/vulhub/ofbiz@sha256:f85236ad1220f49f9c81f028afdf5362a3072cc6ab81fee671ae4561032b8172

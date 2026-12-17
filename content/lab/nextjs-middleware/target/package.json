@@ -1,0 +1,8 @@
+{
+  "name": "crucible-next-middleware-lab",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "start": "next start"
+  }
+}

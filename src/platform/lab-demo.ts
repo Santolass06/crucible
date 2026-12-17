@@ -4,7 +4,13 @@ import type {
   LabImagePlan,
   LabIsolationReport,
   LabOrphanReport,
+  LabPackageExportResult,
+  LabPackageInstallResult,
+  LabPackagePreview,
+  LabPackageRecord,
   LabSessionView,
+  LabSigningIdentity,
+  LabTrustedKeyRecord,
 } from "./api";
 
 const PYTHON_DIGEST = "sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8";
@@ -13,6 +19,10 @@ const PYTHON_REF = `docker.io/library/python@${PYTHON_DIGEST}`;
 const DEMO_LABS = [
   {
     id: "reflected-xss",
+    source: "embedded",
+    version: null,
+    userSuppliedMedia: false,
+    licenseNotice: null,
     title: "Reflected XSS: output encoding at the sink",
     conceptId: "web.xss.reflected",
     track: "Web & API",
@@ -37,6 +47,10 @@ const DEMO_LABS = [
   },
   {
     id: "sql-injection",
+    source: "embedded",
+    version: null,
+    userSuppliedMedia: false,
+    licenseNotice: null,
     title: "SQL injection: query text is not data",
     conceptId: "web.sqli.query",
     track: "Web & API",
@@ -61,6 +75,10 @@ const DEMO_LABS = [
   },
   {
     id: "stack-overflow",
+    source: "embedded",
+    version: null,
+    userSuppliedMedia: false,
+    licenseNotice: null,
     title: "Stack overflow: bytes past the array bound",
     conceptId: "memory.stack.overflow",
     track: "Memory & Binary",
@@ -90,11 +108,19 @@ const demo: {
   sequence: number;
   approved: Set<string>;
   shellTranscript: string;
+  packages: LabPackageRecord[];
+  trustedKeys: LabTrustedKeyRecord[];
+  mediaAcks: Set<string>;
+  draftFiles: Record<string, { name: string; content: string }[]>;
 } = {
   sessions: [],
   sequence: 1,
   approved: new Set<string>(),
   shellTranscript: "",
+  packages: [],
+  trustedKeys: [],
+  mediaAcks: new Set<string>(),
+  draftFiles: {},
 };
 
 function plan(labId: string, variant: string, local = true): LabImagePlan {
@@ -182,6 +208,7 @@ export async function labDetail(labId: string): Promise<LabDetailView> {
         redistributable: true,
         notes: "Demo content.",
       },
+      requires: { userSuppliedMedia: false, licenseNotice: null },
       tests: ["T1", "T2", "T3", "T4", "T5", "T7"],
       target: {
         type: "container",
@@ -192,6 +219,7 @@ export async function labDetail(labId: string): Promise<LabDetailView> {
         patchedImage: null,
         patchedRecipe: null,
         baseImage: PYTHON_REF,
+        patchedBaseImage: null,
         containerfile: "target/Containerfile",
         buildArgs: { VARIANT: "vulnerable" },
         patchedBuildArgs: { VARIANT: "patched" },
@@ -256,6 +284,15 @@ export async function labDetail(labId: string): Promise<LabDetailView> {
       patched: plan(entry.id, "patched"),
       attacker: plan(entry.id, "attacker"),
     },
+    source: "embedded",
+    version: null,
+    author: null,
+    signatureStatus: null,
+    editable: false,
+    userSuppliedMedia: false,
+    licenseNotice: null,
+    licenseAcknowledged: true,
+    files: [],
   };
 }
 
@@ -421,4 +458,178 @@ export async function labMarkProgress(sessionId: string, step: string): Promise<
     progress: { ...session.progress, briefing: Boolean(step) || session.progress.briefing },
     updatedAt: Date.now(),
   }));
+}
+
+export async function labAcknowledgeMedia(labId: string): Promise<LabDetailView> {
+  const detail = await labDetail(labId);
+  if (!detail.userSuppliedMedia) throw new Error("this lab does not require media acknowledgement");
+  demo.mediaAcks.add(labId);
+  return { ...detail, licenseAcknowledged: true };
+}
+
+export async function labPackages(): Promise<LabPackageRecord[]> {
+  return demo.packages.map((record) => ({ ...record }));
+}
+
+export async function labTrustedKeys(): Promise<LabTrustedKeyRecord[]> {
+  return demo.trustedKeys.map((record) => ({ ...record }));
+}
+
+export async function labSigningIdentity(): Promise<LabSigningIdentity> {
+  return { publicKey: "ab".repeat(32), fingerprint: "0123456789abcdef" };
+}
+
+export async function labAuthorCreate(id: string, title: string, summary: string): Promise<LabPackageRecord> {
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id)) throw new Error("lab id must be a lowercase slug");
+  if (DEMO_LABS.some((lab) => lab.id === id) || demo.packages.some((record) => record.labId === id)) {
+    throw new Error(`lab id is already used: ${id}`);
+  }
+  const files = [
+    {
+      name: "lab.json",
+      content: JSON.stringify({ schema: "crucible.lab/v1", id, title, summary }, null, 2),
+    },
+    { name: "README.md", content: `# ${title}\n\n${summary}\n` },
+  ];
+  demo.draftFiles[id] = files;
+  const record: LabPackageRecord = {
+    labId: id,
+    version: "0.1.0",
+    title,
+    author: "local author",
+    license: "GPL-3.0-or-later",
+    packageSha256: "00".repeat(32),
+    signerPublicKey: null,
+    signatureStatus: "unsigned",
+    source: "authored",
+    installedAt: Date.now(),
+  };
+  demo.packages = [record, ...demo.packages];
+  return { ...record };
+}
+
+export async function labAuthorSaveFile(labId: string, relativePath: string, content: string): Promise<void> {
+  if (!demo.packages.some((record) => record.labId === labId && record.source === "authored")) {
+    throw new Error(`lab ${labId} is not an authored package`);
+  }
+  const files = demo.draftFiles[labId] ?? [];
+  const existing = files.find((file) => file.name === relativePath);
+  if (existing) existing.content = content;
+  else files.push({ name: relativePath, content });
+  demo.draftFiles[labId] = files;
+}
+
+export async function labExportPackage(
+  labId: string,
+  version: string,
+  author: string,
+  license: string,
+  signed: boolean,
+): Promise<LabPackageExportResult> {
+  if (!/^\d+(\.\d+){0,2}$/.test(version)) throw new Error("lab package version must be numeric dot form");
+  if (!author.trim()) throw new Error("package author is required");
+  if (!license.trim()) throw new Error("package license is required");
+  const entry = DEMO_LABS.find((lab) => lab.id === labId);
+  const packageRecord = demo.packages.find((record) => record.labId === labId);
+  const title = entry?.title ?? packageRecord?.title ?? labId;
+  const path = `/tmp/crucible-demo/${labId}-${version}.crucible`;
+  const manifest = {
+    schema: "crucible.lab-package/v1",
+    version,
+    title,
+    author,
+    license,
+    minAppVersion: "0.1.0",
+    runtime: "podman",
+    labs: [{ id: labId, version, title }],
+    signerPublicKey: signed ? "ab".repeat(32) : null,
+  };
+  return {
+    path,
+    sha256: "11".repeat(32),
+    sizeBytes: 2048,
+    signed,
+    signerPublicKey: signed ? "ab".repeat(32) : null,
+    signerFingerprint: signed ? "0123456789abcdef" : null,
+    manifest,
+  };
+}
+
+export async function labPackagePreview(path: string): Promise<LabPackagePreview> {
+  if (!path.endsWith(".crucible")) throw new Error("package path must point to a .crucible file");
+  return {
+    path,
+    sha256: "22".repeat(32),
+    sizeBytes: 2048,
+    manifest: {
+      schema: "crucible.lab-package/v1",
+      version: "1.0.0",
+      title: "Demo package",
+      author: "Demo author",
+      license: "GPL-3.0-or-later",
+      minAppVersion: "0.1.0",
+      runtime: "podman",
+      labs: [{ id: "demo-package-lab", version: "1.0.0", title: "Demo package lab" }],
+      signerPublicKey: null,
+    },
+    labs: [
+      {
+        id: "demo-package-lab",
+        version: "1.0.0",
+        title: "Demo package lab",
+        conceptId: "web.authoring.demo-package-lab",
+        track: "Web & API",
+        tier: "T1",
+        destructive: "none",
+        userSuppliedMedia: false,
+      },
+    ],
+    files: ["manifest.json", "checksums.sha256", "labs/demo-package-lab/lab.json"],
+    signatureStatus: "unsigned",
+    signerPublicKey: null,
+    signerFingerprint: null,
+    keyPinned: false,
+  };
+}
+
+export async function labPackageImport(
+  path: string,
+  selectedLabs: string[],
+  trustUnsigned: boolean,
+  pinSigner: boolean,
+): Promise<LabPackageInstallResult> {
+  const preview = await labPackagePreview(path);
+  if (preview.signatureStatus === "unsigned" && !trustUnsigned) {
+    throw new Error("unsigned lab packages are disabled; enable the global policy or trust this package once");
+  }
+  if (preview.signatureStatus === "signed" && !preview.keyPinned && !pinSigner) {
+    throw new Error("signer key is not pinned; review the fingerprint and pin it explicitly to import");
+  }
+  if (selectedLabs.length === 0) throw new Error("select at least one lab from the package");
+  const installed = selectedLabs.map((id) => {
+    const record: LabPackageRecord = {
+      labId: id,
+      version: preview.manifest.version,
+      title: preview.labs.find((lab) => lab.id === id)?.title ?? id,
+      author: preview.manifest.author,
+      license: preview.manifest.license,
+      packageSha256: preview.sha256,
+      signerPublicKey: preview.signerPublicKey,
+      signatureStatus: preview.signatureStatus,
+      source: "imported",
+      installedAt: Date.now(),
+    };
+    demo.packages = [record, ...demo.packages];
+    return record;
+  });
+  return {
+    installed,
+    signatureStatus: preview.signatureStatus,
+    message: `installed ${installed.length} lab package(s); nothing is started automatically`,
+  };
+}
+
+export async function labPackageRemove(labId: string, version: string): Promise<void> {
+  demo.packages = demo.packages.filter((record) => !(record.labId === labId && record.version === version));
+  delete demo.draftFiles[labId];
 }

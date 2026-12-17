@@ -1,0 +1,125 @@
+{
+  "schema": "crucible.lab/v1",
+  "id": "tomcat-tribes",
+  "title": "Tomcat Tribes: EncryptInterceptor fails open into deserialization",
+  "conceptId": "web.deserialization.tomcat-tribes",
+  "track": "Web & API",
+  "tier": "T2",
+  "catalogTier": 2,
+  "difficulty": "intermediate",
+  "effort": "M",
+  "timeMinutes": 75,
+  "recommended": false,
+  "prerequisites": [
+    "reflected-xss"
+  ],
+  "cves": [
+    "CVE-2026-34486"
+  ],
+  "cvss": 7.5,
+  "kev": true,
+  "category": "web",
+  "summary": "A regression in EncryptInterceptor catches decryption failures without rethrowing, forwarding unencrypted bytes to the cluster deserialization sink; 9.0.117 fixes it.",
+  "destructive": "execution",
+  "crashExpected": false,
+  "warning": "The full exploit can execute a command or deploy code inside the disposable target container only.",
+  "blastRadius": "Only the disposable target container and the lab internal network.",
+  "licensePolicy": "compat-gpl3",
+  "licenses": {
+    "target": "Apache-2.0 (Apache Tomcat); original Crucible cluster configuration",
+    "exploit": "GPL-3.0-or-later (original Crucible reimplementation from the public advisory).",
+    "redistributable": true,
+    "notes": "No unlicensed PoC code is copied; the exploit is a reimplementation with its target guard."
+  },
+  "requires": {
+    "userSuppliedMedia": false,
+    "licenseNotice": null
+  },
+  "tests": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T7"
+  ],
+  "network": {
+    "internal": true,
+    "egress": "deny",
+    "publish": "loopback",
+    "dns": false,
+    "subnetPool": "10.42.0.0/16"
+  },
+  "limits": {
+    "cpus": 1.0,
+    "minCpus": 0.5,
+    "memoryMb": 1024,
+    "minMemoryMb": 768,
+    "memorySwapMb": 1024,
+    "pids": 512,
+    "nofile": 2048,
+    "diskMb": 256,
+    "runtimeMaxSec": 900,
+    "stopTimeoutSec": 10
+  },
+  "attacker": {
+    "image": "docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+    "command": [
+      "python3",
+      "-"
+    ],
+    "cpus": 0.5,
+    "memoryMb": 256,
+    "pids": 128,
+    "timeoutSec": 120
+  },
+  "reset": {
+    "strategy": "recreate",
+    "wipeVolumes": true,
+    "verify": [
+      "no_containers",
+      "no_network",
+      "no_ports",
+      "no_volumes",
+      "no_processes"
+    ]
+  },
+  "target": {
+    "type": "container",
+    "runtime": "podman",
+    "arch": [
+      "amd64"
+    ],
+    "kind": "build",
+    "image": null,
+    "patchedImage": null,
+    "patchedRecipe": null,
+    "baseImage": "docker.io/library/tomcat@sha256:76335d729032477a03a8ab1f49ccb740141aeb7b47498c98d00f77e0b79c2b52",
+    "patchedBaseImage": "docker.io/library/tomcat@sha256:199dbd2afa79fffa1ee6c852458b59ff187bd3f9e953ce22cd6023ba60f940a5",
+    "containerfile": "target/Containerfile",
+    "buildArgs": {
+      "VARIANT": "vulnerable"
+    },
+    "patchedBuildArgs": {
+      "VARIANT": "patched"
+    },
+    "containerPort": 8080,
+    "health": {
+      "type": "tcp",
+      "path": "/",
+      "expectStatus": 200,
+      "timeoutSec": 120
+    },
+    "shell": [
+      "/bin/sh"
+    ]
+  },
+  "content": {
+    "briefing": "README.md",
+    "walkthrough": "README.md",
+    "exploit": "exploit/exploit.py",
+    "patch": "patch.md",
+    "detect": "detect.md",
+    "expected": "expected.json"
+  }
+}

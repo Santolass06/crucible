@@ -1,11 +1,19 @@
 import { useRef, useState } from "react";
 import { labShellOpen, terminalClose } from "../../platform/terminal";
 import {
+  labAcknowledgeMedia,
+  labAuthorCreate,
+  labAuthorSaveFile,
   labCatalog,
   labCleanup,
   labDetail,
+  labExportPackage,
   labImagePull,
   labMarkProgress,
+  labPackageImport,
+  labPackagePreview,
+  labPackageRemove,
+  labPackages,
   labProbeIsolation,
   labReplay,
   labReset,
@@ -18,6 +26,10 @@ import {
   type LabCatalogView,
   type LabDetailView,
   type LabIsolationReport,
+  type LabPackageExportResult,
+  type LabPackageInstallResult,
+  type LabPackagePreview,
+  type LabPackageRecord,
   type LabSessionView,
 } from "../../platform/api";
 
@@ -31,6 +43,7 @@ export type LabController = {
   detailLoading: boolean;
   selectedLabId: string | null;
   sessions: LabSessionView[];
+  packages: LabPackageRecord[];
   activeSessionId: string | null;
   isolation: LabIsolationReport | null;
   shellSessionId: string | null;
@@ -56,6 +69,24 @@ export type LabController = {
   markProgress: (sessionId: string, step: string) => Promise<void>;
   openShell: (sessionId: string) => Promise<void>;
   closeShell: () => Promise<void>;
+  acknowledgeMedia: (labId: string) => Promise<void>;
+  authorCreate: (id: string, title: string, summary: string) => Promise<LabPackageRecord | null>;
+  authorSaveFile: (labId: string, relativePath: string, content: string) => Promise<void>;
+  exportPackage: (
+    labId: string,
+    version: string,
+    author: string,
+    license: string,
+    signed: boolean,
+  ) => Promise<LabPackageExportResult | null>;
+  previewPackage: (path: string) => Promise<LabPackagePreview | null>;
+  importPackage: (
+    path: string,
+    selectedLabs: string[],
+    trustUnsigned: boolean,
+    pinSigner: boolean,
+  ) => Promise<LabPackageInstallResult | null>;
+  removePackage: (labId: string, version: string) => Promise<void>;
   clearMessages: () => void;
 };
 
@@ -71,6 +102,7 @@ export function useLab(): LabController {
   const [detailLoading, setDetailLoading] = useState(false);
   const [selectedLabId, setSelectedLabId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<LabSessionView[]>([]);
+  const [packages, setPackages] = useState<LabPackageRecord[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isolation, setIsolation] = useState<LabIsolationReport | null>(null);
   const [shellSessionId, setShellSessionId] = useState<string | null>(null);
@@ -85,10 +117,11 @@ export function useLab(): LabController {
   async function open(projectId?: string) {
     setLoading(true);
     setError("");
-    const results = await Promise.allSettled([labCatalog(), labSessions(projectId, 100)]);
-    const [catalogResult, sessionsResult] = results;
+    const results = await Promise.allSettled([labCatalog(), labSessions(projectId, 100), labPackages()]);
+    const [catalogResult, sessionsResult, packagesResult] = results;
     if (catalogResult.status === "fulfilled") setCatalog(catalogResult.value);
     if (sessionsResult.status === "fulfilled") setSessions(sessionsResult.value);
+    if (packagesResult.status === "fulfilled") setPackages(packagesResult.value);
     const failure = results.find((result) => result.status === "rejected");
     if (failure && failure.status === "rejected") {
       setError(`Lab setup failed. ${describeError(failure.reason)}`);
@@ -98,9 +131,14 @@ export function useLab(): LabController {
 
   async function refresh(projectId?: string) {
     try {
-      const [catalogResult, sessionsResult] = await Promise.all([labCatalog(), labSessions(projectId, 100)]);
+      const [catalogResult, sessionsResult, packagesResult] = await Promise.all([
+        labCatalog(),
+        labSessions(projectId, 100),
+        labPackages(),
+      ]);
       setCatalog(catalogResult);
       setSessions(sessionsResult);
+      setPackages(packagesResult);
       const selected = selectedRef.current;
       if (selected) {
         try {
@@ -349,6 +387,137 @@ export function useLab(): LabController {
     }
   }
 
+  async function acknowledgeMedia(labId: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await labAcknowledgeMedia(labId);
+      setDetail(updated);
+      setNotice("Licence acknowledgement recorded for this lab's user-supplied media.");
+    } catch (caught) {
+      setError(`Media acknowledgement failed. ${describeError(caught)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function authorCreate(id: string, title: string, summary: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const record = await labAuthorCreate(id, title, summary);
+      setPackages(await labPackages());
+      setCatalog(await labCatalog());
+      setSelectedLabId(record.labId);
+      selectedRef.current = record.labId;
+      setDetail(await labDetail(record.labId));
+      setNotice(`Authored draft ${record.labId} ${record.version} created. Edit its files, test the variants, then export .crucible.`);
+      return record;
+    } catch (caught) {
+      setError(`Lab draft failed. ${describeError(caught)}`);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function authorSaveFile(labId: string, relativePath: string, content: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await labAuthorSaveFile(labId, relativePath, content);
+      if (selectedRef.current === labId) setDetail(await labDetail(labId));
+      setPackages(await labPackages());
+      setNotice(`Saved and validated ${relativePath}.`);
+    } catch (caught) {
+      setError(`Authored file rejected. ${describeError(caught)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportPackage(
+    labId: string,
+    version: string,
+    author: string,
+    license: string,
+    signed: boolean,
+  ) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await labExportPackage(labId, version, author, license, signed);
+      setNotice(
+        `Exported ${result.path} (${result.signed ? `signed, fingerprint ${result.signerFingerprint}` : "unsigned"}). Nothing was uploaded.`,
+      );
+      return result;
+    } catch (caught) {
+      setError(`Package export failed. ${describeError(caught)}`);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function previewPackage(path: string) {
+    setError("");
+    setNotice("");
+    try {
+      return await labPackagePreview(path);
+    } catch (caught) {
+      setError(`Package validation failed. ${describeError(caught)}`);
+      return null;
+    }
+  }
+
+  async function importPackage(
+    path: string,
+    selectedLabs: string[],
+    trustUnsigned: boolean,
+    pinSigner: boolean,
+  ) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await labPackageImport(path, selectedLabs, trustUnsigned, pinSigner);
+      setPackages(await labPackages());
+      setCatalog(await labCatalog());
+      setNotice(result.message);
+      return result;
+    } catch (caught) {
+      setError(`Package import failed. ${describeError(caught)}`);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removePackage(labId: string, version: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await labPackageRemove(labId, version);
+      setPackages(await labPackages());
+      setCatalog(await labCatalog());
+      if (selectedRef.current === labId) {
+        setSelectedLabId(null);
+        selectedRef.current = null;
+        setDetail(null);
+      }
+      setNotice(`Removed lab package ${labId} ${version}.`);
+    } catch (caught) {
+      setError(`Package removal failed. ${describeError(caught)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function clearMessages() {
     setError("");
     setNotice("");
@@ -360,6 +529,7 @@ export function useLab(): LabController {
     detailLoading,
     selectedLabId,
     sessions,
+    packages,
     activeSessionId,
     isolation,
     shellSessionId,
@@ -385,6 +555,13 @@ export function useLab(): LabController {
     markProgress,
     openShell,
     closeShell,
+    acknowledgeMedia,
+    authorCreate,
+    authorSaveFile,
+    exportPackage,
+    previewPackage,
+    importPackage,
+    removePackage,
     clearMessages,
   };
 }
