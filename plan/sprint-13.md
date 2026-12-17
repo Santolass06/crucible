@@ -115,7 +115,7 @@ started automatically.
   were visible on the 2-CPU CI runner; fixed to compare against the actual
   host-budget visibility and re-run green. The live concept test caught one
   pre-gate defect: missing `base64`/`pickle` imports in the deserialization
-  exploit.
+  exploit. CI record run 49954304581 is green in 4m35s on `692526f`.
 - Release build `npx tauri build --no-bundle` warning-free in 2m43.664s:
   binary 13,993,448 bytes SHA-256
   `50b32e521a4cddbca1458a592100d71d7ed4d3527b8933b79e7e0b6ef0468c89`;

@@ -17,7 +17,8 @@ live with Podman. No real device was contacted.
   fake-Podman catalog test assumed all 29 labs were visible, while the 2-CPU
   CI runner's budget correctly hid heavy labs (28 shown). The test now
   compares the catalog against `entry_from_manifest` for the actual host
-  budget; re-run and CI are green.
+  budget; re-run and CI are green. CI record run **49954304581** is green in
+  **4m35s** on `692526f`.
 - Tests: **633 passing** = 403 Rust passed (13 ignored) + 230 frontend passed
   (29 files). New tests include 29-lab content validation, capability gates,
   package export/preview/signature/tamper/traversal/oversize/checksum/trust,
