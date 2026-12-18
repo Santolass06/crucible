@@ -135,14 +135,16 @@ run 49867183672 is green in 4m53s on `7f175e3`; Sprint 09 proof code is
 is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 49444144020 is green in 4m34s on `4dd540d`. Earlier CI runs: 49378818239 on
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
-at the end of `plan/limits.md` (after Sprint 14, measured on `08dab92`; the
-product run migrated a v4 database to v11, warm runs used schema v11, and the
-Sprint 14 proof is in `docs/proof/sprint-14-packaging.md`). CI 50161272268 is
-green on feature commit `bea9b7a`; CI 50152368853 is green in 6m0s on proof
-commit `462a4f2`; CI 50143706806 is green in 5m38s on `08dab92`; CI
-50142695202 is green in 4m30s on proof commit `b73e299`; CI 50036841899 is
-green in 4m58s on `9b92ded`; CI 49956378649 is green in 3m59s on `a6da411`.
-The post-Sprint-13 proof run remains below for history.
+at the end of `plan/limits.md` (after Sprint 15, measured on `179b62f`; the
+product run migrated a v4 database to v12, warm runs used schema v12, and the
+Sprint 15 proof is in `docs/proof/sprint-15-updates-data.md`). CI 50171597084
+is green in 4m58s on `179b62f`; CI 50170634018 is green in 4m38s on proof
+commit `db463fc`; CI 50165461192 is green in 6m17s on `fe92e4f`; CI
+50161272268 is green in 4m18s on feature commit `bea9b7a`; CI 50152368853 is
+green in 6m0s on proof commit `462a4f2`; CI 50143706806 is green in 5m38s on
+`08dab92`; CI 50142695202 is green in 4m30s on proof commit `b73e299`; CI
+50036841899 is green in 4m58s on `9b92ded`; CI 49956378649 is green in 3m59s
+on `a6da411`. The post-Sprint-13 proof run remains below for history.
 Real `msfconsole` and `msfvenom` are absent on the reference host and CI, so
 Sprint 09 proof uses fixture/fake binaries plus parser and argv tests; the MSF
 lab profile target remains the app-owned disposable loopback HTTP fixture, while
@@ -208,7 +210,14 @@ first-run, Doctor and language persistence. The 100x/zero-bug proof was rerun
 after Sprint 14 and is at the end of `plan/limits.md` (measured on `08dab92`;
 642 passing tests = 407 Rust + 235 frontend; fresh v4-to-v11 first migration
 164 ms window / 1319 ms paint, warm schema v11 139-155 ms window / 1269-1283 ms
-paint; package counts unchanged at 300 normal / 467 lock Rust packages).
+paint; package counts unchanged at 300 normal / 467 lock Rust packages). It was
+rerun again after Sprint 15 on final `179b62f`: 670 passing tests = 422 Rust +
+248 frontend (13 ignored); fresh v4-to-v12 first migration 142 ms window / 1268
+ms paint (range 142-154 / 1262-1283 ms), warm schema v12 143-189 ms window /
+1295-1389 ms paint; package counts unchanged at 300 normal / 467 lock packages,
+app dynamic libraries 144 (helper 5), 58,349 Rust lines and 33,362 TS/TSX lines
+(40,637 with CSS); gate five runs 18,965-31,127 ms; release build 210,670 ms;
+all 41 recorded defects fixed.
 
 Sprint 15 (post-v0.1.0 release lifecycle) is implemented and gate-green:
 signed `crucible.signed-update/v1` envelopes verified with the pinned Ed25519

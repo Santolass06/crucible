@@ -139,3 +139,9 @@ embedded legal notices.
 - Proof record `docs/proof/sprint-15-updates-data.md`; CI runs 50161272268
   (4m18s on `bea9b7a`), 50165461192 (6m17s on `fe92e4f`) and 50170634018
   (4m38s on proof commit `db463fc`) green.
+- The 100x/zero-bug proof was rerun after Sprint 15 and is recorded at the end
+  of `plan/limits.md` (measured on `179b62f`; 670 passing tests = 422 Rust +
+  248 frontend; 300 normal / 467 lock packages; fresh v4-to-v12 first migration
+  142 ms window / 1268 ms paint, warm schema v12 143-189 ms window / 1295-1389
+  ms paint; gate 18,965-31,127 ms; release build 210,670 ms; historical defects
+  41).

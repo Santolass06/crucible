@@ -198,7 +198,12 @@ AP, headset, Fast Pair accessory or personal identifier was used.
   Metasploit/Hydra/Cameradar/Nuclei/SearchSploit/hashcat, Tier 1/2 image
   pulls, physical RF/WPS/shared adapter, host-wide install/polkit agent) remain
   as recorded in `plan/CONTEXT.md` and `plan/limits.md`. The 100x/zero-bug
-  proof was not rerun for Sprint 15.
+  proof was rerun after Sprint 15 and is recorded at the end of
+  `plan/limits.md` (measured on `179b62f`; 670 passing tests = 422 Rust + 248
+  frontend; 300 normal / 467 lock Rust packages; 144 app libraries / 5 helper;
+  fresh v4-to-v12 first migration 142 ms window / 1268 ms paint, warm schema
+  v12 143-189 ms window / 1295-1389 ms paint; gate 18,965-31,127 ms; release
+  build 210,670 ms; historical defects 41).
 
 ## Reproduce
 
