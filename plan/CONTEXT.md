@@ -137,9 +137,9 @@ is green in 3m54s on `d532793`. Sprint 07 proof code is `4dd540d` and CI run
 `679544f`, 49424927661 on `64b0aaf`. The current 100x/zero-bug impossibility proof for product, Doctor and tests is
 at the end of `plan/limits.md` (after Sprint 15, measured on `179b62f`; the
 product run migrated a v4 database to v12, warm runs used schema v12, and the
-Sprint 15 proof is in `docs/proof/sprint-15-updates-data.md`). CI 50171597084
-is green in 4m58s on `179b62f`; CI 50170634018 is green in 4m38s on proof
-commit `db463fc`; CI 50165461192 is green in 6m17s on `fe92e4f`; CI
+Sprint 15 proof is in `docs/proof/sprint-15-updates-data.md`). CI 50209716258
+is green in 6m23s on proof commit `76da1b1`; CI 50171597084 is green in 4m58s
+on `179b62f`; CI 50170634018 is green in 4m38s on proof commit `db463fc`; CI 50165461192 is green in 6m17s on `fe92e4f`; CI
 50161272268 is green in 4m18s on feature commit `bea9b7a`; CI 50152368853 is
 green in 6m0s on proof commit `462a4f2`; CI 50143706806 is green in 5m38s on
 `08dab92`; CI 50142695202 is green in 4m30s on proof commit `b73e299`; CI

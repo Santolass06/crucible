@@ -144,4 +144,4 @@ embedded legal notices.
   248 frontend; 300 normal / 467 lock packages; fresh v4-to-v12 first migration
   142 ms window / 1268 ms paint, warm schema v12 143-189 ms window / 1295-1389
   ms paint; gate 18,965-31,127 ms; release build 210,670 ms; historical defects
-  41).
+  41; CI run 50209716258 green in 6m23s on proof commit `76da1b1`).

@@ -4772,8 +4772,9 @@ Date: 2026-12-18. Code at `179b62f` (Sprint 15 feature commit `bea9b7a`,
 cleanup fix `fe92e4f`, proof record `db463fc` and CI record `179b62f`). The
 measurements were taken on the clean working tree at `179b62f` after the
 Sprint 15 gate and CI were green. CI runs 50161272268 (4m18s on `bea9b7a`),
-50165461192 (6m17s on `fe92e4f`), 50170634018 (4m38s on `db463fc`) and
-50171597084 (4m58s on `179b62f`) are green; the Sprint 15 proof is in
+50165461192 (6m17s on `fe92e4f`), 50170634018 (4m38s on `db463fc`),
+50171597084 (4m58s on `179b62f`) and 50209716258 (6m23s on proof commit
+`76da1b1`) are green; the Sprint 15 proof is in
 `docs/proof/sprint-15-updates-data.md`. This section supersedes the
 post-Sprint-14 numbers above. No product code changed for the measurements.
 
